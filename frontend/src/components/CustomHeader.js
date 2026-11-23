@@ -71,8 +71,8 @@ export default function CustomHeader({ back }) {
           <Text style={styles.headerSubtitle}>Kurnool Andhra Pradesh</Text>
           {(user?.role === 'admin' || user?.role === 'master_admin' || user?.user_metadata?.role === 'admin' || user?.user_metadata?.role === 'master_admin') && (
             <Text style={{ fontSize: 10, color: '#1b6b3c', fontWeight: 'bold', marginTop: 2, textAlign: 'center' }}>
-              {user?.user_metadata?.role === 'master_admin' ? 'Master Admin Dashboard' : 'Admin Dashboard'}
-              {user?.user_metadata?.name ? ` • ${user.user_metadata.name}` : ''}
+              {(user?.role === 'master_admin' || user?.user_metadata?.role === 'master_admin') ? 'Master Admin Dashboard' : 'Admin Dashboard'}
+              {user?.user_metadata?.name ? ` • ${user.user_metadata.name}` : user?.name ? ` • ${user.name}` : ''}
             </Text>
           )}
         </View>

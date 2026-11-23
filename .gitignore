@@ -22,3 +22,8 @@ build/
 .vscode/
 .idea/
 
+# Local Brain & Agent Docs
+BRAIN.md
+*.brain*
+
+

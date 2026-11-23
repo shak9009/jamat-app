@@ -229,7 +229,7 @@ export default function ManageMasjidScreen({ navigation }) {
     if (!result.canceled && result.assets[0]?.base64) {
       try {
         Toast.show({ type: 'info', text1: 'Uploading...', text2: 'Uploading member photo' });
-        const publicUrl = await uploadImageToImgbb(result.assets[0].base64);
+        const publicUrl = await uploadImageToSupabase(result.assets[0].base64);
         
         setMemberState(prev => {
           if (typeof prev === 'object' && prev !== null) {

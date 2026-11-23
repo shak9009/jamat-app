@@ -118,23 +118,9 @@ export default function HomeScreen({ navigation }) {
           setMasjidsList(data);
           calculateEarliestPrayers(data);
           scheduleAzanNotifications(data);
-          return;
         }
       } catch (supaErr) {
-        // Fallback
-      }
-
-      try {
-        const q = query(collection(db, 'masjids'));
-        const qs = await getDocs(q);
-        const data = qs.docs.map(d => ({ id: d.id, ...d.data() }));
-        if (data && data.length > 0) {
-          setMasjidsList(data);
-          calculateEarliestPrayers(data);
-          scheduleAzanNotifications(data);
-        }
-      } catch (err) {
-        // Silently catch firestore error
+        console.warn('Error fetching masjids:', supaErr?.message || supaErr);
       }
     };
 
@@ -146,19 +132,9 @@ export default function HomeScreen({ navigation }) {
           .order('created_at', { ascending: true });
         if (!error && data && data.length > 0) {
           setBoardMembers(data);
-          return;
         }
       } catch (supaErr) {
-        // Fallback
-      }
-
-      try {
-        const q = query(collection(db, 'board_members'), orderBy('created_at', 'asc'));
-        const qs = await getDocs(q);
-        const data = qs.docs.map(d => ({ id: d.id, ...d.data() }));
-        if (data) setBoardMembers(data);
-      } catch (err) {
-        // Silently catch firestore error
+        console.warn('Error fetching board members:', supaErr?.message || supaErr);
       }
     };
 
@@ -337,7 +313,7 @@ export default function HomeScreen({ navigation }) {
 
     setIsSubmittingRequest(true);
     try {
-      await addDoc(collection(db, 'admin_password_requests'), {
+      const { error } = await supabase.from('admin_password_requests').insert([{
         email: user?.email || 'user-request',
         phone: user?.phone || 'user-request',
         photo_url: 'none',
@@ -346,7 +322,9 @@ export default function HomeScreen({ navigation }) {
         user_id: user?.id || null,
         status: 'pending',
         created_at: new Date().toISOString()
-      });
+      }]);
+
+      if (error) throw error;
 
       Toast.show({ type: 'success', text1: 'Success', text2: 'Your request has been sent to the Master Admin.' });
       setRequestMessage('');

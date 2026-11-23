@@ -253,7 +253,7 @@ export default function AdminDashboardScreen({ navigation }) {
               <View style={styles.greetingText}>
                 <Text style={styles.headerSubtitle}>asalamu alaikum warahamatullahi wabarakatuhu 👋</Text>
                 <Text style={styles.headerTitle} numberOfLines={1}>
-                  {user?.name || user?.displayName || user?.full_name || auth.currentUser?.displayName || user?.email?.split('@')[0] || 'Admin'}
+                  {user?.name || user?.displayName || user?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'Admin'}
                 </Text>
               </View>
               <View style={styles.adminBadgeContainer}>

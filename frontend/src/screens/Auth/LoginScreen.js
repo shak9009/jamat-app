@@ -177,7 +177,7 @@ export default function LoginScreen({ navigation, route }) {
         });
 
         if (!authResult.success) {
-          await signOut(auth);
+          await supabase.auth.signOut();
           throw new Error('Biometric authentication failed or cancelled.');
         }
       }

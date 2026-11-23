@@ -8,7 +8,7 @@ import Toast from 'react-native-toast-message';
 
 export default function DonationScreen() {
   const { user, role } = useAuth();
-  const isAdmin = role === 'admin' || role === 'master_admin';
+  const isAdmin = role === 'master_admin';
   
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);

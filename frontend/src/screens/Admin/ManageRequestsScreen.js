@@ -45,18 +45,36 @@ export default function ManageRequestsScreen() {
       if (error) throw error;
 
       if (newStatus === 'resolved' && item.user_id) {
-        const { data: { session } } = await supabase.auth.getSession();
-        const token = session?.access_token;
-        const response = await fetch(`${API_URL}/api/admin/users/${item.user_id}/make-admin`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`
+        // Only promote to admin if this was an Admin Request application
+        const msg = item.message || '';
+        const isAdminRequest = msg.includes('Admin Request') || msg.includes('masjidId');
+
+        if (isAdminRequest) {
+          let assignedMasjidId = null;
+          try {
+            const jsonStart = msg.indexOf('{');
+            const jsonEnd = msg.lastIndexOf('}');
+            if (jsonStart !== -1 && jsonEnd !== -1) {
+              const payload = JSON.parse(msg.substring(jsonStart, jsonEnd + 1));
+              assignedMasjidId = payload.masjidId || null;
+            }
+          } catch (_) {}
+
+          const { data: { session } } = await supabase.auth.getSession();
+          const token = session?.access_token;
+          const response = await fetch(`${API_URL}/api/admin/users/${item.user_id}/make-admin`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ assignedMasjidId })
+          });
+          
+          if (!response.ok) {
+            const errData = await response.json();
+            throw new Error(errData.error || 'Failed to make user admin');
           }
-        });
-        
-        if (!response.ok) {
-          const errData = await response.json();
-          throw new Error(errData.error || 'Failed to make user admin');
         }
       }
 

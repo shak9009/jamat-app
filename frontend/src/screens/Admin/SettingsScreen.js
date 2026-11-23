@@ -142,7 +142,7 @@ export default function SettingsScreen({ navigation }) {
       // Upload if it's a local file
       if (logoUri && !logoUri.startsWith('http') && logoBase64) {
         setUploading(true);
-        finalLogoUrl = await uploadImageToImgbb(logoBase64);
+        finalLogoUrl = await uploadImageToSupabase(logoBase64, 'settings');
         setUploading(false);
       }
 
