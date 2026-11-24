@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchSurahDetails, getSurahAudioUrl } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
+import { QURAN_FONTS, DEFAULT_QURAN_FONT } from '../../constants/fonts';
 import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
@@ -24,6 +25,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [surahData, setSurahData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [arabicFontSize, setArabicFontSize] = useState(24);
+  const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [playingAyahNumber, setPlayingAyahNumber] = useState(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
 
@@ -124,6 +126,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
     loadSurah();
     saveLastRead();
     loadSavedFontSize();
+    loadSavedFont();
 
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
@@ -178,6 +181,22 @@ function SurahDetailScreenComponent({ route, navigation }) {
     setArabicFontSize(rounded);
     try {
       await AsyncStorage.setItem('quran_arabic_font_size', String(rounded));
+    } catch (_) {}
+  };
+
+  const loadSavedFont = async () => {
+    try {
+      const saved = await AsyncStorage.getItem('quran_arabic_font_family');
+      if (saved) {
+        setSelectedFont(saved);
+      }
+    } catch (_) {}
+  };
+
+  const updateFont = async (fontFamily) => {
+    setSelectedFont(fontFamily);
+    try {
+      await AsyncStorage.setItem('quran_arabic_font_family', fontFamily);
     } catch (_) {}
   };
 
@@ -367,7 +386,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
         <Text
           style={[
             styles.arabicText,
-            { fontSize: arabicFontSize },
+            { fontSize: arabicFontSize, fontFamily: selectedFont },
             isThisAyahActive && styles.arabicTextActive,
           ]}
         >
@@ -534,7 +553,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
           }}
           ListHeaderComponent={
             <View style={styles.surahHeader}>
-              <Text style={styles.surahHeaderArabic}>{arabicName}</Text>
+              <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
               <Text style={styles.surahHeaderEnglish}>
                 {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
               </Text>
@@ -605,13 +624,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
               {/* Bismillah Header (except Surah At-Tawbah 9) */}
               {Number(surahNumber) !== 9 && (
                 <View style={styles.bismillahBox}>
-                  <Text style={styles.bismillahText}>
+                  <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
                     بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
                   </Text>
                 </View>
               )}
 
-              {/* Arabic Font Size Slider Card */}
+              {/* Arabic Font Size & Family Styling Card */}
               <View style={styles.fontSizeCard}>
                 <View style={styles.fontSizeHeader}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -655,6 +674,41 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   >
                     <Text style={styles.fontStepperText}>A+</Text>
                   </TouchableOpacity>
+                </View>
+
+                {/* Quran Typography Font Selector */}
+                <View style={styles.fontFamilySection}>
+                  <View style={styles.fontFamilyHeader}>
+                    <Ionicons name="color-wand-outline" size={14} color="#1b6b3c" />
+                    <Text style={styles.fontFamilyTitle}>Quran Font Style</Text>
+                  </View>
+
+                  <View style={styles.fontFamilyChipsRow}>
+                    {QURAN_FONTS.map((font) => {
+                      const isSelected = selectedFont === font.fontFamily;
+                      return (
+                        <TouchableOpacity
+                          key={font.id}
+                          style={[
+                            styles.fontFamilyChip,
+                            isSelected && styles.fontFamilyChipActive,
+                          ]}
+                          onPress={() => updateFont(font.fontFamily)}
+                          activeOpacity={0.7}
+                        >
+                          <Text
+                            style={[
+                              styles.fontFamilyChipText,
+                              isSelected && styles.fontFamilyChipTextActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {font.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
               </View>
             </View>
@@ -977,10 +1031,9 @@ const styles = StyleSheet.create({
   arabicText: {
     textAlign: 'right',
     color: '#0a3d1f',
-    lineHeight: 46,
-    fontWeight: '600',
+    lineHeight: 52,
     marginBottom: 12,
-    fontFamily: 'serif',
+    fontFamily: 'ArabQuranIslamic140-K7n4W',
   },
   arabicTextActive: {
     color: '#08381b',
@@ -993,5 +1046,54 @@ const styles = StyleSheet.create({
   translationTextActive: {
     color: '#1a3324',
     fontWeight: '500',
+  },
+
+  // Font family selector styling
+  fontFamilySection: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#edf3ee',
+  },
+  fontFamilyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  fontFamilyTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0a3d1f',
+  },
+  fontFamilyChipsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  fontFamilyChip: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+    backgroundColor: '#f4f7f4',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fontFamilyChipActive: {
+    backgroundColor: '#e8f5e9',
+    borderColor: '#1b6b3c',
+    borderWidth: 1.5,
+  },
+  fontFamilyChipText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#666',
+    textAlign: 'center',
+  },
+  fontFamilyChipTextActive: {
+    color: '#1b6b3c',
+    fontWeight: '800',
   },
 });

@@ -280,10 +280,10 @@ const styles = StyleSheet.create({
     borderColor: '#a3d9b4',
   },
   arabicText: {
-    fontSize: 22,
-    fontWeight: 'bold',
+    fontSize: 24,
     color: '#1b6b3c',
     marginBottom: 4,
+    fontFamily: 'Amiri-Regular',
   },
   title: {
     fontSize: 20,

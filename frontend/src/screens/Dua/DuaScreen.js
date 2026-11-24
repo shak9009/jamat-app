@@ -584,10 +584,10 @@ const styles = StyleSheet.create({
   },
   arabicText: {
     fontSize: 22,
-    lineHeight: 40,
+    lineHeight: 44,
     textAlign: 'right',
     color: '#111827',
-    fontWeight: '600',
+    fontFamily: 'Amiri-Regular',
   },
   transliterationBox: {
     marginBottom: 8,

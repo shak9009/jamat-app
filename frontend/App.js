@@ -5,7 +5,8 @@ import { AuthProvider } from './src/context/AuthContext';
 import { SettingsProvider } from './src/context/SettingsContext';
 import { RefreshProvider, useRefresh } from './src/context/RefreshContext';
 import RootNavigator from './src/navigation/RootNavigator';
-import { useFonts, Amiri_400Regular, Amiri_700Bold } from '@expo-google-fonts/amiri';
+import { useFonts } from 'expo-font';
+import { Amiri_400Regular, Amiri_700Bold } from '@expo-google-fonts/amiri';
 import ErrorBoundary from './src/components/ErrorBoundary';
 
 import Toast from 'react-native-toast-message';
@@ -28,6 +29,10 @@ export default function App() {
   const [fontsLoaded, fontError] = useFonts({
     Amiri_400Regular,
     Amiri_700Bold,
+    'Amiri-Regular': require('./assets/fonts/Amiri-Regular.ttf'),
+    'ArabQuranIslamic140-K7n4W': require('./assets/fonts/ArabQuranIslamic140-K7n4W.ttf'),
+    'ArabQuranIslamic140-vnmnZ': require('./assets/fonts/ArabQuranIslamic140-vnmnZ.ttf'),
+    'ArabQuranIslamic': require('./assets/fonts/ArabQuranIslamic140-K7n4W.ttf'),
   });
 
   if (!fontsLoaded && !fontError) {

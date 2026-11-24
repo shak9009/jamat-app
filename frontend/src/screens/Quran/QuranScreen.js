@@ -624,12 +624,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   slideArabicText: {
-    fontSize: 19,
+    fontSize: 21,
     color: '#0a3d1f',
-    fontWeight: 'bold',
     textAlign: 'right',
     marginVertical: 4,
-    lineHeight: 30,
+    lineHeight: 36,
+    fontFamily: 'ArabQuranIslamic140-K7n4W',
   },
   slideTitle: {
     fontSize: 16,
@@ -804,7 +804,11 @@ const styles = StyleSheet.create({
   medinanBadge: { backgroundColor: '#e8f5e9' },
   typeBadgeText: { fontSize: 10, fontWeight: '700', color: '#777' },
   rightSection: { alignItems: 'flex-end', justifyContent: 'center' },
-  surahArabicName: { fontSize: 20, color: '#0a3d1f', fontWeight: 'bold' },
+  surahArabicName: {
+    fontSize: 22,
+    color: '#0a3d1f',
+    fontFamily: 'ArabQuranIslamic140-K7n4W',
+  },
   actionButtonsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 10 },
   iconBtn: { padding: 4 },
   playBtn: {
