@@ -29,6 +29,9 @@ export default function App() {
   const [fontsLoaded, fontError] = useFonts({
     Amiri_400Regular,
     Amiri_700Bold,
+    'IndoPak-Nastaleeq': require('./assets/fonts/IndoPak-Nastaleeq.ttf'),
+    'IndoPak': require('./assets/fonts/IndoPak-Nastaleeq.ttf'),
+    'IndoPak-DigitalKhatt': require('./assets/fonts/IndoPak-DigitalKhatt.ttf'),
     'Amiri-Regular': require('./assets/fonts/Amiri-Regular.ttf'),
     'ArabQuranIslamic140-K7n4W': require('./assets/fonts/ArabQuranIslamic140-K7n4W.ttf'),
     'ArabQuranIslamic140-vnmnZ': require('./assets/fonts/ArabQuranIslamic140-vnmnZ.ttf'),

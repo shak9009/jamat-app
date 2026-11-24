@@ -4,6 +4,7 @@ import {
   Text,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
   Share,
@@ -17,6 +18,12 @@ import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
+const toArabicDigits = (num) => {
+  if (num === null || num === undefined) return '';
+  const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num).replace(/\d/g, (d) => digits[d]);
+};
+
 function SurahDetailScreenComponent({ route, navigation }) {
   const surahNumber = route?.params?.surahNumber || 1;
   const surahName = route?.params?.surahName || 'Al-Fatihah';
@@ -24,6 +31,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
   const [surahData, setSurahData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState('ayahs'); // 'ayahs' | 'fullSurah'
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [playingAyahNumber, setPlayingAyahNumber] = useState(null);
@@ -70,14 +78,20 @@ function SurahDetailScreenComponent({ route, navigation }) {
           animated: true,
           viewPosition: 0.15,
         });
-      } catch (_) { }
+      } catch (_) {}
     }
+  };
+
+  // Helper to get ayah audio URL with fallback for Surah 1 and offline data
+  const getAyahAudioUrl = (ayah) => {
+    const ayahGlobalNum = ayah?.number || (Number(surahNumber) === 1 ? ayah?.numberInSurah : ayah?.numberInSurah);
+    return `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahGlobalNum}.mp3`;
   };
 
   // Play an ayah by object and scroll to it
   const playAyah = async (ayah) => {
     if (!ayah) return;
-    const ayahAudioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3`;
+    const ayahAudioUrl = getAyahAudioUrl(ayah);
     setPlayingAyahNumber(ayah.numberInSurah);
     playingAyahNumberRef.current = ayah.numberInSurah;
 
@@ -119,6 +133,73 @@ function SurahDetailScreenComponent({ route, navigation }) {
       playAyah(ayahs[currentIndex + 1]);
     } else if (currentIndex === -1 && ayahs.length > 0) {
       playAyah(ayahs[0]);
+    }
+  };
+
+  const loadSavedFontSize = async () => {
+    try {
+      const saved = await AsyncStorage.getItem('quran_arabic_font_size');
+      if (saved) {
+        const num = parseInt(saved, 10);
+        if (num >= 18 && num <= 40) {
+          setArabicFontSize(num);
+        }
+      }
+    } catch (_) {}
+  };
+
+  const updateFontSize = async (size) => {
+    const rounded = Math.round(size);
+    setArabicFontSize(rounded);
+    try {
+      await AsyncStorage.setItem('quran_arabic_font_size', String(rounded));
+    } catch (_) {}
+  };
+
+  const loadSavedFont = async () => {
+    try {
+      const saved = await AsyncStorage.getItem('quran_arabic_font_family');
+      if (saved) {
+        setSelectedFont(saved);
+      }
+    } catch (_) {}
+  };
+
+  const updateFont = async (fontFamily) => {
+    setSelectedFont(fontFamily);
+    try {
+      await AsyncStorage.setItem('quran_arabic_font_family', fontFamily);
+    } catch (_) {}
+  };
+
+  const saveLastRead = async () => {
+    try {
+      await AsyncStorage.setItem(
+        'quran_last_read_surah',
+        JSON.stringify({
+          number: surahNumber,
+          englishName: surahName,
+          arabicName,
+          savedAt: new Date().toISOString(),
+        })
+      );
+    } catch (_) {}
+  };
+
+  const loadSurah = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchSurahDetails(surahNumber);
+      setSurahData(data);
+      surahDataRef.current = data;
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Network Error',
+        text2: 'Could not load Surah text. Please check your internet connection.',
+      });
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -164,73 +245,6 @@ function SurahDetailScreenComponent({ route, navigation }) {
     };
   }, [surahNumber]);
 
-  const loadSavedFontSize = async () => {
-    try {
-      const saved = await AsyncStorage.getItem('quran_arabic_font_size');
-      if (saved) {
-        const num = parseInt(saved, 10);
-        if (num >= 18 && num <= 40) {
-          setArabicFontSize(num);
-        }
-      }
-    } catch (_) { }
-  };
-
-  const updateFontSize = async (size) => {
-    const rounded = Math.round(size);
-    setArabicFontSize(rounded);
-    try {
-      await AsyncStorage.setItem('quran_arabic_font_size', String(rounded));
-    } catch (_) { }
-  };
-
-  const loadSavedFont = async () => {
-    try {
-      const saved = await AsyncStorage.getItem('quran_arabic_font_family');
-      if (saved) {
-        setSelectedFont(saved);
-      }
-    } catch (_) { }
-  };
-
-  const updateFont = async (fontFamily) => {
-    setSelectedFont(fontFamily);
-    try {
-      await AsyncStorage.setItem('quran_arabic_font_family', fontFamily);
-    } catch (_) { }
-  };
-
-  const saveLastRead = async () => {
-    try {
-      await AsyncStorage.setItem(
-        'quran_last_read_surah',
-        JSON.stringify({
-          number: surahNumber,
-          englishName: surahName,
-          arabicName,
-          savedAt: new Date().toISOString(),
-        })
-      );
-    } catch (_) { }
-  };
-
-  const loadSurah = async () => {
-    setLoading(true);
-    try {
-      const data = await fetchSurahDetails(surahNumber);
-      setSurahData(data);
-      surahDataRef.current = data;
-    } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Network Error',
-        text2: 'Could not load Surah text. Please check your internet connection.',
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleToggleFullSurahAudio = async () => {
     if (isFullSurahPlaying) {
       await quranAudioService.pause();
@@ -256,7 +270,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   };
 
   const handlePlayAyahAudio = async (ayah) => {
-    const ayahAudioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3`;
+    const ayahAudioUrl = getAyahAudioUrl(ayah);
 
     if (playingAyahNumber === ayah.numberInSurah) {
       if (audioStatus.isPlaying) {
@@ -287,7 +301,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(textToCopy);
       }
-    } catch (_) { }
+    } catch (_) {}
     Toast.show({
       type: 'success',
       text1: 'Copied to Clipboard 📋',
@@ -301,7 +315,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
       await Share.share({
         message: `${ayah.text}\n\n"${ayah.translation}"\n\n— Surah ${surahName} [${surahNumber}:${ayah.numberInSurah}]\nJamait App`,
       });
-    } catch (_) { }
+    } catch (_) {}
   };
 
   const formatSeconds = (sec) => {
@@ -342,7 +356,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
           <View style={styles.ayahActionIcons}>
             {/* Play Ayah Audio */}
-            {item.number ? (
+            {(item.number || item.numberInSurah) ? (
               <TouchableOpacity
                 onPress={() => handlePlayAyahAudio(item)}
                 style={[styles.ayahIconBtn, isThisAyahActive && styles.ayahPlayBtnActive]}
@@ -353,8 +367,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                     isThisAyahPlaying
                       ? 'pause-circle'
                       : isThisAyahActive
-                        ? 'play-circle'
-                        : 'volume-high-outline'
+                      ? 'play-circle'
+                      : 'volume-high-outline'
                   }
                   size={22}
                   color={isThisAyahActive ? '#1b6b3c' : '#555'}
@@ -390,7 +404,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
             isThisAyahActive && styles.arabicTextActive,
           ]}
         >
-          {item.text} ۝
+          {item.text}{' '}
+          <Text style={[styles.ayahEndSymbol, { fontFamily: selectedFont, fontSize: arabicFontSize * 0.85 }]}>
+            ۝{toArabicDigits(item.numberInSurah)}
+          </Text>
         </Text>
 
         {/* English Translation */}
@@ -402,6 +419,87 @@ function SurahDetailScreenComponent({ route, navigation }) {
         >
           {item.translation}
         </Text>
+
+        {/* In-Card Audio Seeker Slider for Active Ayah */}
+        {isThisAyahActive && (
+          <View style={styles.ayahAudioPlayerBox}>
+            <View style={styles.ayahSliderRow}>
+              <TouchableOpacity
+                onPress={() => handlePlayAyahAudio(item)}
+                style={styles.ayahMiniPlayBtn}
+                activeOpacity={0.7}
+              >
+                {audioStatus.isBuffering ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons
+                    name={isThisAyahPlaying ? 'pause' : 'play'}
+                    size={16}
+                    color="#ffffff"
+                  />
+                )}
+              </TouchableOpacity>
+
+              <View style={styles.ayahSliderContainer}>
+                <CustomSlider
+                  value={audioStatus.currentTime || 0}
+                  minimumValue={0}
+                  maximumValue={audioStatus.duration > 0 ? audioStatus.duration : 100}
+                  onSlidingComplete={(val) => {
+                    quranAudioService.seek(val);
+                  }}
+                  minimumTrackTintColor="#1b6b3c"
+                  maximumTrackTintColor="#cce2d3"
+                  thumbTintColor="#1b6b3c"
+                  thumbSize={15}
+                  trackHeight={5}
+                  style={{ height: 22 }}
+                />
+              </View>
+
+              <Text style={styles.ayahTimeText}>
+                {formatSeconds(audioStatus.currentTime)} / {formatSeconds(audioStatus.duration)}
+              </Text>
+            </View>
+
+            {/* Quick Skip Controls & Auto-Advance Status */}
+            <View style={styles.ayahAudioFooterRow}>
+              <TouchableOpacity
+                onPress={handlePreviousAyah}
+                style={styles.ayahNavBtn}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="play-skip-back" size={13} color="#1b6b3c" />
+                <Text style={styles.ayahNavBtnText}>Prev Ayah</Text>
+              </TouchableOpacity>
+
+              <View style={styles.ayahAutoAdvanceIndicator}>
+                <Ionicons
+                  name="repeat"
+                  size={12}
+                  color={autoAdvance ? '#1b6b3c' : '#888'}
+                />
+                <Text
+                  style={[
+                    styles.ayahAutoAdvanceText,
+                    autoAdvance && styles.ayahAutoAdvanceTextActive,
+                  ]}
+                >
+                  {autoAdvance ? 'Auto-advances to next Ayah' : 'Auto-advance paused'}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={handleNextAyah}
+                style={styles.ayahNavBtn}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.ayahNavBtnText}>Next Ayah</Text>
+                <Ionicons name="play-skip-forward" size={13} color="#1b6b3c" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
       </View>
     );
   };
@@ -413,21 +511,33 @@ function SurahDetailScreenComponent({ route, navigation }) {
         <View style={styles.playerTopRow}>
           <View style={styles.playerMeta}>
             <Text style={styles.playerTitle} numberOfLines={1}>
-              {playingAyahNumber !== null
-                ? `Ayah ${playingAyahNumber} of ${surahData?.numberOfAyahs || surahData?.ayahs?.length || ''} • ${surahName}`
-                : `${surahName} • Mishary Alafasy`}
+              {viewMode === 'fullSurah'
+                ? playingAyahNumber !== null
+                  ? `Surah ${surahNumber} • Ayah ${playingAyahNumber} of ${surahData?.numberOfAyahs || surahData?.ayahs?.length || ''}`
+                  : `Surah ${surahNumber}: ${surahName} (${surahData?.numberOfAyahs || surahData?.ayahs?.length || ''} Ayahs)`
+                : playingAyahNumber !== null
+                ? `Surah ${surahNumber} • Ayah ${playingAyahNumber} of ${surahData?.numberOfAyahs || surahData?.ayahs?.length || ''}`
+                : `Surah ${surahNumber}: ${surahName} • Mishary Alafasy`}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 6 }}>
               <Text style={styles.playerSubtitle}>
-                {playingAyahNumber !== null
+                {viewMode === 'fullSurah'
+                  ? playingAyahNumber !== null
+                    ? audioStatus.isPlaying
+                      ? `Reciting Ayah ${playingAyahNumber} • Surah ${surahNumber}`
+                      : `Ayah ${playingAyahNumber} paused • Surah ${surahNumber}`
+                    : isFullSurahPlaying
+                    ? `Playing Surah ${surahNumber} (${surahName}) • Full Recitation`
+                    : `Surah ${surahNumber} • Full Mushaf View`
+                  : playingAyahNumber !== null
                   ? audioStatus.isPlaying
-                    ? 'Reciting Ayah • Auto-next active'
-                    : 'Ayah paused'
+                    ? `Reciting Ayah ${playingAyahNumber} of ${surahData?.numberOfAyahs || ''} • Surah ${surahNumber}`
+                    : `Ayah ${playingAyahNumber} paused • Surah ${surahNumber}`
                   : audioStatus.url === fullSurahAudioUrl
-                    ? isFullSurahPlaying
-                      ? 'Playing Full Surah recitation'
-                      : 'Audio paused'
-                    : 'Sheikh Mishary Alafasy'}
+                  ? isFullSurahPlaying
+                    ? `Playing Surah ${surahNumber} Full Recitation`
+                    : 'Audio paused'
+                  : 'Sheikh Mishary Alafasy'}
               </Text>
             </View>
           </View>
@@ -468,7 +578,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
               style={[
                 styles.mainPlayBtn,
                 (isFullSurahPlaying || (playingAyahNumber !== null && audioStatus.isPlaying)) &&
-                styles.mainPlayBtnActive,
+                  styles.mainPlayBtnActive,
               ]}
               activeOpacity={0.8}
             >
@@ -498,31 +608,33 @@ function SurahDetailScreenComponent({ route, navigation }) {
           </View>
         </View>
 
-        {/* Audio Seek Slider */}
-        <View style={styles.seekSliderWrapper}>
-          <CustomSlider
-            value={audioStatus.currentTime || 0}
-            minimumValue={0}
-            maximumValue={audioStatus.duration > 0 ? audioStatus.duration : 100}
-            onSlidingComplete={(val) => {
-              quranAudioService.seek(val);
-            }}
-            minimumTrackTintColor="#d4af37"
-            maximumTrackTintColor="rgba(255, 255, 255, 0.25)"
-            thumbTintColor="#ffd700"
-            thumbSize={14}
-            trackHeight={4}
-            style={{ height: 20 }}
-          />
-          <View style={styles.timeLabelsRow}>
-            <Text style={styles.timeLabelText}>
-              {formatSeconds(audioStatus.currentTime)}
-            </Text>
-            <Text style={styles.timeLabelText}>
-              {formatSeconds(audioStatus.duration)}
-            </Text>
+        {/* Full Surah Audio Seek Slider (displayed when Full Surah mode or recitation is active) */}
+        {(viewMode === 'fullSurah' || audioStatus.url === fullSurahAudioUrl) && (
+          <View style={styles.seekSliderWrapper}>
+            <CustomSlider
+              value={audioStatus.currentTime || 0}
+              minimumValue={0}
+              maximumValue={audioStatus.duration > 0 ? audioStatus.duration : 100}
+              onSlidingComplete={(val) => {
+                quranAudioService.seek(val);
+              }}
+              minimumTrackTintColor="#d4af37"
+              maximumTrackTintColor="rgba(255, 255, 255, 0.25)"
+              thumbTintColor="#ffd700"
+              thumbSize={14}
+              trackHeight={4}
+              style={{ height: 20 }}
+            />
+            <View style={styles.timeLabelsRow}>
+              <Text style={styles.timeLabelText}>
+                {formatSeconds(audioStatus.currentTime)}
+              </Text>
+              <Text style={styles.timeLabelText}>
+                {formatSeconds(audioStatus.duration)}
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
       </View>
 
       {/* Surah Content */}
@@ -531,13 +643,259 @@ function SurahDetailScreenComponent({ route, navigation }) {
           <ActivityIndicator size="large" color="#1b6b3c" />
           <Text style={{ marginTop: 12, color: '#555' }}>Loading Surah {surahName}...</Text>
         </View>
+      ) : viewMode === 'fullSurah' ? (
+        <ScrollView
+          contentContainerStyle={styles.fullSurahScrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Shared Surah Header & Font Settings */}
+          <View style={styles.surahHeader}>
+            <View style={styles.surahNumberBadge}>
+              <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
+            </View>
+            <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
+            <Text style={styles.surahHeaderTitle}>{surahName}</Text>
+            <Text style={styles.surahHeaderEnglish}>
+              Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
+            </Text>
+
+            {/* Quick Play & View Mode Action Row */}
+            <View style={styles.audioModesRow}>
+              <TouchableOpacity
+                style={[
+                  styles.audioModeBtn,
+                  viewMode === 'ayahs' && styles.audioModeBtnActive,
+                ]}
+                onPress={() => {
+                  setViewMode('ayahs');
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="list-circle"
+                  size={18}
+                  color={viewMode === 'ayahs' ? '#0a3d1f' : '#ffffff'}
+                />
+                <Text
+                  style={[
+                    styles.audioModeBtnText,
+                    viewMode === 'ayahs' && styles.audioModeBtnTextActive,
+                  ]}
+                >
+                  Ayah-by-Ayah
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.audioModeBtnOutline,
+                  viewMode === 'fullSurah' && styles.audioModeBtnOutlineActive,
+                ]}
+                onPress={async () => {
+                  setViewMode('fullSurah');
+                  if (!isFullSurahPlaying && audioStatus.url !== fullSurahAudioUrl) {
+                    await handleToggleFullSurahAudio();
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name={isFullSurahPlaying ? 'volume-high' : 'book'}
+                  size={16}
+                  color={viewMode === 'fullSurah' ? '#ffd700' : '#1b6b3c'}
+                />
+                <Text
+                  style={[
+                    styles.audioModeBtnOutlineText,
+                    viewMode === 'fullSurah' && styles.audioModeBtnOutlineTextActive,
+                  ]}
+                >
+                  {viewMode === 'fullSurah' ? 'Showing Full Surah' : 'Show Full Surah'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
+            {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
+              <View style={styles.bismillahBox}>
+                <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
+                  بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+                </Text>
+              </View>
+            )}
+
+            {/* Arabic Font Size & Family Styling Card */}
+            <View style={styles.fontSizeCard}>
+              <View style={styles.fontSizeHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="text-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.fontSizeTitle}>Arabic Text Size</Text>
+                </View>
+                <View style={styles.fontSizeBadge}>
+                  <Text style={styles.fontSizeBadgeText}>{arabicFontSize}px</Text>
+                </View>
+              </View>
+
+              <View style={styles.fontSizeSliderRow}>
+                <TouchableOpacity
+                  style={styles.fontStepperBtn}
+                  onPress={() => updateFontSize(Math.max(18, arabicFontSize - 2))}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.fontStepperText}>A-</Text>
+                </TouchableOpacity>
+
+                <View style={{ flex: 1, marginHorizontal: 10 }}>
+                  <CustomSlider
+                    value={arabicFontSize}
+                    minimumValue={18}
+                    maximumValue={38}
+                    step={2}
+                    onValueChange={(val) => setArabicFontSize(Math.round(val))}
+                    onSlidingComplete={updateFontSize}
+                    minimumTrackTintColor="#1b6b3c"
+                    maximumTrackTintColor="#dce5df"
+                    thumbTintColor="#1b6b3c"
+                    thumbSize={16}
+                    trackHeight={4}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={styles.fontStepperBtn}
+                  onPress={() => updateFontSize(Math.min(38, arabicFontSize + 2))}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.fontStepperText}>A+</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Quran Typography Font Selector */}
+              <View style={styles.fontFamilySection}>
+                <View style={styles.fontFamilyHeader}>
+                  <Ionicons name="color-wand-outline" size={14} color="#1b6b3c" />
+                  <Text style={styles.fontFamilyTitle}>Quran Font Style</Text>
+                </View>
+
+                <View style={styles.fontFamilyChipsRow}>
+                  {QURAN_FONTS.map((font) => {
+                    const isSelected = selectedFont === font.fontFamily;
+                    return (
+                      <TouchableOpacity
+                        key={font.id}
+                        style={[
+                          styles.fontFamilyChip,
+                          isSelected && styles.fontFamilyChipActive,
+                        ]}
+                        onPress={() => updateFont(font.fontFamily)}
+                        activeOpacity={0.7}
+                      >
+                        <Text
+                          style={[
+                            styles.fontFamilyChipText,
+                            isSelected && styles.fontFamilyChipTextActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {font.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* Full Surah Continuous Mushaf Text Card */}
+          <View style={styles.mushafCard}>
+            <View style={styles.mushafHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Ionicons name="book-outline" size={16} color="#1b6b3c" />
+                <Text style={styles.mushafCardTitle} numberOfLines={1}>
+                  Surah {surahNumber} • Ayahs 1–{surahData?.numberOfAyahs || surahData?.ayahs?.length || ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={handleToggleFullSurahAudio}
+                style={[styles.mushafAudioBtn, isFullSurahPlaying && styles.mushafAudioBtnActive]}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name={isFullSurahPlaying ? 'pause' : 'play'}
+                  size={14}
+                  color={isFullSurahPlaying ? '#0a3d1f' : '#ffffff'}
+                />
+                <Text
+                  style={[
+                    styles.mushafAudioBtnText,
+                    isFullSurahPlaying && styles.mushafAudioBtnTextActive,
+                  ]}
+                >
+                  {isFullSurahPlaying ? 'Playing' : 'Play Full Audio'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Continuous Arabic Text of all Ayahs */}
+            <Text
+              style={[
+                styles.continuousArabicText,
+                { fontSize: arabicFontSize + 2, fontFamily: selectedFont },
+              ]}
+            >
+              {(surahData?.ayahs || []).map((ayah) => (
+                <React.Fragment key={`full-ayah-${ayah.numberInSurah}`}>
+                  <Text
+                    style={[
+                      styles.continuousAyahSpan,
+                      playingAyahNumber === ayah.numberInSurah && styles.continuousAyahActive,
+                    ]}
+                    onPress={() => handlePlayAyahAudio(ayah)}
+                  >
+                    {ayah.text}{' '}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.ayahEndSymbol,
+                      { fontFamily: selectedFont, fontSize: (arabicFontSize + 2) * 0.85 },
+                      playingAyahNumber === ayah.numberInSurah && { color: '#0a3d1f' },
+                    ]}
+                    onPress={() => handlePlayAyahAudio(ayah)}
+                  >
+                    ۝{toArabicDigits(ayah.numberInSurah)}{' '}
+                  </Text>
+                </React.Fragment>
+              ))}
+            </Text>
+          </View>
+
+          {/* Complete Translation Section */}
+          <View style={styles.fullTranslationCard}>
+            <View style={styles.translationHeaderRow}>
+              <Ionicons name="reader-outline" size={16} color="#1b6b3c" />
+              <Text style={styles.translationCardTitle}>
+                Surah {surahNumber} • English Translation (Ayahs 1–{surahData?.numberOfAyahs || surahData?.ayahs?.length || ''})
+              </Text>
+            </View>
+
+            {(surahData?.ayahs || []).map((ayah) => (
+              <View key={`trans-${ayah.numberInSurah}`} style={styles.translationRowItem}>
+                <View style={styles.translationAyahBadge}>
+                  <Text style={styles.translationAyahBadgeText}>{surahNumber}:{ayah.numberInSurah}</Text>
+                </View>
+                <Text style={styles.translationItemText}>{ayah.translation}</Text>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
       ) : (
         <FlatList
           ref={flatListRef}
           data={surahData?.ayahs || []}
           keyExtractor={(item) => String(item.numberInSurah)}
           renderItem={renderAyahItem}
-          extraData={playingAyahNumber}
+          extraData={`${playingAyahNumber}-${Math.floor(audioStatus.currentTime)}-${audioStatus.isPlaying}`}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           onScrollToIndexFailed={(info) => {
@@ -548,81 +906,78 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   animated: true,
                   viewPosition: 0.15,
                 });
-              } catch (_) { }
+              } catch (_) {}
             }, 250);
           }}
           ListHeaderComponent={
             <View style={styles.surahHeader}>
+              <View style={styles.surahNumberBadge}>
+                <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
+              </View>
               <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
+              <Text style={styles.surahHeaderTitle}>{surahName}</Text>
               <Text style={styles.surahHeaderEnglish}>
-                {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
+                Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
               </Text>
 
-              {/* Quick Play Mode Action Row */}
+              {/* Quick Play & View Mode Action Row */}
               <View style={styles.audioModesRow}>
                 <TouchableOpacity
                   style={[
                     styles.audioModeBtn,
-                    playingAyahNumber !== null && styles.audioModeBtnActive,
+                    viewMode === 'ayahs' && styles.audioModeBtnActive,
                   ]}
                   onPress={() => {
-                    if (surahData?.ayahs?.length) {
-                      if (playingAyahNumber !== null) {
-                        handleTogglePlayPause();
-                      } else {
-                        playAyah(surahData.ayahs[0]);
-                      }
-                    }
+                    setViewMode('ayahs');
                   }}
                   activeOpacity={0.8}
                 >
                   <Ionicons
-                    name={
-                      playingAyahNumber !== null && audioStatus.isPlaying
-                        ? 'pause-circle'
-                        : 'play-circle'
-                    }
+                    name="list-circle"
                     size={18}
-                    color={playingAyahNumber !== null ? '#1b6b3c' : '#ffffff'}
+                    color={viewMode === 'ayahs' ? '#0a3d1f' : '#ffffff'}
                   />
                   <Text
                     style={[
                       styles.audioModeBtnText,
-                      playingAyahNumber !== null && styles.audioModeBtnTextActive,
+                      viewMode === 'ayahs' && styles.audioModeBtnTextActive,
                     ]}
                   >
-                    {playingAyahNumber !== null && audioStatus.isPlaying
-                      ? `Ayah ${playingAyahNumber} Reciting...`
-                      : 'Recite Ayah-by-Ayah'}
+                    Ayah-by-Ayah
                   </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   style={[
                     styles.audioModeBtnOutline,
-                    isFullSurahPlaying && styles.audioModeBtnOutlineActive,
+                    viewMode === 'fullSurah' && styles.audioModeBtnOutlineActive,
                   ]}
-                  onPress={handleToggleFullSurahAudio}
+                  onPress={async () => {
+                    setViewMode('fullSurah');
+                    if (!isFullSurahPlaying && audioStatus.url !== fullSurahAudioUrl) {
+                      await handleToggleFullSurahAudio();
+                    }
+                  }}
                   activeOpacity={0.8}
                 >
                   <Ionicons
-                    name={isFullSurahPlaying ? 'pause' : 'volume-medium'}
+                    name={isFullSurahPlaying ? 'volume-high' : 'book'}
                     size={16}
-                    color={isFullSurahPlaying ? '#ffd700' : '#1b6b3c'}
+                    color={viewMode === 'fullSurah' ? '#ffd700' : '#1b6b3c'}
                   />
                   <Text
                     style={[
                       styles.audioModeBtnOutlineText,
-                      isFullSurahPlaying && styles.audioModeBtnOutlineTextActive,
+                      viewMode === 'fullSurah' && styles.audioModeBtnOutlineTextActive,
                     ]}
                   >
-                    {isFullSurahPlaying ? 'Full Surah Playing' : 'Full Surah Audio'}
+                    {viewMode === 'fullSurah' ? 'Showing Full Surah' : 'Show Full Surah'}
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              {/* Bismillah Header (except Surah At-Tawbah 9) */}
-              {Number(surahNumber) !== 9 && (
+              {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
+              {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
                 <View style={styles.bismillahBox}>
                   <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
                     بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
@@ -826,7 +1181,24 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#e0ebd7',
   },
+  surahNumberBadge: {
+    backgroundColor: '#e8f5e9',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#c8e6c9',
+    marginBottom: 8,
+  },
+  surahNumberBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1b6b3c',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   surahHeaderArabic: { fontSize: 28, fontWeight: 'bold', color: '#0a3d1f', marginBottom: 4 },
+  surahHeaderTitle: { fontSize: 18, fontWeight: '700', color: '#1b6b3c', marginBottom: 2 },
   surahHeaderEnglish: { fontSize: 13, color: '#666' },
 
   audioModesRow: {
@@ -1095,5 +1467,204 @@ const styles = StyleSheet.create({
   fontFamilyChipTextActive: {
     color: '#1b6b3c',
     fontWeight: '800',
+  },
+
+  // In-Ayah Audio Player & Seeker Box
+  ayahAudioPlayerBox: {
+    marginTop: 14,
+    paddingTop: 10,
+    borderTopWidth: 1.5,
+    borderTopColor: '#cde4d3',
+    backgroundColor: 'rgba(27, 107, 60, 0.05)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingBottom: 8,
+  },
+  ayahSliderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ayahMiniPlayBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#1b6b3c',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#1b6b3c',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  ayahSliderContainer: {
+    flex: 1,
+  },
+  ayahTimeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#1b6b3c',
+    minWidth: 64,
+    textAlign: 'right',
+  },
+  ayahAudioFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(27, 107, 60, 0.08)',
+  },
+  ayahNavBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 7,
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cde4d3',
+  },
+  ayahNavBtnText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
+  ayahAutoAdvanceIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  ayahAutoAdvanceText: {
+    fontSize: 9,
+    fontWeight: '600',
+    color: '#777',
+  },
+  ayahAutoAdvanceTextActive: {
+    color: '#1b6b3c',
+    fontWeight: '700',
+  },
+
+  // Full Surah Mushaf view styles
+  fullSurahScrollContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 60,
+  },
+  mushafCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 18,
+    marginTop: 14,
+    borderWidth: 1.5,
+    borderColor: '#cce2d4',
+    shadowColor: '#1b6b3c',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  mushafHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    marginBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#edf4ef',
+  },
+  mushafCardTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0a3d1f',
+  },
+  mushafAudioBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1b6b3c',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  mushafAudioBtnActive: {
+    backgroundColor: '#ffd700',
+  },
+  mushafAudioBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  mushafAudioBtnTextActive: {
+    color: '#0a3d1f',
+  },
+  continuousArabicText: {
+    textAlign: 'right',
+    color: '#0a3d1f',
+    lineHeight: 56,
+  },
+  continuousAyahSpan: {
+    color: '#0a3d1f',
+  },
+  continuousAyahActive: {
+    backgroundColor: '#d8eedd',
+    color: '#0a3d1f',
+  },
+  ayahEndSymbol: {
+    color: '#1b6b3c',
+    fontSize: 16,
+    includeFontPadding: false,
+  },
+  fullTranslationCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 18,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: '#e2ece4',
+  },
+  translationHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 14,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#edf4ef',
+  },
+  translationCardTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0a3d1f',
+  },
+  translationRowItem: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 12,
+    alignItems: 'flex-start',
+  },
+  translationAyahBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#e8f5e9',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 1,
+    borderWidth: 1,
+    borderColor: '#cce2d4',
+  },
+  translationAyahBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#1b6b3c',
+  },
+  translationItemText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#444444',
+    lineHeight: 20,
   },
 });

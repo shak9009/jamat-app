@@ -5,6 +5,16 @@
 
 export const QURAN_FONTS = [
   {
+    id: 'IndoPak-Nastaleeq',
+    name: 'Indo-Pak Nastaleeq (WBW)',
+    fontFamily: 'IndoPak-Nastaleeq',
+  },
+  {
+    id: 'IndoPak-DigitalKhatt',
+    name: 'Indo-Pak Digital Khatt',
+    fontFamily: 'IndoPak-DigitalKhatt',
+  },
+  {
     id: 'ArabQuranIslamic140-K7n4W',
     name: 'Arab Quran (K7n4W)',
     fontFamily: 'ArabQuranIslamic140-K7n4W',
@@ -21,4 +31,4 @@ export const QURAN_FONTS = [
   },
 ];
 
-export const DEFAULT_QURAN_FONT = 'ArabQuranIslamic140-K7n4W';
+export const DEFAULT_QURAN_FONT = 'IndoPak-Nastaleeq';
