@@ -402,6 +402,87 @@ function SurahDetailScreenComponent({ route, navigation }) {
         >
           {item.translation}
         </Text>
+
+        {/* In-Card Audio Seeker Slider for Active Ayah */}
+        {isThisAyahActive && (
+          <View style={styles.ayahAudioPlayerBox}>
+            <View style={styles.ayahSliderRow}>
+              <TouchableOpacity
+                onPress={() => handlePlayAyahAudio(item)}
+                style={styles.ayahMiniPlayBtn}
+                activeOpacity={0.7}
+              >
+                {audioStatus.isBuffering ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons
+                    name={isThisAyahPlaying ? 'pause' : 'play'}
+                    size={16}
+                    color="#ffffff"
+                  />
+                )}
+              </TouchableOpacity>
+
+              <View style={styles.ayahSliderContainer}>
+                <CustomSlider
+                  value={audioStatus.currentTime || 0}
+                  minimumValue={0}
+                  maximumValue={audioStatus.duration > 0 ? audioStatus.duration : 100}
+                  onSlidingComplete={(val) => {
+                    quranAudioService.seek(val);
+                  }}
+                  minimumTrackTintColor="#1b6b3c"
+                  maximumTrackTintColor="#cce2d3"
+                  thumbTintColor="#1b6b3c"
+                  thumbSize={15}
+                  trackHeight={5}
+                  style={{ height: 22 }}
+                />
+              </View>
+
+              <Text style={styles.ayahTimeText}>
+                {formatSeconds(audioStatus.currentTime)} / {formatSeconds(audioStatus.duration)}
+              </Text>
+            </View>
+
+            {/* Quick Skip Controls & Auto-Advance Status */}
+            <View style={styles.ayahAudioFooterRow}>
+              <TouchableOpacity
+                onPress={handlePreviousAyah}
+                style={styles.ayahNavBtn}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="play-skip-back" size={13} color="#1b6b3c" />
+                <Text style={styles.ayahNavBtnText}>Prev Ayah</Text>
+              </TouchableOpacity>
+
+              <View style={styles.ayahAutoAdvanceIndicator}>
+                <Ionicons
+                  name="repeat"
+                  size={12}
+                  color={autoAdvance ? '#1b6b3c' : '#888'}
+                />
+                <Text
+                  style={[
+                    styles.ayahAutoAdvanceText,
+                    autoAdvance && styles.ayahAutoAdvanceTextActive,
+                  ]}
+                >
+                  {autoAdvance ? 'Auto-advances to next Ayah' : 'Auto-advance paused'}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={handleNextAyah}
+                style={styles.ayahNavBtn}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.ayahNavBtnText}>Next Ayah</Text>
+                <Ionicons name="play-skip-forward" size={13} color="#1b6b3c" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
       </View>
     );
   };
@@ -498,31 +579,33 @@ function SurahDetailScreenComponent({ route, navigation }) {
           </View>
         </View>
 
-        {/* Audio Seek Slider */}
-        <View style={styles.seekSliderWrapper}>
-          <CustomSlider
-            value={audioStatus.currentTime || 0}
-            minimumValue={0}
-            maximumValue={audioStatus.duration > 0 ? audioStatus.duration : 100}
-            onSlidingComplete={(val) => {
-              quranAudioService.seek(val);
-            }}
-            minimumTrackTintColor="#d4af37"
-            maximumTrackTintColor="rgba(255, 255, 255, 0.25)"
-            thumbTintColor="#ffd700"
-            thumbSize={14}
-            trackHeight={4}
-            style={{ height: 20 }}
-          />
-          <View style={styles.timeLabelsRow}>
-            <Text style={styles.timeLabelText}>
-              {formatSeconds(audioStatus.currentTime)}
-            </Text>
-            <Text style={styles.timeLabelText}>
-              {formatSeconds(audioStatus.duration)}
-            </Text>
+        {/* Full Surah Audio Seek Slider (displayed when Full Surah recitation is playing) */}
+        {audioStatus.url === fullSurahAudioUrl && (
+          <View style={styles.seekSliderWrapper}>
+            <CustomSlider
+              value={audioStatus.currentTime || 0}
+              minimumValue={0}
+              maximumValue={audioStatus.duration > 0 ? audioStatus.duration : 100}
+              onSlidingComplete={(val) => {
+                quranAudioService.seek(val);
+              }}
+              minimumTrackTintColor="#d4af37"
+              maximumTrackTintColor="rgba(255, 255, 255, 0.25)"
+              thumbTintColor="#ffd700"
+              thumbSize={14}
+              trackHeight={4}
+              style={{ height: 20 }}
+            />
+            <View style={styles.timeLabelsRow}>
+              <Text style={styles.timeLabelText}>
+                {formatSeconds(audioStatus.currentTime)}
+              </Text>
+              <Text style={styles.timeLabelText}>
+                {formatSeconds(audioStatus.duration)}
+              </Text>
+            </View>
           </View>
-        </View>
+        )}
       </View>
 
       {/* Surah Content */}
@@ -537,7 +620,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
           data={surahData?.ayahs || []}
           keyExtractor={(item) => String(item.numberInSurah)}
           renderItem={renderAyahItem}
-          extraData={playingAyahNumber}
+          extraData={`${playingAyahNumber}-${Math.floor(audioStatus.currentTime)}-${audioStatus.isPlaying}`}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           onScrollToIndexFailed={(info) => {
@@ -1095,5 +1178,84 @@ const styles = StyleSheet.create({
   fontFamilyChipTextActive: {
     color: '#1b6b3c',
     fontWeight: '800',
+  },
+
+  // In-Ayah Audio Player & Seeker Box
+  ayahAudioPlayerBox: {
+    marginTop: 14,
+    paddingTop: 10,
+    borderTopWidth: 1.5,
+    borderTopColor: '#cde4d3',
+    backgroundColor: 'rgba(27, 107, 60, 0.05)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingBottom: 8,
+  },
+  ayahSliderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ayahMiniPlayBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#1b6b3c',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#1b6b3c',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  ayahSliderContainer: {
+    flex: 1,
+  },
+  ayahTimeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#1b6b3c',
+    minWidth: 64,
+    textAlign: 'right',
+  },
+  ayahAudioFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(27, 107, 60, 0.08)',
+  },
+  ayahNavBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 7,
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cde4d3',
+  },
+  ayahNavBtnText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
+  ayahAutoAdvanceIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  ayahAutoAdvanceText: {
+    fontSize: 9,
+    fontWeight: '600',
+    color: '#777',
+  },
+  ayahAutoAdvanceTextActive: {
+    color: '#1b6b3c',
+    fontWeight: '700',
   },
 });
