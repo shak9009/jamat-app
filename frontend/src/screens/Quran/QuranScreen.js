@@ -374,7 +374,7 @@ function QuranScreenComponent({ navigation }) {
 
               <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
               <Text style={styles.slideTitle}>{slide.title}</Text>
-              <Text style={styles.slideSubtitle} numberOfLines={2}>
+              <Text style={styles.slideSubtitle} numberOfLines={3}>
                 {slide.subtitle}
               </Text>
 
@@ -624,12 +624,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   slideArabicText: {
-    fontSize: 21,
+    fontSize: 22,
     color: '#0a3d1f',
     textAlign: 'right',
-    marginVertical: 4,
-    lineHeight: 36,
-    fontFamily: 'ArabQuranIslamic140-K7n4W',
+    paddingVertical: 6,
+    lineHeight: 46,
+    fontFamily: 'IndoPak-Nastaleeq',
+    includeFontPadding: false,
   },
   slideTitle: {
     fontSize: 16,
@@ -667,8 +668,10 @@ const styles = StyleSheet.create({
   },
   slideSurahMeta: {
     fontSize: 11,
-    color: '#888',
-    fontWeight: '500',
+    color: '#777',
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   pagination: {
     flexDirection: 'row',
@@ -852,8 +855,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#666',
     fontWeight: '600',
-    width: 32,
+    minWidth: 42,
     textAlign: 'center',
+    includeFontPadding: false,
   },
   miniPlayerBody: {
     flexDirection: 'row',

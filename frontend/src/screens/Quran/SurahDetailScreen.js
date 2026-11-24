@@ -457,7 +457,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 />
               </View>
 
-              <Text style={styles.ayahTimeText}>
+              <Text style={styles.ayahTimeText} numberOfLines={1}>
                 {formatSeconds(audioStatus.currentTime)} / {formatSeconds(audioStatus.duration)}
               </Text>
             </View>
@@ -469,33 +469,38 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 style={styles.ayahNavBtn}
                 activeOpacity={0.7}
               >
-                <Ionicons name="play-skip-back" size={13} color="#1b6b3c" />
-                <Text style={styles.ayahNavBtnText}>Prev Ayah</Text>
+                <Ionicons name="play-skip-back" size={12} color="#1b6b3c" />
+                <Text style={styles.ayahNavBtnText}>Prev</Text>
               </TouchableOpacity>
 
-              <View style={styles.ayahAutoAdvanceIndicator}>
+              <TouchableOpacity
+                onPress={() => setAutoAdvance((prev) => !prev)}
+                style={[styles.ayahAutoAdvanceIndicator, autoAdvance && styles.ayahAutoAdvanceIndicatorActive]}
+                activeOpacity={0.7}
+              >
                 <Ionicons
                   name="repeat"
                   size={12}
-                  color={autoAdvance ? '#1b6b3c' : '#888'}
+                  color={autoAdvance ? '#1b6b3c' : '#777'}
                 />
                 <Text
                   style={[
                     styles.ayahAutoAdvanceText,
                     autoAdvance && styles.ayahAutoAdvanceTextActive,
                   ]}
+                  numberOfLines={1}
                 >
-                  {autoAdvance ? 'Auto-advances to next Ayah' : 'Auto-advance paused'}
+                  {autoAdvance ? 'Auto-Next' : 'Manual'}
                 </Text>
-              </View>
+              </TouchableOpacity>
 
               <TouchableOpacity
                 onPress={handleNextAyah}
                 style={styles.ayahNavBtn}
                 activeOpacity={0.7}
               >
-                <Text style={styles.ayahNavBtnText}>Next Ayah</Text>
-                <Ionicons name="play-skip-forward" size={13} color="#1b6b3c" />
+                <Text style={styles.ayahNavBtnText}>Next</Text>
+                <Ionicons name="play-skip-forward" size={12} color="#1b6b3c" />
               </TouchableOpacity>
             </View>
           </View>
@@ -520,7 +525,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 : `Surah ${surahNumber}: ${surahName} • Mishary Alafasy`}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 6 }}>
-              <Text style={styles.playerSubtitle}>
+              <Text style={styles.playerSubtitle} numberOfLines={1}>
                 {viewMode === 'fullSurah'
                   ? playingAyahNumber !== null
                     ? audioStatus.isPlaying
@@ -1500,13 +1505,15 @@ const styles = StyleSheet.create({
   },
   ayahSliderContainer: {
     flex: 1,
+    justifyContent: 'center',
   },
   ayahTimeText: {
     fontSize: 10,
     fontWeight: '700',
     color: '#1b6b3c',
-    minWidth: 64,
+    minWidth: 70,
     textAlign: 'right',
+    includeFontPadding: false,
   },
   ayahAudioFooterRow: {
     flexDirection: 'row',
@@ -1516,17 +1523,19 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: 'rgba(27, 107, 60, 0.08)',
+    gap: 4,
   },
   ayahNavBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     paddingVertical: 3,
     paddingHorizontal: 7,
     borderRadius: 8,
     backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#cde4d3',
+    flexShrink: 0,
   },
   ayahNavBtnText: {
     fontSize: 10,
@@ -1536,12 +1545,21 @@ const styles = StyleSheet.create({
   ayahAutoAdvanceIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
+    flexShrink: 1,
+    justifyContent: 'center',
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.04)',
+  },
+  ayahAutoAdvanceIndicatorActive: {
+    backgroundColor: 'rgba(27, 107, 60, 0.08)',
   },
   ayahAutoAdvanceText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '600',
-    color: '#777',
+    color: '#666',
   },
   ayahAutoAdvanceTextActive: {
     color: '#1b6b3c',
