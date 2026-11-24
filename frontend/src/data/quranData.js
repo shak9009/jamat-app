@@ -152,6 +152,48 @@ export const PRELOADED_FATIHAH = {
 };
 
 /**
+ * Clean Bismillah prefix from Ayah text.
+ * In the Quran API, Bismillah is prepended to Ayah 1 of all Surahs except Surah 1 (where Bismillah is verse 1)
+ * and Surah 9 (which has no Bismillah).
+ */
+export function cleanAyahText(text, surahNumber, ayahNumberInSurah) {
+  if (!text) return '';
+  if (Number(surahNumber) === 1) return text.trim(); // In Al-Fatihah, Bismillah is verse 1
+  if (Number(ayahNumberInSurah) !== 1) return text.trim(); // Only Ayah 1 can have Bismillah prepended
+
+  const words = text.trim().split(/\s+/);
+  const strip = (w) => w.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').replace(/[ٱإآ]/g, 'ا');
+  if (words.length >= 4) {
+    const w0 = strip(words[0]);
+    const w1 = strip(words[1]);
+    const w2 = strip(words[2]);
+    const w3 = strip(words[3]);
+    if (w0 === 'بسم' && (w1 === 'الله' || w1 === 'لله') && w2 === 'الرحمن' && w3 === 'الرحيم') {
+      const remainder = words.slice(4).join(' ').trim();
+      return remainder || text.trim();
+    }
+  }
+  return text.trim();
+}
+
+/**
+ * Weighted active word index calculation during audio recitation.
+ * Takes into account word character lengths so longer words receive proportional time.
+ */
+export function getActiveWordIndex(words, currentTime, duration) {
+  if (!duration || duration <= 0 || !words || words.length === 0) return -1;
+  const progress = Math.min(1, Math.max(0, currentTime / duration));
+  const totalWeight = words.reduce((acc, w) => acc + Math.max(2, w.length), 0);
+  let accumulated = 0;
+  const target = progress * totalWeight;
+  for (let i = 0; i < words.length; i++) {
+    accumulated += Math.max(2, words[i].length);
+    if (accumulated >= target) return i;
+  }
+  return words.length - 1;
+}
+
+/**
  * Fetch full Surah text (Arabic Uthmani script + English Translation) with offline caching.
  */
 export async function fetchSurahDetails(surahNumber) {
@@ -159,7 +201,7 @@ export async function fetchSurahDetails(surahNumber) {
     return PRELOADED_FATIHAH;
   }
 
-  const cacheKey = `quran_surah_${surahNumber}_v2`;
+  const cacheKey = `quran_surah_${surahNumber}_v3`;
   try {
     const cached = await AsyncStorage.getItem(cacheKey);
     if (cached) {
@@ -178,10 +220,11 @@ export async function fetchSurahDetails(surahNumber) {
       const englishData = json.data[1];
 
       const ayahs = (arabicData.ayahs || []).map((ayah, index) => {
+        const cleanedText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
         return {
           number: ayah.number,
           numberInSurah: ayah.numberInSurah,
-          text: ayah.text,
+          text: cleanedText,
           translation: englishData?.ayahs?.[index]?.text || '',
         };
       });

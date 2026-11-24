@@ -127,14 +127,14 @@ class AudioPlayerService {
     try {
       const expoAudio = await this.getExpoAudio();
       if (expoAudio && expoAudio.createAudioPlayer) {
-        this.player = expoAudio.createAudioPlayer(url, 500);
+        this.player = expoAudio.createAudioPlayer(url, 200);
 
         // Start playback
         if (this.player.play) {
           this.player.play();
         }
 
-        // Poll playback status
+        // Poll playback status with high fidelity for real-time word highlighting
         this.statusPollInterval = setInterval(() => {
           if (!this.player) return;
           try {
@@ -165,7 +165,7 @@ class AudioPlayerService {
               this.stop();
             }
           } catch (_) {}
-        }, 500);
+        }, 200);
 
         return;
       }
