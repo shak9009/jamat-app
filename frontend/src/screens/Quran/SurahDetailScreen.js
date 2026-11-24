@@ -74,10 +74,16 @@ function SurahDetailScreenComponent({ route, navigation }) {
     }
   };
 
+  // Helper to get ayah audio URL with fallback for Surah 1 and offline data
+  const getAyahAudioUrl = (ayah) => {
+    const ayahGlobalNum = ayah?.number || (Number(surahNumber) === 1 ? ayah?.numberInSurah : ayah?.numberInSurah);
+    return `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayahGlobalNum}.mp3`;
+  };
+
   // Play an ayah by object and scroll to it
   const playAyah = async (ayah) => {
     if (!ayah) return;
-    const ayahAudioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3`;
+    const ayahAudioUrl = getAyahAudioUrl(ayah);
     setPlayingAyahNumber(ayah.numberInSurah);
     playingAyahNumberRef.current = ayah.numberInSurah;
 
@@ -256,7 +262,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   };
 
   const handlePlayAyahAudio = async (ayah) => {
-    const ayahAudioUrl = `https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.number}.mp3`;
+    const ayahAudioUrl = getAyahAudioUrl(ayah);
 
     if (playingAyahNumber === ayah.numberInSurah) {
       if (audioStatus.isPlaying) {
@@ -342,7 +348,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
           <View style={styles.ayahActionIcons}>
             {/* Play Ayah Audio */}
-            {item.number ? (
+            {(item.number || item.numberInSurah) ? (
               <TouchableOpacity
                 onPress={() => handlePlayAyahAudio(item)}
                 style={[styles.ayahIconBtn, isThisAyahActive && styles.ayahPlayBtnActive]}
@@ -704,8 +710,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 </TouchableOpacity>
               </View>
 
-              {/* Bismillah Header (except Surah At-Tawbah 9) */}
-              {Number(surahNumber) !== 9 && (
+              {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
+              {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
                 <View style={styles.bismillahBox}>
                   <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
                     بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
