@@ -7,8 +7,8 @@ import {
   FlatList,
   StyleSheet,
   ActivityIndicator,
-  Dimensions,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -16,9 +16,6 @@ import { SURAHS_LIST, getSurahAudioUrl } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const SLIDE_WIDTH = SCREEN_WIDTH - 32;
 
 // Featured Quran Slider Slides
 const QURAN_SLIDES = [
@@ -134,6 +131,8 @@ function formatTime(seconds) {
 }
 
 function QuranScreenComponent({ navigation }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const [sliderWidth, setSliderWidth] = useState(Math.max(240, windowWidth - 34));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('all'); // all, meccan, medinan, bookmarked
   const [bookmarks, setBookmarks] = useState([]);
@@ -142,6 +141,9 @@ function QuranScreenComponent({ navigation }) {
   // Slider State
   const sliderRef = useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+  const currentSlideIndexRef = useRef(0);
+  const sliderWidthRef = useRef(sliderWidth);
+  sliderWidthRef.current = sliderWidth;
 
   // Audio player state
   const [audioStatus, setAudioStatus] = useState({
@@ -162,18 +164,17 @@ function QuranScreenComponent({ navigation }) {
       }
     });
 
-    // Auto-advance the slider every 5 seconds
+    // Auto-advance the slider every 5 seconds using exact measured width
     const sliderTimer = setInterval(() => {
-      setCurrentSlideIndex((prevIndex) => {
-        const nextIndex = (prevIndex + 1) % QURAN_SLIDES.length;
-        if (sliderRef.current) {
-          sliderRef.current.scrollTo({
-            x: nextIndex * SLIDE_WIDTH,
-            animated: true,
-          });
-        }
-        return nextIndex;
-      });
+      const nextIndex = (currentSlideIndexRef.current + 1) % QURAN_SLIDES.length;
+      currentSlideIndexRef.current = nextIndex;
+      setCurrentSlideIndex(nextIndex);
+      if (sliderRef.current && sliderWidthRef.current > 0) {
+        sliderRef.current.scrollTo({
+          x: nextIndex * sliderWidthRef.current,
+          animated: true,
+        });
+      }
     }, 5000);
 
     return () => {
@@ -338,26 +339,40 @@ function QuranScreenComponent({ navigation }) {
   const renderHeader = () => (
     <View style={styles.headerContainer}>
       {/* Top Slider Card */}
-      <View style={styles.sliderWrapper}>
+      <View
+        style={styles.sliderWrapper}
+        onLayout={(e) => {
+          const innerWidth = Math.floor(e.nativeEvent.layout.width) - 2; // subtract 1px border on left & right
+          if (innerWidth > 0 && Math.abs(innerWidth - sliderWidth) > 0.5) {
+            setSliderWidth(innerWidth);
+          }
+        }}
+      >
         <ScrollView
           ref={sliderRef}
           horizontal
           pagingEnabled
+          snapToInterval={sliderWidth}
+          decelerationRate="fast"
+          disableIntervalMomentum
           showsHorizontalScrollIndicator={false}
           scrollEventThrottle={16}
           onMomentumScrollEnd={(e) => {
             const contentOffsetX = e.nativeEvent.contentOffset.x;
-            const currentIndex = Math.round(contentOffsetX / SLIDE_WIDTH);
-            if (currentIndex !== currentSlideIndex && currentIndex >= 0 && currentIndex < QURAN_SLIDES.length) {
-              setCurrentSlideIndex(currentIndex);
+            const currentIndex = Math.round(contentOffsetX / (sliderWidth || 1));
+            if (currentIndex >= 0 && currentIndex < QURAN_SLIDES.length) {
+              currentSlideIndexRef.current = currentIndex;
+              if (currentIndex !== currentSlideIndex) {
+                setCurrentSlideIndex(currentIndex);
+              }
             }
           }}
-          style={{ width: SLIDE_WIDTH }}
+          style={{ width: sliderWidth }}
         >
           {QURAN_SLIDES.map((slide) => (
             <TouchableOpacity
               key={slide.id}
-              style={[styles.slideCard, { width: SLIDE_WIDTH }]}
+              style={[styles.slideCard, { width: sliderWidth }]}
               activeOpacity={0.9}
               onPress={() => handleOpenSlideSurah(slide)}
             >
@@ -374,7 +389,7 @@ function QuranScreenComponent({ navigation }) {
 
               <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
               <Text style={styles.slideTitle}>{slide.title}</Text>
-              <Text style={styles.slideSubtitle} numberOfLines={3}>
+              <Text style={styles.slideSubtitle}>
                 {slide.subtitle}
               </Text>
 
@@ -624,30 +639,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   slideArabicText: {
-    fontSize: 22,
+    fontSize: 20,
     color: '#0a3d1f',
     textAlign: 'right',
-    paddingVertical: 6,
-    lineHeight: 46,
+    paddingTop: 8,
+    paddingBottom: 6,
+    lineHeight: 50,
     fontFamily: 'IndoPak-Nastaleeq',
-    includeFontPadding: false,
   },
   slideTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: '#1b6b3c',
-    marginTop: 2,
+    marginTop: 6,
+    lineHeight: 22,
   },
   slideSubtitle: {
     fontSize: 12,
     color: '#555',
-    marginTop: 3,
-    lineHeight: 18,
+    marginTop: 4,
+    lineHeight: 19,
   },
   slideFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
@@ -811,6 +828,8 @@ const styles = StyleSheet.create({
     fontSize: 22,
     color: '#0a3d1f',
     fontFamily: 'ArabQuranIslamic140-K7n4W',
+    lineHeight: 38,
+    paddingVertical: 2,
   },
   actionButtonsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 10 },
   iconBtn: { padding: 4 },

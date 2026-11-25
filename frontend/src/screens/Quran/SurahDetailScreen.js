@@ -418,7 +418,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
             <Text
               style={[
                 styles.arabicText,
-                { fontSize: arabicFontSize, fontFamily: selectedFont },
+                {
+                  fontSize: arabicFontSize,
+                  lineHeight: Math.round(arabicFontSize * 2.35),
+                  paddingVertical: 4,
+                  fontFamily: selectedFont,
+                },
                 isThisAyahActive && styles.arabicTextActive,
               ]}
             >
@@ -884,7 +889,12 @@ return (
           <Text
             style={[
               styles.continuousArabicText,
-              { fontSize: arabicFontSize + 2, fontFamily: selectedFont },
+              {
+                fontSize: arabicFontSize + 2,
+                lineHeight: Math.round((arabicFontSize + 2) * 2.35),
+                paddingVertical: 4,
+                fontFamily: selectedFont,
+              },
             ]}
           >
             {(surahData?.ayahs || []).map((ayah) => {
@@ -948,7 +958,9 @@ return (
           {(surahData?.ayahs || []).map((ayah) => (
             <View key={`trans-${ayah.numberInSurah}`} style={styles.translationRowItem}>
               <View style={styles.translationAyahBadge}>
-                <Text style={styles.translationAyahBadgeText}>{surahNumber}:{ayah.numberInSurah}</Text>
+                <Text style={styles.translationAyahBadgeText} numberOfLines={1}>
+                  {surahNumber}:{ayah.numberInSurah}
+                </Text>
               </View>
               <Text style={styles.translationItemText}>{ayah.translation}</Text>
             </View>
@@ -1267,7 +1279,14 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  surahHeaderArabic: { fontSize: 28, fontWeight: 'bold', color: '#0a3d1f', marginBottom: 4 },
+  surahHeaderArabic: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#0a3d1f',
+    marginBottom: 4,
+    lineHeight: 64,
+    paddingVertical: 4,
+  },
   surahHeaderTitle: { fontSize: 18, fontWeight: '700', color: '#1b6b3c', marginBottom: 2 },
   surahHeaderEnglish: { fontSize: 13, color: '#666' },
 
@@ -1339,7 +1358,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#c8e6c9',
   },
-  bismillahText: { fontSize: 22, color: '#0a3d1f', fontWeight: 'bold', textAlign: 'center' },
+  bismillahText: {
+    fontSize: 22,
+    color: '#0a3d1f',
+    fontWeight: 'bold',
+    textAlign: 'center',
+    lineHeight: 50,
+    paddingVertical: 4,
+  },
 
   // Font Size Slider Card
   fontSizeCard: {
@@ -1583,7 +1609,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#1b6b3c',
-    minWidth: 70,
+    minWidth: 74,
+    flexShrink: 0,
     textAlign: 'right',
     includeFontPadding: false,
   },
@@ -1736,8 +1763,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   translationAyahBadge: {
-    width: 26,
+    minWidth: 38,
     height: 26,
+    paddingHorizontal: 6,
     borderRadius: 13,
     backgroundColor: '#e8f5e9',
     justifyContent: 'center',
