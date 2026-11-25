@@ -11,7 +11,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fetchSurahDetails, getSurahAudioUrl, cleanAyahText, getActiveWordIndex } from '../../data/quranData';
+import {
+  fetchSurahDetails,
+  fetchSurahTranslations,
+  getSurahAudioUrl,
+  cleanAyahText,
+  getActiveWordIndex,
+  QURAN_TRANSLATIONS,
+  DEFAULT_TRANSLATIONS,
+} from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
 import { QURAN_FONTS, DEFAULT_QURAN_FONT } from '../../constants/fonts';
 import Toast from 'react-native-toast-message';
@@ -34,6 +42,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [viewMode, setViewMode] = useState('ayahs'); // 'ayahs' | 'fullSurah'
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
+  const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
+  const [loadingTranslations, setLoadingTranslations] = useState(false);
   const [playingAyahNumber, setPlayingAyahNumber] = useState(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
 
@@ -172,6 +182,79 @@ function SurahDetailScreenComponent({ route, navigation }) {
     } catch (_) { }
   };
 
+  const loadSavedTranslations = async () => {
+    try {
+      const saved = await AsyncStorage.getItem('quran_selected_translations');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSelectedTranslations(parsed);
+          return parsed;
+        }
+      }
+    } catch (_) { }
+    return DEFAULT_TRANSLATIONS;
+  };
+
+  const toggleTranslation = async (editionId) => {
+    const isCurrentlySelected = selectedTranslations.includes(editionId);
+    if (isCurrentlySelected && selectedTranslations.length <= 1) {
+      Toast.show({
+        type: 'info',
+        text1: 'Minimum 1 Translation',
+        text2: 'Keep at least one translation active.',
+        position: 'top',
+      });
+      return;
+    }
+
+    const updated = isCurrentlySelected
+      ? selectedTranslations.filter((id) => id !== editionId)
+      : [...selectedTranslations, editionId];
+
+    setSelectedTranslations(updated);
+    try {
+      await AsyncStorage.setItem('quran_selected_translations', JSON.stringify(updated));
+    } catch (_) { }
+
+    if (!isCurrentlySelected) {
+      const firstAyah = surahDataRef.current?.ayahs?.[0];
+      const hasCachedInMemory = Boolean(firstAyah?.translations?.[editionId]);
+      if (!hasCachedInMemory) {
+        setLoadingTranslations(true);
+        try {
+          const extraMap = await fetchSurahTranslations(surahNumber, [editionId]);
+          if (extraMap[editionId]) {
+            setSurahData((prev) => {
+              if (!prev?.ayahs) return prev;
+              const nextData = {
+                ...prev,
+                ayahs: prev.ayahs.map((ayah, idx) => ({
+                  ...ayah,
+                  translations: {
+                    'en.sahih': ayah.translation || ayah.translations?.['en.sahih'] || '',
+                    ...(ayah.translations || {}),
+                    [editionId]: extraMap[editionId][idx] || '',
+                  },
+                })),
+              };
+              surahDataRef.current = nextData;
+              return nextData;
+            });
+          }
+        } catch (_) {
+          Toast.show({
+            type: 'error',
+            text1: 'Translation Load Failed',
+            text2: 'Please check your internet connection and try again.',
+          });
+        } finally {
+          setLoadingTranslations(false);
+        }
+      }
+    }
+  };
+
   const saveLastRead = async () => {
     try {
       await AsyncStorage.setItem(
@@ -186,10 +269,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
     } catch (_) { }
   };
 
-  const loadSurah = async () => {
+  const loadSurah = async (translationIds = DEFAULT_TRANSLATIONS) => {
     setLoading(true);
     try {
-      const data = await fetchSurahDetails(surahNumber);
+      const data = await fetchSurahDetails(surahNumber, translationIds);
       setSurahData(data);
       surahDataRef.current = data;
     } catch (err) {
@@ -204,7 +287,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
   };
 
   useEffect(() => {
-    loadSurah();
+    loadSavedTranslations().then((savedIds) => {
+      loadSurah(savedIds);
+    });
     saveLastRead();
     loadSavedFontSize();
     loadSavedFont();
@@ -303,9 +388,73 @@ function SurahDetailScreenComponent({ route, navigation }) {
     });
   };
 
+  const getOrderedTranslations = (ayah) => {
+    if (!ayah) return [];
+    const map = {
+      'en.sahih': ayah.translation || ayah.translations?.['en.sahih'] || '',
+      ...(ayah.translations || {}),
+    };
+    return selectedTranslations
+      .map((edId) => {
+        const meta = QURAN_TRANSLATIONS.find((t) => t.id === edId);
+        const value = map[edId] || '';
+        return meta && value ? { ...meta, text: value } : null;
+      })
+      .filter(Boolean);
+  };
+
+  const buildTranslationsShareText = (ayah) => {
+    const items = getOrderedTranslations(ayah);
+    if (!items.length) return ayah.translation || '';
+    if (items.length === 1) return `"${items[0].text}"`;
+    return items.map((t) => `[${t.shortLabel}] ${t.text}`).join('\n');
+  };
+
+  const renderAyahTranslations = (ayah, isActive = false) => {
+    const items = getOrderedTranslations(ayah);
+    const showLabels = selectedTranslations.length > 1 || items[0]?.id !== 'en.sahih';
+
+    if (items.length === 0) {
+      return (
+        <Text style={[styles.translationText, isActive && styles.translationTextActive]}>
+          {ayah.translation || ''}
+        </Text>
+      );
+    }
+
+    return (
+      <View style={styles.multiTranslationList}>
+        {items.map((tr) => (
+          <View
+            key={`${ayah.numberInSurah}-${tr.id}`}
+            style={[
+              styles.singleTranslationBlock,
+              items.length > 1 && styles.singleTranslationBlockMulti,
+            ]}
+          >
+            {showLabels && (
+              <Text style={styles.translationLangBadge}>{tr.shortLabel}</Text>
+            )}
+            <Text
+              style={[
+                styles.translationText,
+                isActive && styles.translationTextActive,
+                tr.isRTL && styles.translationTextRTL,
+                tr.id === 'en.transliteration' && styles.translationTextTranslit,
+              ]}
+            >
+              {tr.text}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  };
+
   const handleCopyAyah = async (ayah) => {
     const cleanText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
-    const textToCopy = `${cleanText}\n\n"${ayah.translation}"\n(Surah ${surahName} ${surahNumber}:${ayah.numberInSurah})`;
+    const transText = buildTranslationsShareText(ayah);
+    const textToCopy = `${cleanText}\n\n${transText}\n(Surah ${surahName} ${surahNumber}:${ayah.numberInSurah})`;
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(textToCopy);
@@ -321,9 +470,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
   const handleShareAyah = async (ayah) => {
     const cleanText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
+    const transText = buildTranslationsShareText(ayah);
     try {
       await Share.share({
-        message: `${cleanText}\n\n"${ayah.translation}"\n\n— Surah ${surahName} [${surahNumber}:${ayah.numberInSurah}]\nJamait App`,
+        message: `${cleanText}\n\n${transText}\n\n— Surah ${surahName} [${surahNumber}:${ayah.numberInSurah}]\nJamait App`,
       });
     } catch (_) { }
   };
@@ -448,15 +598,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
           );
         })()}
 
-        {/* English Translation */}
-        <Text
-          style={[
-            styles.translationText,
-            isThisAyahActive && styles.translationTextActive,
-          ]}
-        >
-          {item.translation}
-        </Text>
+        {/* Multiple Translations (English, Urdu, Hindi, Transliteration, etc.) */}
+        {renderAyahTranslations(item, isThisAyahActive)}
 
         {/* In-Card Audio Seeker Slider for Active Ayah */}
         {isThisAyahActive && (
@@ -547,6 +690,216 @@ function SurahDetailScreenComponent({ route, navigation }) {
       </View >
     );
 };
+
+  const renderSurahHeader = () => (
+    <View style={styles.surahHeader}>
+      <View style={styles.surahNumberBadge}>
+        <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
+      </View>
+      <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
+      <Text style={styles.surahHeaderTitle}>{surahName}</Text>
+      <Text style={styles.surahHeaderEnglish}>
+        Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
+      </Text>
+
+      {/* Quick Play & View Mode Action Row */}
+      <View style={styles.audioModesRow}>
+        <TouchableOpacity
+          style={[
+            styles.audioModeBtn,
+            viewMode === 'ayahs' && styles.audioModeBtnActive,
+          ]}
+          onPress={() => {
+            setViewMode('ayahs');
+          }}
+          activeOpacity={0.8}
+        >
+          <Ionicons
+            name="list-circle"
+            size={18}
+            color={viewMode === 'ayahs' ? '#0a3d1f' : '#ffffff'}
+          />
+          <Text
+            style={[
+              styles.audioModeBtnText,
+              viewMode === 'ayahs' && styles.audioModeBtnTextActive,
+            ]}
+          >
+            Ayah-by-Ayah
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.audioModeBtnOutline,
+            viewMode === 'fullSurah' && styles.audioModeBtnOutlineActive,
+          ]}
+          onPress={async () => {
+            setViewMode('fullSurah');
+            if (!isFullSurahPlaying && audioStatus.url !== fullSurahAudioUrl) {
+              await handleToggleFullSurahAudio();
+            }
+          }}
+          activeOpacity={0.8}
+        >
+          <Ionicons
+            name={isFullSurahPlaying ? 'volume-high' : 'book'}
+            size={16}
+            color={viewMode === 'fullSurah' ? '#ffd700' : '#1b6b3c'}
+          />
+          <Text
+            style={[
+              styles.audioModeBtnOutlineText,
+              viewMode === 'fullSurah' && styles.audioModeBtnOutlineTextActive,
+            ]}
+          >
+            {viewMode === 'fullSurah' ? 'Showing Full Surah' : 'Show Full Surah'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
+      {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
+        <TouchableOpacity
+          style={styles.bismillahBox}
+          onPress={playBismillah}
+          activeOpacity={0.8}
+        >
+          <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
+            بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Arabic Font Size, Font Style & Multiple Translations Card */}
+      <View style={styles.fontSizeCard}>
+        <View style={styles.fontSizeHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Ionicons name="text-outline" size={16} color="#1b6b3c" />
+            <Text style={styles.fontSizeTitle}>Arabic Text Size</Text>
+          </View>
+          <View style={styles.fontSizeBadge}>
+            <Text style={styles.fontSizeBadgeText}>{arabicFontSize}px</Text>
+          </View>
+        </View>
+
+        <View style={styles.fontSizeSliderRow}>
+          <TouchableOpacity
+            style={styles.fontStepperBtn}
+            onPress={() => updateFontSize(Math.max(18, arabicFontSize - 2))}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.fontStepperText}>A-</Text>
+          </TouchableOpacity>
+
+          <View style={{ flex: 1, marginHorizontal: 10 }}>
+            <CustomSlider
+              value={arabicFontSize}
+              minimumValue={18}
+              maximumValue={38}
+              step={2}
+              onValueChange={(val) => setArabicFontSize(Math.round(val))}
+              onSlidingComplete={updateFontSize}
+              minimumTrackTintColor="#1b6b3c"
+              maximumTrackTintColor="#dce5df"
+              thumbTintColor="#1b6b3c"
+              thumbSize={16}
+              trackHeight={4}
+            />
+          </View>
+
+          <TouchableOpacity
+            style={styles.fontStepperBtn}
+            onPress={() => updateFontSize(Math.min(38, arabicFontSize + 2))}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.fontStepperText}>A+</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Quran Typography Font Selector */}
+        <View style={styles.fontFamilySection}>
+          <View style={styles.fontFamilyHeader}>
+            <Ionicons name="color-wand-outline" size={14} color="#1b6b3c" />
+            <Text style={styles.fontFamilyTitle}>Quran Font Style</Text>
+          </View>
+
+          <View style={styles.fontFamilyChipsRow}>
+            {QURAN_FONTS.map((font) => {
+              const isSelected = selectedFont === font.fontFamily;
+              return (
+                <TouchableOpacity
+                  key={font.id}
+                  style={[
+                    styles.fontFamilyChip,
+                    isSelected && styles.fontFamilyChipActive,
+                  ]}
+                  onPress={() => updateFont(font.fontFamily)}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.fontFamilyChipText,
+                      isSelected && styles.fontFamilyChipTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {font.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Multi-Select Translations Selector */}
+        <View style={styles.fontFamilySection}>
+          <View style={styles.translationsHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="language-outline" size={14} color="#1b6b3c" />
+              <Text style={styles.fontFamilyTitle}>
+                Translations ({selectedTranslations.length} active)
+              </Text>
+            </View>
+            {loadingTranslations && (
+              <ActivityIndicator size="small" color="#1b6b3c" />
+            )}
+          </View>
+
+          <View style={styles.translationsChipsWrap}>
+            {QURAN_TRANSLATIONS.map((tr) => {
+              const isSelected = selectedTranslations.includes(tr.id);
+              return (
+                <TouchableOpacity
+                  key={tr.id}
+                  style={[
+                    styles.translationChip,
+                    isSelected && styles.translationChipActive,
+                  ]}
+                  onPress={() => toggleTranslation(tr.id)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={isSelected ? 'checkmark-circle' : 'add-circle-outline'}
+                    size={13}
+                    color={isSelected ? '#1b6b3c' : '#888'}
+                  />
+                  <Text
+                    style={[
+                      styles.translationChipText,
+                      isSelected && styles.translationChipTextActive,
+                    ]}
+                  >
+                    {tr.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+    </View>
+  );
 
 return (
   <View style={styles.container}>
@@ -692,168 +1045,7 @@ return (
         contentContainerStyle={styles.fullSurahScrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Shared Surah Header & Font Settings */}
-        <View style={styles.surahHeader}>
-          <View style={styles.surahNumberBadge}>
-            <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
-          </View>
-          <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
-          <Text style={styles.surahHeaderTitle}>{surahName}</Text>
-          <Text style={styles.surahHeaderEnglish}>
-            Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
-          </Text>
-
-          {/* Quick Play & View Mode Action Row */}
-          <View style={styles.audioModesRow}>
-            <TouchableOpacity
-              style={[
-                styles.audioModeBtn,
-                viewMode === 'ayahs' && styles.audioModeBtnActive,
-              ]}
-              onPress={() => {
-                setViewMode('ayahs');
-              }}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name="list-circle"
-                size={18}
-                color={viewMode === 'ayahs' ? '#0a3d1f' : '#ffffff'}
-              />
-              <Text
-                style={[
-                  styles.audioModeBtnText,
-                  viewMode === 'ayahs' && styles.audioModeBtnTextActive,
-                ]}
-              >
-                Ayah-by-Ayah
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.audioModeBtnOutline,
-                viewMode === 'fullSurah' && styles.audioModeBtnOutlineActive,
-              ]}
-              onPress={async () => {
-                setViewMode('fullSurah');
-                if (!isFullSurahPlaying && audioStatus.url !== fullSurahAudioUrl) {
-                  await handleToggleFullSurahAudio();
-                }
-              }}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name={isFullSurahPlaying ? 'volume-high' : 'book'}
-                size={16}
-                color={viewMode === 'fullSurah' ? '#ffd700' : '#1b6b3c'}
-              />
-              <Text
-                style={[
-                  styles.audioModeBtnOutlineText,
-                  viewMode === 'fullSurah' && styles.audioModeBtnOutlineTextActive,
-                ]}
-              >
-                {viewMode === 'fullSurah' ? 'Showing Full Surah' : 'Show Full Surah'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
-          {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
-            <TouchableOpacity
-              style={styles.bismillahBox}
-              onPress={playBismillah}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
-                بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {/* Arabic Font Size & Family Styling Card */}
-          <View style={styles.fontSizeCard}>
-            <View style={styles.fontSizeHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="text-outline" size={16} color="#1b6b3c" />
-                <Text style={styles.fontSizeTitle}>Arabic Text Size</Text>
-              </View>
-              <View style={styles.fontSizeBadge}>
-                <Text style={styles.fontSizeBadgeText}>{arabicFontSize}px</Text>
-              </View>
-            </View>
-
-            <View style={styles.fontSizeSliderRow}>
-              <TouchableOpacity
-                style={styles.fontStepperBtn}
-                onPress={() => updateFontSize(Math.max(18, arabicFontSize - 2))}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.fontStepperText}>A-</Text>
-              </TouchableOpacity>
-
-              <View style={{ flex: 1, marginHorizontal: 10 }}>
-                <CustomSlider
-                  value={arabicFontSize}
-                  minimumValue={18}
-                  maximumValue={38}
-                  step={2}
-                  onValueChange={(val) => setArabicFontSize(Math.round(val))}
-                  onSlidingComplete={updateFontSize}
-                  minimumTrackTintColor="#1b6b3c"
-                  maximumTrackTintColor="#dce5df"
-                  thumbTintColor="#1b6b3c"
-                  thumbSize={16}
-                  trackHeight={4}
-                />
-              </View>
-
-              <TouchableOpacity
-                style={styles.fontStepperBtn}
-                onPress={() => updateFontSize(Math.min(38, arabicFontSize + 2))}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.fontStepperText}>A+</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Quran Typography Font Selector */}
-            <View style={styles.fontFamilySection}>
-              <View style={styles.fontFamilyHeader}>
-                <Ionicons name="color-wand-outline" size={14} color="#1b6b3c" />
-                <Text style={styles.fontFamilyTitle}>Quran Font Style</Text>
-              </View>
-
-              <View style={styles.fontFamilyChipsRow}>
-                {QURAN_FONTS.map((font) => {
-                  const isSelected = selectedFont === font.fontFamily;
-                  return (
-                    <TouchableOpacity
-                      key={font.id}
-                      style={[
-                        styles.fontFamilyChip,
-                        isSelected && styles.fontFamilyChipActive,
-                      ]}
-                      onPress={() => updateFont(font.fontFamily)}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.fontFamilyChipText,
-                          isSelected && styles.fontFamilyChipTextActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {font.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          </View>
-        </View>
+        {renderSurahHeader()}
 
         {/* Full Surah Continuous Mushaf Text Card */}
         <View style={styles.mushafCard}>
@@ -951,7 +1143,7 @@ return (
           <View style={styles.translationHeaderRow}>
             <Ionicons name="reader-outline" size={16} color="#1b6b3c" />
             <Text style={styles.translationCardTitle}>
-              Surah {surahNumber} • English Translation (Ayahs 1–{surahData?.numberOfAyahs || surahData?.ayahs?.length || ''})
+              Surah {surahNumber} • Translations ({selectedTranslations.length} active)
             </Text>
           </View>
 
@@ -962,7 +1154,9 @@ return (
                   {surahNumber}:{ayah.numberInSurah}
                 </Text>
               </View>
-              <Text style={styles.translationItemText}>{ayah.translation}</Text>
+              <View style={{ flex: 1 }}>
+                {renderAyahTranslations(ayah, false)}
+              </View>
             </View>
           ))}
         </View>
@@ -973,7 +1167,7 @@ return (
         data={surahData?.ayahs || []}
         keyExtractor={(item) => String(item.numberInSurah)}
         renderItem={renderAyahItem}
-        extraData={`${playingAyahNumber}-${(audioStatus.currentTime || 0).toFixed(1)}-${audioStatus.isPlaying}-${selectedFont}-${arabicFontSize}`}
+        extraData={`${playingAyahNumber}-${(audioStatus.currentTime || 0).toFixed(1)}-${audioStatus.isPlaying}-${selectedFont}-${arabicFontSize}-${selectedTranslations.join(',')}-${loadingTranslations}`}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         onScrollToIndexFailed={(info) => {
@@ -987,169 +1181,7 @@ return (
             } catch (_) { }
           }, 250);
         }}
-        ListHeaderComponent={
-          <View style={styles.surahHeader}>
-            <View style={styles.surahNumberBadge}>
-              <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
-            </View>
-            <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
-            <Text style={styles.surahHeaderTitle}>{surahName}</Text>
-            <Text style={styles.surahHeaderEnglish}>
-              Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
-            </Text>
-
-            {/* Quick Play & View Mode Action Row */}
-            <View style={styles.audioModesRow}>
-              <TouchableOpacity
-                style={[
-                  styles.audioModeBtn,
-                  viewMode === 'ayahs' && styles.audioModeBtnActive,
-                ]}
-                onPress={() => {
-                  setViewMode('ayahs');
-                }}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="list-circle"
-                  size={18}
-                  color={viewMode === 'ayahs' ? '#0a3d1f' : '#ffffff'}
-                />
-                <Text
-                  style={[
-                    styles.audioModeBtnText,
-                    viewMode === 'ayahs' && styles.audioModeBtnTextActive,
-                  ]}
-                >
-                  Ayah-by-Ayah
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.audioModeBtnOutline,
-                  viewMode === 'fullSurah' && styles.audioModeBtnOutlineActive,
-                ]}
-                onPress={async () => {
-                  setViewMode('fullSurah');
-                  if (!isFullSurahPlaying && audioStatus.url !== fullSurahAudioUrl) {
-                    await handleToggleFullSurahAudio();
-                  }
-                }}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name={isFullSurahPlaying ? 'volume-high' : 'book'}
-                  size={16}
-                  color={viewMode === 'fullSurah' ? '#ffd700' : '#1b6b3c'}
-                />
-                <Text
-                  style={[
-                    styles.audioModeBtnOutlineText,
-                    viewMode === 'fullSurah' && styles.audioModeBtnOutlineTextActive,
-                  ]}
-                >
-                  {viewMode === 'fullSurah' ? 'Showing Full Surah' : 'Show Full Surah'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
-            {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
-              <TouchableOpacity
-                style={styles.bismillahBox}
-                onPress={playBismillah}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.bismillahText, { fontFamily: selectedFont }]}>
-                  بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            {/* Arabic Font Size & Family Styling Card */}
-            <View style={styles.fontSizeCard}>
-              <View style={styles.fontSizeHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="text-outline" size={16} color="#1b6b3c" />
-                  <Text style={styles.fontSizeTitle}>Arabic Text Size</Text>
-                </View>
-                <View style={styles.fontSizeBadge}>
-                  <Text style={styles.fontSizeBadgeText}>{arabicFontSize}px</Text>
-                </View>
-              </View>
-
-              <View style={styles.fontSizeSliderRow}>
-                <TouchableOpacity
-                  style={styles.fontStepperBtn}
-                  onPress={() => updateFontSize(Math.max(18, arabicFontSize - 2))}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.fontStepperText}>A-</Text>
-                </TouchableOpacity>
-
-                <View style={{ flex: 1, marginHorizontal: 10 }}>
-                  <CustomSlider
-                    value={arabicFontSize}
-                    minimumValue={18}
-                    maximumValue={38}
-                    step={2}
-                    onValueChange={(val) => setArabicFontSize(Math.round(val))}
-                    onSlidingComplete={updateFontSize}
-                    minimumTrackTintColor="#1b6b3c"
-                    maximumTrackTintColor="#dce5df"
-                    thumbTintColor="#1b6b3c"
-                    thumbSize={16}
-                    trackHeight={4}
-                  />
-                </View>
-
-                <TouchableOpacity
-                  style={styles.fontStepperBtn}
-                  onPress={() => updateFontSize(Math.min(38, arabicFontSize + 2))}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.fontStepperText}>A+</Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Quran Typography Font Selector */}
-              <View style={styles.fontFamilySection}>
-                <View style={styles.fontFamilyHeader}>
-                  <Ionicons name="color-wand-outline" size={14} color="#1b6b3c" />
-                  <Text style={styles.fontFamilyTitle}>Quran Font Style</Text>
-                </View>
-
-                <View style={styles.fontFamilyChipsRow}>
-                  {QURAN_FONTS.map((font) => {
-                    const isSelected = selectedFont === font.fontFamily;
-                    return (
-                      <TouchableOpacity
-                        key={font.id}
-                        style={[
-                          styles.fontFamilyChip,
-                          isSelected && styles.fontFamilyChipActive,
-                        ]}
-                        onPress={() => updateFont(font.fontFamily)}
-                        activeOpacity={0.7}
-                      >
-                        <Text
-                          style={[
-                            styles.fontFamilyChipText,
-                            isSelected && styles.fontFamilyChipTextActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {font.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-          </View>
-        }
+        ListHeaderComponent={renderSurahHeader()}
       />
     )}
   </View>
@@ -1521,6 +1553,74 @@ const styles = StyleSheet.create({
   translationTextActive: {
     color: '#1a3324',
     fontWeight: '500',
+  },
+  translationTextRTL: {
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    fontSize: 16,
+    lineHeight: 28,
+    color: '#1f2937',
+  },
+  translationTextTranslit: {
+    fontStyle: 'italic',
+    color: '#1b6b3c',
+    fontSize: 13.5,
+  },
+  multiTranslationList: {
+    gap: 8,
+  },
+  singleTranslationBlock: {
+    paddingVertical: 2,
+  },
+  singleTranslationBlockMulti: {
+    backgroundColor: '#f8fbf9',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderLeftWidth: 2.5,
+    borderLeftColor: '#8fc5a3',
+  },
+  translationLangBadge: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#1b6b3c',
+    marginBottom: 3,
+    letterSpacing: 0.3,
+  },
+  translationsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  translationsChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  translationChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    backgroundColor: '#f4f7f4',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+  },
+  translationChipActive: {
+    backgroundColor: '#e8f5e9',
+    borderColor: '#1b6b3c',
+  },
+  translationChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#555',
+  },
+  translationChipTextActive: {
+    color: '#1b6b3c',
+    fontWeight: '700',
   },
 
   // Font family selector styling

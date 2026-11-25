@@ -17,6 +17,9 @@ import {
   getSurahAudioUrl,
   getDailyQuranSlides,
   fetchDailyAyah,
+  fetchAyahTranslations,
+  QURAN_TRANSLATIONS,
+  DEFAULT_TRANSLATIONS,
 } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
 import ErrorBoundary from '../../components/ErrorBoundary';
@@ -41,6 +44,8 @@ function QuranScreenComponent({ navigation }) {
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
   const slidesRef = useRef(slides);
   slidesRef.current = slides;
+  const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
+  const [slideTranslationsMap, setSlideTranslationsMap] = useState({});
   const sliderRef = useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const currentSlideIndexRef = useRef(0);
@@ -57,8 +62,28 @@ function QuranScreenComponent({ navigation }) {
     metadata: null,
   });
 
+  const loadTranslationsPreference = async () => {
+    try {
+      const tKey = await AsyncStorage.getItem('quran_selected_translations');
+      if (tKey) {
+        const parsed = JSON.parse(tKey);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSelectedTranslations(parsed);
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return DEFAULT_TRANSLATIONS;
+  };
+
   useEffect(() => {
     loadSavedState();
+    loadTranslationsPreference();
+
+    const focusUnsub = navigation?.addListener?.('focus', () => {
+      loadSavedState();
+      loadTranslationsPreference();
+    });
 
     // Load live Daily Ayah (cached per day) into Slide 1 so it updates daily with exact meaning
     fetchDailyAyah().then((dailySlide) => {
@@ -94,11 +119,36 @@ function QuranScreenComponent({ navigation }) {
 
     return () => {
       clearInterval(sliderTimer);
+      if (typeof focusUnsub === 'function') {
+        focusUnsub();
+      }
       if (typeof unsubscribe === 'function') {
         unsubscribe();
       }
     };
   }, []);
+
+  // Load extra selected translations for the active slide so slider reflects multiple translations too
+  useEffect(() => {
+    const extraIds = selectedTranslations.filter((id) => id !== 'en.sahih');
+    const activeSlide = slides[currentSlideIndex];
+    if (!extraIds.length || !activeSlide?.surahNumber || !activeSlide?.ayahNumber) return;
+
+    const slideKey = `${activeSlide.surahNumber}:${activeSlide.ayahNumber}`;
+    fetchAyahTranslations(activeSlide.surahNumber, activeSlide.ayahNumber, extraIds)
+      .then((res) => {
+        if (res && Object.keys(res).length > 0) {
+          setSlideTranslationsMap((prev) => ({
+            ...prev,
+            [slideKey]: {
+              ...(prev[slideKey] || {}),
+              ...res,
+            },
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [currentSlideIndex, slides, selectedTranslations]);
 
   const loadSavedState = async () => {
     try {
@@ -314,9 +364,43 @@ function QuranScreenComponent({ navigation }) {
 
               <View style={styles.slideMeaningBox}>
                 <Text style={styles.slideMeaningLabel}>Meaning</Text>
-                <Text style={styles.slideMeaningText}>
-                  {slide.meaning || slide.subtitle}
-                </Text>
+                {(() => {
+                  const slideKey = `${slide.surahNumber}:${slide.ayahNumber || 1}`;
+                  const items = selectedTranslations
+                    .map((edId) => {
+                      const meta = QURAN_TRANSLATIONS.find((t) => t.id === edId);
+                      const textValue =
+                        edId === 'en.sahih'
+                          ? slide.meaning || slide.subtitle
+                          : slideTranslationsMap[slideKey]?.[edId];
+                      return textValue ? { edId, meta, textValue } : null;
+                    })
+                    .filter(Boolean);
+
+                  if (items.length === 0) {
+                    return (
+                      <Text style={styles.slideMeaningText}>
+                        {slide.meaning || slide.subtitle}
+                      </Text>
+                    );
+                  }
+
+                  return items.map(({ edId, meta, textValue }) => (
+                    <View key={edId} style={{ marginTop: items.length > 1 ? 4 : 0 }}>
+                      {items.length > 1 && meta && (
+                        <Text style={styles.slideMeaningLangTag}>{meta.shortLabel}</Text>
+                      )}
+                      <Text
+                        style={[
+                          styles.slideMeaningText,
+                          meta?.isRTL && { textAlign: 'right', writingDirection: 'rtl' },
+                        ]}
+                      >
+                        {textValue}
+                      </Text>
+                    </View>
+                  ));
+                })()}
               </View>
 
               <View style={styles.slideFooterRow}>
@@ -611,6 +695,12 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: 2,
+  },
+  slideMeaningLangTag: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#1b6b3c',
+    marginBottom: 1,
   },
   slideMeaningText: {
     fontSize: 12.5,

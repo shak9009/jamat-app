@@ -194,63 +194,225 @@ export function getActiveWordIndex(words, currentTime, duration) {
 }
 
 /**
+ * Available Quran translations & transliteration editions (verified AlQuran Cloud IDs).
+ */
+export const QURAN_TRANSLATIONS = [
+  { id: 'en.sahih', name: 'English (Sahih)', shortLabel: 'English', language: 'en', isRTL: false },
+  { id: 'ur.junagarhi', name: 'Urdu (Junagarhi)', shortLabel: 'اردو (جوناگڑھی)', language: 'ur', isRTL: true },
+  { id: 'ur.jalandhry', name: 'Urdu (Jalandhry)', shortLabel: 'اردو (جالندہری)', language: 'ur', isRTL: true },
+  { id: 'hi.hindi', name: 'Hindi (हिन्दी)', shortLabel: 'हिन्दी', language: 'hi', isRTL: false },
+  { id: 'en.yusufali', name: 'English (Yusuf Ali)', shortLabel: 'Yusuf Ali', language: 'en', isRTL: false },
+  { id: 'en.transliteration', name: 'Transliteration', shortLabel: 'Pronunciation', language: 'tr', isRTL: false },
+];
+
+export const DEFAULT_TRANSLATIONS = ['en.sahih'];
+
+/**
+ * Fetch and cache individual translation editions for a Surah.
+ * Returns { [editionId]: string[] } aligned with the Surah's ayahs array.
+ */
+export async function fetchSurahTranslations(surahNumber, editionIds = DEFAULT_TRANSLATIONS) {
+  const uniqueIds = Array.from(new Set((editionIds || []).filter(Boolean)));
+  const result = {};
+  const missingIds = [];
+
+  // Preload Al-Fatihah English Sahih cleanly offline
+  if (Number(surahNumber) === 1 && uniqueIds.includes('en.sahih')) {
+    result['en.sahih'] = PRELOADED_FATIHAH.ayahs.map((a) => a.translation);
+  }
+
+  for (const edId of uniqueIds) {
+    if (result[edId]) continue;
+    const cacheKey = `quran_surah_${surahNumber}_ed_${edId}_v1`;
+    try {
+      const cached = await AsyncStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          result[edId] = parsed;
+          continue;
+        }
+      }
+    } catch (_) {}
+    missingIds.push(edId);
+  }
+
+  if (missingIds.length > 0) {
+    try {
+      const response = await fetch(
+        `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${missingIds.join(',')}`
+      );
+      const json = await response.json();
+      const editionsData = Array.isArray(json?.data)
+        ? json.data
+        : json?.data && json.data.ayahs
+        ? [json.data]
+        : [];
+
+      for (const edObj of editionsData) {
+        const edId = edObj?.edition?.identifier;
+        if (!edId || !Array.isArray(edObj.ayahs)) continue;
+        const texts = edObj.ayahs.map((a) => a.text || '');
+        result[edId] = texts;
+        try {
+          await AsyncStorage.setItem(`quran_surah_${surahNumber}_ed_${edId}_v1`, JSON.stringify(texts));
+        } catch (_) {}
+      }
+    } catch (err) {
+      console.warn(`Could not fetch editions [${missingIds.join(',')}] for Surah ${surahNumber}:`, err?.message);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Fetch multiple translations for a single Ayah reference (used by the Daily Ayah slider).
+ */
+export async function fetchAyahTranslations(surahNumber, ayahNumber, editionIds = DEFAULT_TRANSLATIONS) {
+  const uniqueIds = Array.from(new Set((editionIds || []).filter(Boolean)));
+  const result = {};
+  const missingIds = [];
+
+  for (const edId of uniqueIds) {
+    const cacheKey = `quran_ayah_${surahNumber}_${ayahNumber}_ed_${edId}_v1`;
+    try {
+      const cached = await AsyncStorage.getItem(cacheKey);
+      if (cached) {
+        result[edId] = cached;
+        continue;
+      }
+    } catch (_) {}
+    missingIds.push(edId);
+  }
+
+  if (missingIds.length > 0) {
+    try {
+      const response = await fetch(
+        `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahNumber}/editions/${missingIds.join(',')}`
+      );
+      const json = await response.json();
+      const editionsData = Array.isArray(json?.data)
+        ? json.data
+        : json?.data && json.data.text
+        ? [json.data]
+        : [];
+
+      for (const edObj of editionsData) {
+        const edId = edObj?.edition?.identifier;
+        if (!edId || !edObj.text) continue;
+        result[edId] = edObj.text.trim();
+        try {
+          await AsyncStorage.setItem(
+            `quran_ayah_${surahNumber}_${ayahNumber}_ed_${edId}_v1`,
+            edObj.text.trim()
+          );
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  return result;
+}
+
+/**
  * Fetch full Surah text (Arabic Uthmani script + English Translation) with offline caching.
  */
-export async function fetchSurahDetails(surahNumber) {
+export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TRANSLATIONS) {
+  let baseSurah = null;
+
   if (Number(surahNumber) === 1) {
-    return PRELOADED_FATIHAH;
-  }
+    baseSurah = {
+      ...PRELOADED_FATIHAH,
+      ayahs: PRELOADED_FATIHAH.ayahs.map((a) => ({
+        ...a,
+        translations: { 'en.sahih': a.translation },
+      })),
+    };
+  } else {
+    const cacheKey = `quran_surah_${surahNumber}_v3`;
+    try {
+      const cached = await AsyncStorage.getItem(cacheKey);
+      if (cached) {
+        baseSurah = JSON.parse(cached);
+      }
+    } catch (_) {}
 
-  const cacheKey = `quran_surah_${surahNumber}_v3`;
-  try {
-    const cached = await AsyncStorage.getItem(cacheKey);
-    if (cached) {
-      return JSON.parse(cached);
-    }
-  } catch (_) {}
-
-  try {
-    const response = await fetch(
-      `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,en.sahih`
-    );
-    const json = await response.json();
-
-    if (json.status === 'OK' && Array.isArray(json.data) && json.data.length >= 2) {
-      const arabicData = json.data[0];
-      const englishData = json.data[1];
-
-      const ayahs = (arabicData.ayahs || []).map((ayah, index) => {
-        const cleanedText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
-        return {
-          number: ayah.number,
-          numberInSurah: ayah.numberInSurah,
-          text: cleanedText,
-          translation: englishData?.ayahs?.[index]?.text || '',
-        };
-      });
-
-      const surahResult = {
-        number: arabicData.number,
-        name: arabicData.name,
-        englishName: arabicData.englishName,
-        englishNameTranslation: arabicData.englishNameTranslation,
-        revelationType: arabicData.revelationType,
-        numberOfAyahs: arabicData.numberOfAyahs,
-        ayahs,
-      };
-
-      // Save to cache for instant offline re-access
+    if (!baseSurah) {
       try {
-        await AsyncStorage.setItem(cacheKey, JSON.stringify(surahResult));
-      } catch (_) {}
+        const response = await fetch(
+          `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,en.sahih`
+        );
+        const json = await response.json();
 
-      return surahResult;
+        if (json.status === 'OK' && Array.isArray(json.data) && json.data.length >= 2) {
+          const arabicData = json.data[0];
+          const englishData = json.data[1];
+
+          const ayahs = (arabicData.ayahs || []).map((ayah, index) => {
+            const cleanedText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
+            const enText = englishData?.ayahs?.[index]?.text || '';
+            return {
+              number: ayah.number,
+              numberInSurah: ayah.numberInSurah,
+              text: cleanedText,
+              translation: enText,
+              translations: { 'en.sahih': enText },
+            };
+          });
+
+          baseSurah = {
+            number: arabicData.number,
+            name: arabicData.name,
+            englishName: arabicData.englishName,
+            englishNameTranslation: arabicData.englishNameTranslation,
+            revelationType: arabicData.revelationType,
+            numberOfAyahs: arabicData.numberOfAyahs,
+            ayahs,
+          };
+
+          try {
+            await AsyncStorage.setItem(cacheKey, JSON.stringify(baseSurah));
+          } catch (_) {}
+        } else {
+          throw new Error('Could not load Surah text');
+        }
+      } catch (err) {
+        console.error(`Error loading Surah ${surahNumber}:`, err);
+        throw err;
+      }
     }
-    throw new Error('Could not load Surah text');
-  } catch (err) {
-    console.error(`Error loading Surah ${surahNumber}:`, err);
-    throw err;
   }
+
+  // Merge any additional requested translations (Urdu, Hindi, Transliteration, etc.)
+  const requestedIds = Array.isArray(translationIds) && translationIds.length > 0
+    ? translationIds
+    : DEFAULT_TRANSLATIONS;
+  const extraIds = requestedIds.filter((id) => id !== 'en.sahih');
+
+  if (extraIds.length > 0 && baseSurah?.ayahs) {
+    const extraMap = await fetchSurahTranslations(surahNumber, extraIds);
+    baseSurah = {
+      ...baseSurah,
+      ayahs: baseSurah.ayahs.map((ayah, index) => {
+        const mergedTranslations = {
+          'en.sahih': ayah.translation || ayah.translations?.['en.sahih'] || '',
+          ...(ayah.translations || {}),
+        };
+        for (const edId of extraIds) {
+          if (extraMap[edId]?.[index]) {
+            mergedTranslations[edId] = extraMap[edId][index];
+          }
+        }
+        return {
+          ...ayah,
+          translations: mergedTranslations,
+        };
+      }),
+    };
+  }
+
+  return baseSurah;
 }
 
 /**
