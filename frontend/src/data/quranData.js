@@ -178,16 +178,29 @@ export function cleanAyahText(text, surahNumber, ayahNumberInSurah) {
 
 /**
  * Weighted active word index calculation during audio recitation.
- * Takes into account word character lengths so longer words receive proportional time.
+ * Strips combining diacritics for true consonant/madd cadence and compensates for MP3 lead-in/tail silence.
  */
 export function getActiveWordIndex(words, currentTime, duration) {
   if (!duration || duration <= 0 || !words || words.length === 0) return -1;
-  const progress = Math.min(1, Math.max(0, currentTime / duration));
-  const totalWeight = words.reduce((acc, w) => acc + Math.max(2, w.length), 0);
+
+  // Compensate for brief lead-in and trailing silence in Ayah MP3 files
+  const leadIn = duration > 1.8 ? 0.18 : 0;
+  const tailOut = duration > 1.8 ? 0.35 : 0;
+  const effectiveDuration = Math.max(0.4, duration - leadIn - tailOut);
+  const adjustedTime = Math.max(0, currentTime - leadIn);
+  const progress = Math.min(1, adjustedTime / effectiveDuration);
+
+  const weights = words.map((w) => {
+    const base = w.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '');
+    const maddCount = (w.match(/[اويىآٰٓ]/g) || []).length;
+    return Math.max(1.5, base.length + maddCount * 0.5);
+  });
+
+  const totalWeight = weights.reduce((acc, weight) => acc + weight, 0);
   let accumulated = 0;
   const target = progress * totalWeight;
   for (let i = 0; i < words.length; i++) {
-    accumulated += Math.max(2, words[i].length);
+    accumulated += weights[i];
     if (accumulated >= target) return i;
   }
   return words.length - 1;

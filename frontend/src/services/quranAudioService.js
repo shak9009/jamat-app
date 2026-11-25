@@ -8,11 +8,24 @@ import { Platform } from 'react-native';
 class AudioPlayerService {
   constructor() {
     this.player = null;
+    this.playerSubscription = null;
     this.webAudio = null;
+    this.webRafTimer = null;
     this.currentUrl = null;
+    this.hasSignaledEnd = false;
     this.statusListeners = new Set();
     this.statusPollInterval = null;
     this.expoAudioModule = null;
+  }
+
+  async preload(url) {
+    if (!url || Platform.OS === 'web') return;
+    try {
+      const expoAudio = await this.getExpoAudio();
+      if (expoAudio?.AudioModule?.preload) {
+        await expoAudio.AudioModule.preload(url, 5);
+      }
+    } catch (_) {}
   }
 
   async getExpoAudio() {
@@ -61,6 +74,7 @@ class AudioPlayerService {
     // Stop existing playback first
     await this.stop();
     this.currentUrl = url;
+    this.hasSignaledEnd = false;
 
     this.notifyListeners({
       url,
@@ -71,11 +85,26 @@ class AudioPlayerService {
       duration: 0,
     });
 
-    // 1. Web Platform Fallback
+    // 1. Web Platform Fallback (smooth 80ms updates for real-time word animation)
     if (Platform.OS === 'web' || typeof window !== 'undefined' && window.Audio) {
       try {
         this.webAudio = new window.Audio(url);
+        const startWebTicker = () => {
+          if (this.webRafTimer) clearInterval(this.webRafTimer);
+          this.webRafTimer = setInterval(() => {
+            if (!this.webAudio || this.webAudio.paused) return;
+            this.notifyListeners({
+              url: this.currentUrl,
+              metadata,
+              isPlaying: true,
+              isBuffering: false,
+              currentTime: this.webAudio.currentTime || 0,
+              duration: this.webAudio.duration || 0,
+            });
+          }, 80);
+        };
         this.webAudio.onplay = () => {
+          startWebTicker();
           this.notifyListeners({
             url: this.currentUrl,
             metadata,
@@ -86,6 +115,10 @@ class AudioPlayerService {
           });
         };
         this.webAudio.onpause = () => {
+          if (this.webRafTimer) {
+            clearInterval(this.webRafTimer);
+            this.webRafTimer = null;
+          }
           this.notifyListeners({
             url: this.currentUrl,
             metadata,
@@ -96,6 +129,10 @@ class AudioPlayerService {
           });
         };
         this.webAudio.onended = () => {
+          if (this.webRafTimer) {
+            clearInterval(this.webRafTimer);
+            this.webRafTimer = null;
+          }
           this.notifyListeners({
             url: this.currentUrl,
             metadata,
@@ -123,49 +160,65 @@ class AudioPlayerService {
       }
     }
 
-    // 2. Native Mobile Platform using expo-audio
+    // 2. Native Mobile Platform using expo-audio with 80ms updateInterval options object
     try {
       const expoAudio = await this.getExpoAudio();
       if (expoAudio && expoAudio.createAudioPlayer) {
-        this.player = expoAudio.createAudioPlayer(url, 200);
+        this.player = expoAudio.createAudioPlayer(url, {
+          updateInterval: 80,
+          keepAudioSessionActive: true,
+        });
+
+        const handleNativeProgress = (statusObj) => {
+          if (!this.player || this.hasSignaledEnd) return;
+          const currentTime = statusObj?.currentTime ?? this.player.currentTime ?? 0;
+          const duration = statusObj?.duration ?? this.player.duration ?? 0;
+          const isPlaying = statusObj?.playing ?? !!this.player.playing;
+          const isLoaded = statusObj?.isLoaded ?? !!this.player.isLoaded;
+          const isBuffering = !isLoaded && isPlaying;
+          const didJustFinish = Boolean(statusObj?.didJustFinish);
+
+          if (didJustFinish || (duration > 0 && currentTime >= duration - 0.15)) {
+            this.hasSignaledEnd = true;
+            this.notifyListeners({
+              url: this.currentUrl,
+              metadata,
+              isPlaying: false,
+              isBuffering: false,
+              isEnded: true,
+              currentTime: 0,
+              duration,
+            });
+            this.stop();
+            return;
+          }
+
+          this.notifyListeners({
+            url: this.currentUrl,
+            metadata,
+            isPlaying,
+            isBuffering,
+            currentTime,
+            duration,
+          });
+        };
+
+        if (this.player.addListener) {
+          this.playerSubscription = this.player.addListener('playbackStatusUpdate', handleNativeProgress);
+        }
 
         // Start playback
         if (this.player.play) {
           this.player.play();
         }
 
-        // Poll playback status with high fidelity for real-time word highlighting
+        // Backup 80ms poll in case native status event lags behind
         this.statusPollInterval = setInterval(() => {
           if (!this.player) return;
           try {
-            const currentTime = this.player.currentTime || 0;
-            const duration = this.player.duration || 0;
-            const isPlaying = !!this.player.playing;
-            const isBuffering = !this.player.isLoaded && isPlaying;
-
-            this.notifyListeners({
-              url: this.currentUrl,
-              metadata,
-              isPlaying,
-              isBuffering,
-              currentTime,
-              duration,
-            });
-
-            if (duration > 0 && currentTime >= duration - 0.5) {
-              this.notifyListeners({
-                url: this.currentUrl,
-                metadata,
-                isPlaying: false,
-                isBuffering: false,
-                isEnded: true,
-                currentTime: 0,
-                duration,
-              });
-              this.stop();
-            }
+            handleNativeProgress(null);
           } catch (_) {}
-        }, 200);
+        }, 80);
 
         return;
       }
@@ -214,6 +267,18 @@ class AudioPlayerService {
     if (this.statusPollInterval) {
       clearInterval(this.statusPollInterval);
       this.statusPollInterval = null;
+    }
+
+    if (this.webRafTimer) {
+      clearInterval(this.webRafTimer);
+      this.webRafTimer = null;
+    }
+
+    if (this.playerSubscription?.remove) {
+      try {
+        this.playerSubscription.remove();
+      } catch (_) {}
+      this.playerSubscription = null;
     }
 
     if (this.webAudio) {

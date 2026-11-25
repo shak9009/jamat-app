@@ -103,7 +103,7 @@ function QuranScreenComponent({ navigation }) {
       }
     });
 
-    // Auto-advance the slider every 6 seconds using exact measured width
+    // Auto-advance the slider every 4 seconds using exact measured width
     const sliderTimer = setInterval(() => {
       const total = slidesRef.current?.length || 1;
       const nextIndex = (currentSlideIndexRef.current + 1) % total;
@@ -115,7 +115,7 @@ function QuranScreenComponent({ navigation }) {
           animated: true,
         });
       }
-    }, 6000);
+    }, 4000);
 
     return () => {
       clearInterval(sliderTimer);

@@ -109,6 +109,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
     const idx = ayahs.findIndex((a) => a.numberInSurah === ayah.numberInSurah);
     if (idx !== -1) {
       scrollAyahIntoView(idx);
+      if (idx + 1 < ayahs.length) {
+        quranAudioService.preload(getAyahAudioUrl(ayahs[idx + 1]));
+      }
     }
 
     await quranAudioService.play(ayahAudioUrl, {
@@ -1167,7 +1170,7 @@ return (
         data={surahData?.ayahs || []}
         keyExtractor={(item) => String(item.numberInSurah)}
         renderItem={renderAyahItem}
-        extraData={`${playingAyahNumber}-${(audioStatus.currentTime || 0).toFixed(1)}-${audioStatus.isPlaying}-${selectedFont}-${arabicFontSize}-${selectedTranslations.join(',')}-${loadingTranslations}`}
+        extraData={`${playingAyahNumber}-${Math.floor((audioStatus.currentTime || 0) * 12)}-${audioStatus.isPlaying}-${selectedFont}-${arabicFontSize}-${selectedTranslations.join(',')}-${loadingTranslations}`}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         onScrollToIndexFailed={(info) => {
