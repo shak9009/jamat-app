@@ -34,7 +34,7 @@ function formatTime(seconds) {
 
 function QuranScreenComponent({ navigation }) {
   const { width: windowWidth } = useWindowDimensions();
-  const [sliderWidth, setSliderWidth] = useState(Math.max(240, windowWidth - 34));
+  const [sliderWidth, setSliderWidth] = useState(Math.max(260, windowWidth - 22));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('all'); // all, meccan, medinan, bookmarked
   const [bookmarks, setBookmarks] = useState([]);
@@ -341,66 +341,68 @@ function QuranScreenComponent({ navigation }) {
               activeOpacity={0.9}
               onPress={() => handleOpenSlideSurah(slide)}
             >
-              <View style={styles.slideHeaderRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-                  <View style={[styles.slideBadge, { backgroundColor: slide.badgeColor }]}>
-                    <Text style={[styles.slideBadgeText, { color: slide.badgeTextColor }]}>
-                      {slide.badge}
-                    </Text>
-                  </View>
-                  <View style={styles.slideRefChip}>
-                    <Text style={styles.slideRefChipText}>
-                      {slide.surahNumber}:{slide.ayahNumber || 1}
-                    </Text>
-                  </View>
-                </View>
-                <View style={[styles.slideIconWrap, { backgroundColor: slide.iconBg }]}>
-                  <Ionicons name={slide.icon} size={18} color={slide.iconColor} />
-                </View>
-              </View>
-
-              <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
-              <Text style={styles.slideTitle}>{slide.title}</Text>
-
-              <View style={styles.slideMeaningBox}>
-                <Text style={styles.slideMeaningLabel}>Meaning</Text>
-                {(() => {
-                  const slideKey = `${slide.surahNumber}:${slide.ayahNumber || 1}`;
-                  const items = selectedTranslations
-                    .map((edId) => {
-                      const meta = QURAN_TRANSLATIONS.find((t) => t.id === edId);
-                      const textValue =
-                        edId === 'en.sahih'
-                          ? slide.meaning || slide.subtitle
-                          : slideTranslationsMap[slideKey]?.[edId];
-                      return textValue ? { edId, meta, textValue } : null;
-                    })
-                    .filter(Boolean);
-
-                  if (items.length === 0) {
-                    return (
-                      <Text style={styles.slideMeaningText}>
-                        {slide.meaning || slide.subtitle}
-                      </Text>
-                    );
-                  }
-
-                  return items.map(({ edId, meta, textValue }) => (
-                    <View key={edId} style={{ marginTop: items.length > 1 ? 4 : 0 }}>
-                      {items.length > 1 && meta && (
-                        <Text style={styles.slideMeaningLangTag}>{meta.shortLabel}</Text>
-                      )}
-                      <Text
-                        style={[
-                          styles.slideMeaningText,
-                          meta?.isRTL && { textAlign: 'right', writingDirection: 'rtl' },
-                        ]}
-                      >
-                        {textValue}
+              <View>
+                <View style={styles.slideHeaderRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                    <View style={[styles.slideBadge, { backgroundColor: slide.badgeColor }]}>
+                      <Text style={[styles.slideBadgeText, { color: slide.badgeTextColor }]}>
+                        {slide.badge}
                       </Text>
                     </View>
-                  ));
-                })()}
+                    <View style={styles.slideRefChip}>
+                      <Text style={styles.slideRefChipText}>
+                        {slide.surahNumber}:{slide.ayahNumber || 1}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={[styles.slideIconWrap, { backgroundColor: slide.iconBg }]}>
+                    <Ionicons name={slide.icon} size={18} color={slide.iconColor} />
+                  </View>
+                </View>
+
+                <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
+                <Text style={styles.slideTitle}>{slide.title}</Text>
+
+                <View style={styles.slideMeaningBox}>
+                  <Text style={styles.slideMeaningLabel}>Meaning</Text>
+                  {(() => {
+                    const slideKey = `${slide.surahNumber}:${slide.ayahNumber || 1}`;
+                    const items = selectedTranslations
+                      .map((edId) => {
+                        const meta = QURAN_TRANSLATIONS.find((t) => t.id === edId);
+                        const textValue =
+                          edId === 'en.sahih'
+                            ? slide.meaning || slide.subtitle
+                            : slideTranslationsMap[slideKey]?.[edId];
+                        return textValue ? { edId, meta, textValue } : null;
+                      })
+                      .filter(Boolean);
+
+                    if (items.length === 0) {
+                      return (
+                        <Text style={styles.slideMeaningText}>
+                          {slide.meaning || slide.subtitle}
+                        </Text>
+                      );
+                    }
+
+                    return items.map(({ edId, meta, textValue }) => (
+                      <View key={edId} style={{ marginTop: items.length > 1 ? 4 : 0 }}>
+                        {items.length > 1 && meta && (
+                          <Text style={styles.slideMeaningLangTag}>{meta.shortLabel}</Text>
+                        )}
+                        <Text
+                          style={[
+                            styles.slideMeaningText,
+                            meta?.isRTL && { textAlign: 'right', writingDirection: 'rtl' },
+                          ]}
+                        >
+                          {textValue}
+                        </Text>
+                      </View>
+                    ));
+                  })()}
+                </View>
               </View>
 
               <View style={styles.slideFooterRow}>
@@ -608,12 +610,12 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f6f9f7' },
   headerContainer: { paddingBottom: 6 },
 
-  // Top Slider Card (matching JamaitApp Home style)
+  // Top Slider Card (full equal width aligned with all cards below)
   sliderWrapper: {
-    marginHorizontal: 16,
-    marginTop: 14,
+    width: '100%',
+    marginTop: 12,
     backgroundColor: '#ffffff',
-    borderRadius: 20,
+    borderRadius: 18,
     shadowColor: '#1b6b3c',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.1,
@@ -625,6 +627,8 @@ const styles = StyleSheet.create({
   },
   slideCard: {
     padding: 16,
+    minHeight: 245,
+    justifyContent: 'space-between',
     backgroundColor: '#ffffff',
   },
   slideHeaderRow: {
@@ -757,10 +761,10 @@ const styles = StyleSheet.create({
 
   // Last Read Pill
   lastReadPill: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ffffff',
-    marginHorizontal: 16,
     marginTop: 10,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -794,8 +798,9 @@ const styles = StyleSheet.create({
   },
 
   // Search Section
-  searchSection: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 },
+  searchSection: { width: '100%', paddingTop: 12, paddingBottom: 6 },
   searchInputWrapper: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ffffff',
@@ -814,14 +819,17 @@ const styles = StyleSheet.create({
 
   // Filters
   filtersContainer: {
+    width: '100%',
     flexDirection: 'row',
-    paddingHorizontal: 16,
     paddingVertical: 8,
     gap: 8,
   },
   filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 7,
     borderRadius: 16,
     backgroundColor: '#ffffff',
     borderWidth: 1,
@@ -832,13 +840,16 @@ const styles = StyleSheet.create({
   filterChipTextActive: { color: '#ffffff' },
 
   // Surah List
-  listContent: { paddingHorizontal: 16, paddingBottom: 40 },
+  listContent: { paddingHorizontal: 10, paddingBottom: 40 },
   surahCard: {
+    width: '100%',
+    minHeight: 92,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     marginBottom: 10,
     borderWidth: 1,
     borderColor: '#eef2ee',

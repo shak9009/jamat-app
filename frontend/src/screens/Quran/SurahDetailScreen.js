@@ -1286,7 +1286,7 @@ const styles = StyleSheet.create({
   },
 
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  listContent: { paddingHorizontal: 16, paddingBottom: 50 },
+  listContent: { paddingHorizontal: 10, paddingBottom: 50 },
 
   surahHeader: {
     alignItems: 'center',
@@ -1382,9 +1382,10 @@ const styles = StyleSheet.create({
   },
 
   bismillahBox: {
+    width: '100%',
     marginTop: 14,
     paddingVertical: 10,
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
     backgroundColor: '#e8f5e9',
     borderRadius: 14,
     borderWidth: 1,
@@ -1454,6 +1455,7 @@ const styles = StyleSheet.create({
   },
 
   ayahCard: {
+    width: '100%',
     backgroundColor: '#ffffff',
     borderRadius: 14,
     padding: 16,
@@ -1596,15 +1598,18 @@ const styles = StyleSheet.create({
   translationsChipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    justifyContent: 'space-between',
+    rowGap: 6,
   },
   translationChip: {
+    width: '48.8%',
+    minHeight: 36,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     paddingVertical: 6,
     paddingHorizontal: 9,
-    borderRadius: 12,
+    borderRadius: 10,
     backgroundColor: '#f4f7f4',
     borderWidth: 1,
     borderColor: '#dce5df',
@@ -1767,10 +1772,11 @@ const styles = StyleSheet.create({
 
   // Full Surah Mushaf view styles
   fullSurahScrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 10,
     paddingBottom: 60,
   },
   mushafCard: {
+    width: '100%',
     backgroundColor: '#ffffff',
     borderRadius: 16,
     padding: 18,
@@ -1835,6 +1841,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   fullTranslationCard: {
+    width: '100%',
     backgroundColor: '#ffffff',
     borderRadius: 16,
     padding: 18,
