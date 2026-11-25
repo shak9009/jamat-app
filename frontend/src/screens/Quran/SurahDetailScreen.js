@@ -41,6 +41,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('ayahs'); // 'ayahs' | 'fullSurah'
   const [arabicFontSize, setArabicFontSize] = useState(24);
+  const [sliderFontSize, setSliderFontSize] = useState(24);
+  const fontSizeDebounceRef = useRef(null);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
   const [loadingTranslations, setLoadingTranslations] = useState(false);
@@ -156,13 +158,32 @@ function SurahDetailScreenComponent({ route, navigation }) {
         const num = parseInt(saved, 10);
         if (num >= 18 && num <= 40) {
           setArabicFontSize(num);
+          setSliderFontSize(num);
         }
       }
     } catch (_) { }
   };
 
-  const updateFontSize = async (size) => {
+  const handleFontSliderChange = (size) => {
     const rounded = Math.round(size);
+    setSliderFontSize(rounded);
+
+    // Debounce heavy full-Surah text relayout so slider dragging stays 60fps
+    if (fontSizeDebounceRef.current) {
+      clearTimeout(fontSizeDebounceRef.current);
+    }
+    fontSizeDebounceRef.current = setTimeout(() => {
+      setArabicFontSize(rounded);
+    }, 90);
+  };
+
+  const updateFontSize = async (size) => {
+    if (fontSizeDebounceRef.current) {
+      clearTimeout(fontSizeDebounceRef.current);
+      fontSizeDebounceRef.current = null;
+    }
+    const rounded = Math.round(size);
+    setSliderFontSize(rounded);
     setArabicFontSize(rounded);
     try {
       await AsyncStorage.setItem('quran_arabic_font_size', String(rounded));
@@ -326,6 +347,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
     });
 
     return () => {
+      if (fontSizeDebounceRef.current) {
+        clearTimeout(fontSizeDebounceRef.current);
+      }
       if (typeof unsubscribe === 'function') {
         unsubscribe();
       }
@@ -782,14 +806,14 @@ function SurahDetailScreenComponent({ route, navigation }) {
             <Text style={styles.fontSizeTitle}>Arabic Text Size</Text>
           </View>
           <View style={styles.fontSizeBadge}>
-            <Text style={styles.fontSizeBadgeText}>{arabicFontSize}px</Text>
+            <Text style={styles.fontSizeBadgeText}>{sliderFontSize}px</Text>
           </View>
         </View>
 
         <View style={styles.fontSizeSliderRow}>
           <TouchableOpacity
             style={styles.fontStepperBtn}
-            onPress={() => updateFontSize(Math.max(18, arabicFontSize - 2))}
+            onPress={() => updateFontSize(Math.max(18, sliderFontSize - 2))}
             activeOpacity={0.7}
           >
             <Text style={styles.fontStepperText}>A-</Text>
@@ -797,23 +821,23 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
           <View style={{ flex: 1, marginHorizontal: 10 }}>
             <CustomSlider
-              value={arabicFontSize}
+              value={sliderFontSize}
               minimumValue={18}
               maximumValue={38}
               step={2}
-              onValueChange={(val) => setArabicFontSize(Math.round(val))}
+              onValueChange={handleFontSliderChange}
               onSlidingComplete={updateFontSize}
               minimumTrackTintColor="#1b6b3c"
               maximumTrackTintColor="#dce5df"
               thumbTintColor="#1b6b3c"
-              thumbSize={16}
-              trackHeight={4}
+              thumbSize={20}
+              trackHeight={5}
             />
           </View>
 
           <TouchableOpacity
             style={styles.fontStepperBtn}
-            onPress={() => updateFontSize(Math.min(38, arabicFontSize + 2))}
+            onPress={() => updateFontSize(Math.min(38, sliderFontSize + 2))}
             activeOpacity={0.7}
           >
             <Text style={styles.fontStepperText}>A+</Text>
