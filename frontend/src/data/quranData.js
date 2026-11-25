@@ -253,3 +253,392 @@ export async function fetchSurahDetails(surahNumber) {
   }
 }
 
+/**
+ * Curated daily Quran Ayahs with authentic Uthmani text and Sahih International English meaning.
+ * Rotates automatically every day so users see a fresh Daily Ayah + Meaning each day.
+ */
+export const DAILY_QURAN_AYAHS = [
+  {
+    id: '2-152',
+    surahNumber: 2,
+    surahName: 'Al-Baqarah',
+    arabicName: 'البَقَرَة',
+    totalAyahs: 286,
+    ayahNumber: 152,
+    badge: 'Remembrance',
+    badgeColor: '#e0ebd7',
+    badgeTextColor: '#1b6b3c',
+    icon: 'heart-circle',
+    iconColor: '#1b6b3c',
+    iconBg: '#eaf5ee',
+    arabicText: 'فَٱذْكُرُونِىٓ أَذْكُرْكُمْ وَٱشْكُرُوا۟ لِى وَلَا تَكْفُرُونِ',
+    title: 'Remember Allah & Be Grateful',
+    meaning: 'So remember Me; I will remember you. And be grateful to Me and do not deny Me.',
+  },
+  {
+    id: '94-6',
+    surahNumber: 94,
+    surahName: 'Ash-Sharh',
+    arabicName: 'الشَّرْح',
+    totalAyahs: 8,
+    ayahNumber: 6,
+    badge: 'Ease & Hope',
+    badgeColor: '#fef3c7',
+    badgeTextColor: '#b45309',
+    icon: 'sunny',
+    iconColor: '#d97706',
+    iconBg: '#fef7ed',
+    arabicText: 'إِنَّ مَعَ ٱلْعُسْرِ يُسْرًۭا',
+    title: 'Promise of Ease',
+    meaning: 'Indeed, with hardship [will be] ease.',
+  },
+  {
+    id: '13-28',
+    surahNumber: 13,
+    surahName: "Ar-Ra'd",
+    arabicName: 'الرَّعْد',
+    totalAyahs: 43,
+    ayahNumber: 28,
+    badge: 'Peace of Heart',
+    badgeColor: '#dcfce7',
+    badgeTextColor: '#15803d',
+    icon: 'leaf',
+    iconColor: '#16a34a',
+    iconBg: '#f0fdf4',
+    arabicText: 'أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ',
+    title: 'Tranquility in Dhikr',
+    meaning: 'Unquestionably, by the remembrance of Allah hearts are assured.',
+  },
+  {
+    id: '2-201',
+    surahNumber: 2,
+    surahName: 'Al-Baqarah',
+    arabicName: 'البَقَرَة',
+    totalAyahs: 286,
+    ayahNumber: 201,
+    badge: 'Daily Dua',
+    badgeColor: '#e0e7ff',
+    badgeTextColor: '#3730a3',
+    icon: 'sparkles',
+    iconColor: '#4f46e5',
+    iconBg: '#eef2ff',
+    arabicText: 'رَبَّنَآ ءَاتِنَا فِى ٱلدُّنْيَا حَسَنَةًۭ وَفِى ٱلْءَاخِرَةِ حَسَنَةًۭ وَقِنَا عَذَابَ ٱلنَّارِ',
+    title: 'Good in Both Worlds',
+    meaning: 'Our Lord, give us in this world [that which is] good and in the Hereafter [that which is] good and protect us from the punishment of the Fire.',
+  },
+  {
+    id: '3-139',
+    surahNumber: 3,
+    surahName: 'Aal-Imran',
+    arabicName: 'آل عِمْرَان',
+    totalAyahs: 200,
+    ayahNumber: 139,
+    badge: 'Strength & Faith',
+    badgeColor: '#fae8ff',
+    badgeTextColor: '#86198f',
+    icon: 'shield-checkmark',
+    iconColor: '#9333ea',
+    iconBg: '#faf5ff',
+    arabicText: 'وَلَا تَهِنُوا۟ وَلَا تَحْزَنُوا۟ وَأَنتُمُ ٱلْأَعْلَوْنَ إِن كُنتُم مُّؤْمِنِينَ',
+    title: 'Do Not Lose Heart',
+    meaning: 'So do not weaken and do not grieve, and you will be superior if you are [true] believers.',
+  },
+  {
+    id: '14-7',
+    surahNumber: 14,
+    surahName: 'Ibrahim',
+    arabicName: 'إِبْرَاهِيم',
+    totalAyahs: 52,
+    ayahNumber: 7,
+    badge: 'Gratitude',
+    badgeColor: '#fef9c3',
+    badgeTextColor: '#854d0e',
+    icon: 'gift',
+    iconColor: '#ca8a04',
+    iconBg: '#fefce8',
+    arabicText: 'لَئِن شَكَرْتُمْ لَأَزِيدَنَّكُمْ',
+    title: 'Blessings of Gratitude',
+    meaning: 'If you are grateful, I will surely increase you [in favor].',
+  },
+  {
+    id: '20-114',
+    surahNumber: 20,
+    surahName: 'Ta-Ha',
+    arabicName: 'طه',
+    totalAyahs: 135,
+    ayahNumber: 114,
+    badge: 'Knowledge',
+    badgeColor: '#e0f2fe',
+    badgeTextColor: '#0369a1',
+    icon: 'book',
+    iconColor: '#0284c7',
+    iconBg: '#f0f9ff',
+    arabicText: 'وَقُل رَّبِّ زِدْنِى عِلْمًۭا',
+    title: 'Dua for Knowledge',
+    meaning: 'And say, "My Lord, increase me in knowledge."',
+  },
+  {
+    id: '29-69',
+    surahNumber: 29,
+    surahName: 'Al-Ankabut',
+    arabicName: 'العَنْكَبُوت',
+    totalAyahs: 69,
+    ayahNumber: 69,
+    badge: 'Guidance',
+    badgeColor: '#e0ebd7',
+    badgeTextColor: '#1b6b3c',
+    icon: 'compass',
+    iconColor: '#1b6b3c',
+    iconBg: '#eaf5ee',
+    arabicText: 'وَٱلَّذِينَ جَٰهَدُوا۟ فِينَا لَنَهْدِيَنَّهُمْ سُبُلَنَا ۚ وَإِنَّ ٱللَّهَ لَمَعَ ٱلْمُحْسِنِينَ',
+    title: 'Striving for Allah',
+    meaning: 'And those who strive for Us - We will surely guide them to Our ways. And indeed, Allah is with the doers of good.',
+  },
+  {
+    id: '39-53',
+    surahNumber: 39,
+    surahName: 'Az-Zumar',
+    arabicName: 'الزُّمَر',
+    totalAyahs: 75,
+    ayahNumber: 53,
+    badge: 'Mercy of Allah',
+    badgeColor: '#dcfce7',
+    badgeTextColor: '#15803d',
+    icon: 'heart',
+    iconColor: '#16a34a',
+    iconBg: '#f0fdf4',
+    arabicText: 'لَا تَقْنَطُوا۟ مِن رَّحْمَةِ ٱللَّهِ ۚ إِنَّ ٱللَّهَ يَغْفِرُ ٱلذُّنُوبَ جَمِيعًا',
+    title: 'Never Despair of Mercy',
+    meaning: 'Do not despair of the mercy of Allah. Indeed, Allah forgives all sins. Indeed, it is He who is the Forgiving, the Merciful.',
+  },
+  {
+    id: '55-13',
+    surahNumber: 55,
+    surahName: 'Ar-Rahman',
+    arabicName: 'الرَّحْمَٰن',
+    totalAyahs: 78,
+    ayahNumber: 13,
+    badge: 'Favors of Allah',
+    badgeColor: '#fef3c7',
+    badgeTextColor: '#b45309',
+    icon: 'star',
+    iconColor: '#d97706',
+    iconBg: '#fef7ed',
+    arabicText: 'فَبِأَىِّ ءَالَآءِ رَبِّكُمَا تُكَذِّبَانِ',
+    title: 'Count His Blessings',
+    meaning: 'So which of the favors of your Lord would you deny?',
+  },
+  {
+    id: '73-8',
+    surahNumber: 73,
+    surahName: 'Al-Muzzammil',
+    arabicName: 'المُزَّمِّل',
+    totalAyahs: 20,
+    ayahNumber: 8,
+    badge: 'Devotion',
+    badgeColor: '#e0e7ff',
+    badgeTextColor: '#3730a3',
+    icon: 'moon',
+    iconColor: '#4f46e5',
+    iconBg: '#eef2ff',
+    arabicText: 'وَٱذْكُرِ ٱسْمَ رَبِّكَ وَتَبَتَّلْ إِلَيْهِ تَبْتِيلًۭا',
+    title: 'Devote Yourself to Allah',
+    meaning: 'And remember the name of your Lord and devote yourself to Him with [complete] devotion.',
+  },
+  {
+    id: '93-5',
+    surahNumber: 93,
+    surahName: 'Ad-Duha',
+    arabicName: 'الضُّحَى',
+    totalAyahs: 11,
+    ayahNumber: 5,
+    badge: 'Comfort',
+    badgeColor: '#fae8ff',
+    badgeTextColor: '#86198f',
+    icon: 'sparkles',
+    iconColor: '#9333ea',
+    iconBg: '#faf5ff',
+    arabicText: 'وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰٓ',
+    title: 'Promise of Satisfaction',
+    meaning: 'And your Lord is going to give you, and you will be satisfied.',
+  },
+  {
+    id: '17-80',
+    surahNumber: 17,
+    surahName: 'Al-Isra',
+    arabicName: 'الإِسْرَاء',
+    totalAyahs: 111,
+    ayahNumber: 80,
+    badge: 'Truth & Support',
+    badgeColor: '#e0f2fe',
+    badgeTextColor: '#0369a1',
+    icon: 'navigate',
+    iconColor: '#0284c7',
+    iconBg: '#f0f9ff',
+    arabicText: 'وَقُل رَّبِّ أَدْخِلْنِى مُدْخَلَ صِدْقٍۢ وَأَخْرِجْنِى مُخْرَجَ صِدْقٍۢ',
+    title: 'Enter & Exit with Truth',
+    meaning: 'And say, "My Lord, cause me to enter a sound entrance and to exit a sound exit and grant me from Yourself a supporting authority."',
+  },
+  {
+    id: '25-74',
+    surahNumber: 25,
+    surahName: 'Al-Furqan',
+    arabicName: 'الفُرْقَان',
+    totalAyahs: 77,
+    ayahNumber: 74,
+    badge: 'Family Dua',
+    badgeColor: '#e0ebd7',
+    badgeTextColor: '#1b6b3c',
+    icon: 'people',
+    iconColor: '#1b6b3c',
+    iconBg: '#eaf5ee',
+    arabicText: 'رَبَّنَا هَبْ لَنَا مِنْ أَزْوَٰجِنَا وَذُرِّيَّٰتِنَا قُرَّةَ أَعْيُنٍۢ',
+    title: 'Righteous Family',
+    meaning: 'Our Lord, grant us from among our wives and offspring comfort to our eyes and make us an example for the righteous.',
+  },
+  {
+    id: '65-3',
+    surahNumber: 65,
+    surahName: 'At-Talaq',
+    arabicName: 'الطَّلَاق',
+    totalAyahs: 12,
+    ayahNumber: 3,
+    badge: 'Tawakkul',
+    badgeColor: '#fef9c3',
+    badgeTextColor: '#854d0e',
+    icon: 'shield',
+    iconColor: '#ca8a04',
+    iconBg: '#fefce8',
+    arabicText: 'وَمَن يَتَوَكَّلْ عَلَى ٱللَّهِ فَهُوَ حَسْبُهُۥٓ',
+    title: 'Trust in Allah',
+    meaning: 'And whoever relies upon Allah - then He is sufficient for him.',
+  },
+  {
+    id: '103-3',
+    surahNumber: 103,
+    surahName: 'Al-Asr',
+    arabicName: 'العَصْر',
+    totalAyahs: 3,
+    ayahNumber: 3,
+    badge: 'Success Path',
+    badgeColor: '#dcfce7',
+    badgeTextColor: '#15803d',
+    icon: 'checkmark-circle',
+    iconColor: '#16a34a',
+    iconBg: '#f0fdf4',
+    arabicText: 'إِلَّا ٱلَّذِينَ ءَامَنُوا۟ وَعَمِلُوا۟ ٱلصَّٰلِحَٰتِ وَتَوَاصَوْا۟ بِٱلْحَقِّ وَتَوَاصَوْا۟ بِٱلصَّبْرِ',
+    title: 'Faith, Good Deeds & Patience',
+    meaning: 'Except for those who have believed and done righteous deeds and advised each other to truth and advised each other to patience.',
+  },
+];
+
+/**
+ * Format local YYYY-MM-DD key and human-readable short date (e.g., "Nov 25").
+ */
+function getTodayKeys(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const startOfYear = new Date(year, 0, 0);
+  const diff = date - startOfYear;
+  const dayOfYear = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return {
+    dateKey: `${year}-${month}-${day}`,
+    shortDate: `${months[date.getMonth()]} ${date.getDate()}`,
+    daySeed: year * 366 + dayOfYear,
+  };
+}
+
+/**
+ * Build today's rotating Quran slider items (Daily Ayah on Slide 1 + 5 distinct featured Ayahs).
+ * Every slide includes the Arabic Ayah text and its English meaning.
+ */
+export function getDailyQuranSlides(date = new Date()) {
+  const { shortDate, daySeed } = getTodayKeys(date);
+  const len = DAILY_QURAN_AYAHS.length;
+  const slides = [];
+  const usedIds = new Set();
+
+  for (let i = 0; i < 6 && slides.length < 6; i++) {
+    // Spread indices across the pool so adjacent slides always feature different themes & Surahs
+    let idx = (daySeed + i * 3) % len;
+    while (usedIds.has(DAILY_QURAN_AYAHS[idx].id)) {
+      idx = (idx + 1) % len;
+    }
+    const base = DAILY_QURAN_AYAHS[idx];
+    usedIds.add(base.id);
+
+    slides.push({
+      ...base,
+      badge: i === 0 ? `Daily Ayah • ${shortDate}` : base.badge,
+      buttonText: `Read Surah ${base.surahNumber}`,
+    });
+  }
+
+  return slides;
+}
+
+/**
+ * Fetch a fresh Daily Ayah from AlQuran Cloud API for today's date (cached per day),
+ * falling back cleanly to today's rotated DAILY_QURAN_AYAHS item when offline or if verse is overly long.
+ */
+export async function fetchDailyAyah(date = new Date()) {
+  const { dateKey, shortDate, daySeed } = getTodayKeys(date);
+  const cacheKey = `quran_daily_ayah_${dateKey}_v1`;
+
+  try {
+    const cached = await AsyncStorage.getItem(cacheKey);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+  } catch (_) {}
+
+  // Deterministic daily global Ayah across 6236 ayahs
+  const globalAyahNum = ((daySeed * 73) % 6236) + 1;
+
+  try {
+    const response = await fetch(
+      `https://api.alquran.cloud/v1/ayah/${globalAyahNum}/editions/quran-uthmani,en.sahih`
+    );
+    const json = await response.json();
+
+    if (json?.status === 'OK' && Array.isArray(json.data) && json.data.length >= 2) {
+      const ar = json.data[0];
+      const en = json.data[1];
+      const cleanedArabic = cleanAyahText(ar.text, ar.surah?.number, ar.numberInSurah);
+      const meaning = (en.text || '').trim();
+
+      // Only override Slide 1 with live random Ayah if it fits cleanly in a card (concise & readable)
+      if (cleanedArabic && meaning && cleanedArabic.length <= 220 && meaning.length <= 240) {
+        const liveDaily = {
+          id: `daily-${dateKey}-${ar.surah?.number}-${ar.numberInSurah}`,
+          surahNumber: ar.surah?.number,
+          surahName: ar.surah?.englishName || `Surah ${ar.surah?.number}`,
+          arabicName: ar.surah?.name || '',
+          totalAyahs: ar.surah?.numberOfAyahs || 1,
+          ayahNumber: ar.numberInSurah,
+          badge: `Daily Ayah • ${shortDate}`,
+          badgeColor: '#e0ebd7',
+          badgeTextColor: '#1b6b3c',
+          icon: 'heart-circle',
+          iconColor: '#1b6b3c',
+          iconBg: '#eaf5ee',
+          arabicText: cleanedArabic,
+          title: `Surah ${ar.surah?.englishName || ar.surah?.number} (${ar.surah?.number}:${ar.numberInSurah})`,
+          meaning,
+          buttonText: `Read Surah ${ar.surah?.number}`,
+        };
+
+        try {
+          await AsyncStorage.setItem(cacheKey, JSON.stringify(liveDaily));
+        } catch (_) {}
+
+        return liveDaily;
+      }
+    }
+  } catch (_) {}
+
+  return getDailyQuranSlides(date)[0];
+}
+

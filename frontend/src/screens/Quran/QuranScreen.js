@@ -12,116 +12,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SURAHS_LIST, getSurahAudioUrl } from '../../data/quranData';
+import {
+  SURAHS_LIST,
+  getSurahAudioUrl,
+  getDailyQuranSlides,
+  fetchDailyAyah,
+} from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
-
-// Featured Quran Slider Slides
-const QURAN_SLIDES = [
-  {
-    id: 'daily-reflection',
-    surahNumber: 13,
-    surahName: "Ar-Ra'd",
-    arabicName: 'الرعد',
-    totalAyahs: 43,
-    badge: 'Daily Reflection',
-    badgeColor: '#e0ebd7',
-    badgeTextColor: '#1b6b3c',
-    icon: 'heart-circle',
-    iconColor: '#1b6b3c',
-    iconBg: '#eaf5ee',
-    arabicText: 'أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ',
-    title: 'Peace in Remembrance',
-    subtitle: 'Verily, in the remembrance of Allah do hearts find rest. (13:28)',
-    buttonText: 'Read Surah 13',
-  },
-  {
-    id: 'surah-yasin',
-    surahNumber: 36,
-    surahName: 'Ya-Sin',
-    arabicName: 'يس',
-    totalAyahs: 83,
-    badge: 'Heart of Quran',
-    badgeColor: '#fef3c7',
-    badgeTextColor: '#b45309',
-    icon: 'sparkles',
-    iconColor: '#d97706',
-    iconBg: '#fef7ed',
-    arabicText: 'يس ۝ وَٱلْقُرْءَانِ ٱلْحَكِيمِ',
-    title: 'Surah Ya-Sin (يس)',
-    subtitle: 'Recite for ease, forgiveness, and blessings. 83 Ayahs of divine guidance.',
-    buttonText: 'Read & Listen',
-  },
-  {
-    id: 'surah-mulk',
-    surahNumber: 67,
-    surahName: 'Al-Mulk',
-    arabicName: 'الملك',
-    totalAyahs: 30,
-    badge: 'Night Sunnah',
-    badgeColor: '#e0e7ff',
-    badgeTextColor: '#3730a3',
-    icon: 'shield-checkmark',
-    iconColor: '#4f46e5',
-    iconBg: '#eef2ff',
-    arabicText: 'تَبَٰرَكَ ٱلَّذِى بِيَدِهِ ٱلْمُلْكُ',
-    title: 'Surah Al-Mulk (الملك)',
-    subtitle: '30 verses that intercede for their reciter. Sunnah to recite every night.',
-    buttonText: 'Read & Listen',
-  },
-  {
-    id: 'surah-kahf',
-    surahNumber: 18,
-    surahName: 'Al-Kahf',
-    arabicName: 'الكهف',
-    totalAyahs: 110,
-    badge: 'Friday Special',
-    badgeColor: '#fef9c3',
-    badgeTextColor: '#854d0e',
-    icon: 'sunny',
-    iconColor: '#ca8a04',
-    iconBg: '#fefce8',
-    arabicText: 'ٱلْحَمْدُ لِلَّهِ ٱلَّذِىٓ أَنزَلَ عَلَىٰ عَبْدِهِ ٱلْكِتَٰبَ',
-    title: 'Surah Al-Kahf (الكهف)',
-    subtitle: 'Shines illuminating light between two Fridays and provides safety from trials.',
-    buttonText: 'Read & Listen',
-  },
-  {
-    id: 'surah-rahman',
-    surahNumber: 55,
-    surahName: 'Ar-Rahman',
-    arabicName: 'الرحمن',
-    totalAyahs: 78,
-    badge: 'The Beneficent',
-    badgeColor: '#dcfce7',
-    badgeTextColor: '#15803d',
-    icon: 'leaf',
-    iconColor: '#16a34a',
-    iconBg: '#f0fdf4',
-    arabicText: 'فَبِأَىِّ ءَالَآءِ رَبِّكُمَا تُكَذِّبَانِ',
-    title: 'Surah Ar-Rahman (الرحمن)',
-    subtitle: 'Which of the favors of your Lord will you deny? Divine mercy and creations.',
-    buttonText: 'Read & Listen',
-  },
-  {
-    id: 'ayat-kursi',
-    surahNumber: 2,
-    surahName: 'Al-Baqarah',
-    arabicName: 'البقرة',
-    totalAyahs: 286,
-    badge: 'Throne Verse',
-    badgeColor: '#fae8ff',
-    badgeTextColor: '#86198f',
-    icon: 'star',
-    iconColor: '#9333ea',
-    iconBg: '#faf5ff',
-    arabicText: 'ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ ٱلْحَىُّ ٱلْقَيُّومُ',
-    title: 'Ayatul Kursi (آية الكرسي)',
-    subtitle: 'The greatest ayah in the Quran for supreme protection, peace, and blessings.',
-    buttonText: 'Read in Baqarah',
-  },
-];
 
 function formatTime(seconds) {
   if (!seconds || isNaN(seconds)) return '0:00';
@@ -138,7 +37,10 @@ function QuranScreenComponent({ navigation }) {
   const [bookmarks, setBookmarks] = useState([]);
   const [lastRead, setLastRead] = useState(null);
 
-  // Slider State
+  // Slider State (Daily rotating Ayahs + Meanings)
+  const [slides, setSlides] = useState(() => getDailyQuranSlides());
+  const slidesRef = useRef(slides);
+  slidesRef.current = slides;
   const sliderRef = useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const currentSlideIndexRef = useRef(0);
@@ -158,15 +60,28 @@ function QuranScreenComponent({ navigation }) {
   useEffect(() => {
     loadSavedState();
 
+    // Load live Daily Ayah (cached per day) into Slide 1 so it updates daily with exact meaning
+    fetchDailyAyah().then((dailySlide) => {
+      if (dailySlide && dailySlide.arabicText && dailySlide.meaning) {
+        setSlides((prev) => {
+          const rest = prev.slice(1).filter(
+            (s) => !(s.surahNumber === dailySlide.surahNumber && s.ayahNumber === dailySlide.ayahNumber)
+          );
+          return [dailySlide, ...rest.slice(0, 5)];
+        });
+      }
+    }).catch(() => {});
+
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
         setAudioStatus(status);
       }
     });
 
-    // Auto-advance the slider every 5 seconds using exact measured width
+    // Auto-advance the slider every 6 seconds using exact measured width
     const sliderTimer = setInterval(() => {
-      const nextIndex = (currentSlideIndexRef.current + 1) % QURAN_SLIDES.length;
+      const total = slidesRef.current?.length || 1;
+      const nextIndex = (currentSlideIndexRef.current + 1) % total;
       currentSlideIndexRef.current = nextIndex;
       setCurrentSlideIndex(nextIndex);
       if (sliderRef.current && sliderWidthRef.current > 0) {
@@ -175,7 +90,7 @@ function QuranScreenComponent({ navigation }) {
           animated: true,
         });
       }
-    }, 5000);
+    }, 6000);
 
     return () => {
       clearInterval(sliderTimer);
@@ -360,7 +275,7 @@ function QuranScreenComponent({ navigation }) {
           onMomentumScrollEnd={(e) => {
             const contentOffsetX = e.nativeEvent.contentOffset.x;
             const currentIndex = Math.round(contentOffsetX / (sliderWidth || 1));
-            if (currentIndex >= 0 && currentIndex < QURAN_SLIDES.length) {
+            if (currentIndex >= 0 && currentIndex < slides.length) {
               currentSlideIndexRef.current = currentIndex;
               if (currentIndex !== currentSlideIndex) {
                 setCurrentSlideIndex(currentIndex);
@@ -369,7 +284,7 @@ function QuranScreenComponent({ navigation }) {
           }}
           style={{ width: sliderWidth }}
         >
-          {QURAN_SLIDES.map((slide) => (
+          {slides.map((slide) => (
             <TouchableOpacity
               key={slide.id}
               style={[styles.slideCard, { width: sliderWidth }]}
@@ -377,10 +292,17 @@ function QuranScreenComponent({ navigation }) {
               onPress={() => handleOpenSlideSurah(slide)}
             >
               <View style={styles.slideHeaderRow}>
-                <View style={[styles.slideBadge, { backgroundColor: slide.badgeColor }]}>
-                  <Text style={[styles.slideBadgeText, { color: slide.badgeTextColor }]}>
-                    {slide.badge}
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                  <View style={[styles.slideBadge, { backgroundColor: slide.badgeColor }]}>
+                    <Text style={[styles.slideBadgeText, { color: slide.badgeTextColor }]}>
+                      {slide.badge}
+                    </Text>
+                  </View>
+                  <View style={styles.slideRefChip}>
+                    <Text style={styles.slideRefChipText}>
+                      {slide.surahNumber}:{slide.ayahNumber || 1}
+                    </Text>
+                  </View>
                 </View>
                 <View style={[styles.slideIconWrap, { backgroundColor: slide.iconBg }]}>
                   <Ionicons name={slide.icon} size={18} color={slide.iconColor} />
@@ -389,16 +311,22 @@ function QuranScreenComponent({ navigation }) {
 
               <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
               <Text style={styles.slideTitle}>{slide.title}</Text>
-              <Text style={styles.slideSubtitle}>
-                {slide.subtitle}
-              </Text>
+
+              <View style={styles.slideMeaningBox}>
+                <Text style={styles.slideMeaningLabel}>Meaning</Text>
+                <Text style={styles.slideMeaningText}>
+                  {slide.meaning || slide.subtitle}
+                </Text>
+              </View>
 
               <View style={styles.slideFooterRow}>
                 <View style={styles.slideActionBtn}>
                   <Text style={styles.slideActionBtnText}>{slide.buttonText}</Text>
                   <Ionicons name="arrow-forward" size={14} color="#1b6b3c" style={{ marginLeft: 4 }} />
                 </View>
-                <Text style={styles.slideSurahMeta}>Surah {slide.surahNumber} • {slide.totalAyahs} Ayahs</Text>
+                <Text style={styles.slideSurahMeta}>
+                  Surah {slide.surahName} ({slide.surahNumber}:{slide.ayahNumber || 1})
+                </Text>
               </View>
             </TouchableOpacity>
           ))}
@@ -406,7 +334,7 @@ function QuranScreenComponent({ navigation }) {
 
         {/* Pagination Dots */}
         <View style={styles.pagination}>
-          {QURAN_SLIDES.map((_, i) => (
+          {slides.map((_, i) => (
             <View
               key={i}
               style={[
@@ -494,7 +422,7 @@ function QuranScreenComponent({ navigation }) {
         data={filteredSurahs}
         keyExtractor={(item) => String(item.number)}
         renderItem={renderSurahItem}
-        ListHeaderComponent={renderHeader}
+        ListHeaderComponent={renderHeader()}
         contentContainerStyle={[styles.listContent, audioStatus?.url ? { paddingBottom: 110 } : null]}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
@@ -631,6 +559,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.3,
   },
+  slideRefChip: {
+    backgroundColor: '#f1f6f3',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#dce8e0',
+  },
+  slideRefChipText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
   slideIconWrap: {
     width: 32,
     height: 32,
@@ -648,17 +589,33 @@ const styles = StyleSheet.create({
     fontFamily: 'IndoPak-Nastaleeq',
   },
   slideTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: '#1b6b3c',
-    marginTop: 6,
-    lineHeight: 22,
-  },
-  slideSubtitle: {
-    fontSize: 12,
-    color: '#555',
     marginTop: 4,
-    lineHeight: 19,
+    lineHeight: 21,
+  },
+  slideMeaningBox: {
+    marginTop: 6,
+    backgroundColor: '#f6faf7',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: '#1b6b3c',
+  },
+  slideMeaningLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#1b6b3c',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  slideMeaningText: {
+    fontSize: 12.5,
+    color: '#374151',
+    lineHeight: 18,
   },
   slideFooterRow: {
     flexDirection: 'row',
