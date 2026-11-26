@@ -6,6 +6,7 @@ import { supabase } from '../../config/supabaseClient';
 import { useAuth } from '../../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
+import { openMasjidLocation } from '../../utils/mapLinking';
 
 export default function EventsScreen() {
   const [events, setEvents] = useState([]);
@@ -276,9 +277,19 @@ export default function EventsScreen() {
                   <Text style={styles.speakerText}>Speaker: {item.speaker_name}</Text>
                 ) : null}
                 {item.masjids?.name ? (
-                  <Text style={styles.masjidText}>
-                    Added by: {item.users?.name || 'Admin'} (Masjid: {item.masjids.name})
-                  </Text>
+                  <View>
+                    <Text style={styles.masjidText}>
+                      Added by: {item.users?.name || 'Admin'} (Masjid: {item.masjids.name})
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.locationChip}
+                      activeOpacity={0.7}
+                      onPress={() => openMasjidLocation({ address: item.masjids?.address, masjidName: item.masjids?.name })}
+                    >
+                      <Ionicons name="location" size={14} color="#1b6b3c" />
+                      <Text style={styles.locationChipText}>View Location on Map</Text>
+                    </TouchableOpacity>
+                  </View>
                 ) : (
                   <Text style={[styles.masjidText, { color: '#8e44ad' }]}>
                     Added by: {item.users?.name || 'Master Admin'} (City Committee)
@@ -383,6 +394,8 @@ const styles = StyleSheet.create({
   title: { fontWeight: 'bold', fontSize: 18, color: '#222' },
   speakerText: { fontSize: 14, color: '#e67e22', fontWeight: '600', marginTop: 2 },
   masjidText: { fontSize: 13, color: '#3498db', fontWeight: '500', marginTop: 2 },
+  locationChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#eef6f0', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, marginTop: 6 },
+  locationChipText: { fontSize: 12, color: '#1b6b3c', fontWeight: '700', marginLeft: 4 },
   date: { color: '#1b6b3c', marginTop: 4, fontSize: 13, fontWeight: '600' },
   desc: { color: '#555', marginTop: 8, lineHeight: 20 },
   empty: { textAlign: 'center', color: '#999', marginVertical: 40 },

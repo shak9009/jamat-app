@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image, Alert, Dimensions, Modal, TextInput, ActivityIndicator, Linking, RefreshControl } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image, Alert, Dimensions, Modal, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
@@ -10,6 +10,7 @@ import Toast from 'react-native-toast-message';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
 import { getAzanAlertEnabled, getAzanAlertOffset } from '../../services/AzanAlertService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
+import { openMasjidLocation } from '../../utils/mapLinking';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -44,26 +45,7 @@ export default function HomeScreen({ navigation }) {
 
 
   const handleOpenMap = (address, masjidName) => {
-    if (!address) {
-      Toast.show({ type: 'error', text1: 'Location not found', text2: 'No address available for this masjid.' });
-      return;
-    }
-    Alert.alert(
-      'View Route',
-      `Open maps to see the route for ${masjidName}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Open Map',
-          onPress: () => {
-            const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address + ' ' + masjidName)}`;
-            Linking.openURL(url).catch(() => {
-              Toast.show({ type: 'error', text1: 'Error', text2: 'Could not open maps application.' });
-            });
-          }
-        }
-      ]
-    );
+    openMasjidLocation({ address, masjidName });
   };
 
   useEffect(() => {
@@ -506,10 +488,16 @@ export default function HomeScreen({ navigation }) {
                     </View>
                   </View>
                   <View style={styles.upcomingFooter}>
-                    <View style={styles.masjidInfoRow}>
-                      <Ionicons name="location" size={16} color="#888" />
-                      <Text style={styles.upcomingMasjid} numberOfLines={1}>{upcoming.address || 'Address not available'}</Text>
-                    </View>
+                    <TouchableOpacity
+                      onPress={() => handleOpenMap(upcoming.address, upcoming.masjidName)}
+                      style={styles.masjidInfoRow}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="location" size={16} color="#1b6b3c" />
+                      <Text style={styles.upcomingMasjid} numberOfLines={1}>
+                        {upcoming.address?.trim() || upcoming.masjidName || 'Tap Route for map'}
+                      </Text>
+                    </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => handleOpenMap(upcoming.address, upcoming.masjidName)}
                       style={styles.routeBtn}
@@ -777,7 +765,7 @@ const styles = StyleSheet.create({
 
   upcomingFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#f0f0f0', paddingTop: 12 },
   masjidInfoRow: { flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 10 },
-  upcomingMasjid: { color: '#555', fontSize: 14, fontWeight: '600', marginLeft: 6 },
+  upcomingMasjid: { color: '#555', fontSize: 14, fontWeight: '600', marginLeft: 6, flex: 1 },
   routeBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1b6b3c', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, shadowColor: '#1b6b3c', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.3, shadowRadius: 5, elevation: 4 },
   routeBtnText: { marginLeft: 5, color: '#fff', fontSize: 13, fontWeight: 'bold' },
 

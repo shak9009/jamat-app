@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, Image, TouchableOpacity, Modal, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../config/supabaseClient';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
 import Toast from 'react-native-toast-message';
+import { openMasjidLocation } from '../../utils/mapLinking';
 
 export default function MasjidScreen() {
   const [masjids, setMasjids] = useState([]);
@@ -66,7 +68,9 @@ export default function MasjidScreen() {
         )}
         <View style={styles.gridContent}>
           <Text style={styles.gridTitle} numberOfLines={1}>{item.name}</Text>
-          <Text style={styles.gridAddress} numberOfLines={2}>{item.address}</Text>
+          <Text style={styles.gridAddress} numberOfLines={2}>
+            {item.address?.trim() || 'Tap for timings & location'}
+          </Text>
         </View>
       </TouchableOpacity>
     );
@@ -108,7 +112,26 @@ export default function MasjidScreen() {
 
           <View style={{ padding: 20 }}>
             <Text style={styles.detailTitle}>{item.name}</Text>
-            <Text style={styles.detailAddress}>{item.address}</Text>
+            <View style={styles.locationRow}>
+              <TouchableOpacity
+                style={styles.locationInfo}
+                activeOpacity={0.7}
+                onPress={() => openMasjidLocation({ address: item.address, masjidName: item.name })}
+              >
+                <Ionicons name="location" size={18} color="#1b6b3c" />
+                <Text style={styles.detailAddress}>
+                  {item.address?.trim() || `${item.name} (Open in Maps)`}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.routeBtn}
+                activeOpacity={0.8}
+                onPress={() => openMasjidLocation({ address: item.address, masjidName: item.name })}
+              >
+                <Ionicons name="navigate" size={15} color="#fff" />
+                <Text style={styles.routeBtnText}>Route</Text>
+              </TouchableOpacity>
+            </View>
 
             {/* Timings */}
             <View style={{ marginTop: 24 }}>
@@ -342,11 +365,44 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: 'bold',
     color: '#1b6b3c',
-    marginBottom: 6,
+    marginBottom: 8,
+  },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: '#f0f7f2',
+    borderRadius: 12,
+    gap: 10,
+  },
+  locationInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
   },
   detailAddress: {
-    fontSize: 16,
-    color: '#666',
+    fontSize: 14,
+    color: '#2c3e50',
+    marginLeft: 6,
+    flex: 1,
+    fontWeight: '500',
+  },
+  routeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1b6b3c',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  routeBtnText: {
+    marginLeft: 5,
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: 'bold',
   },
   headerRow: {
     flexDirection: 'row',

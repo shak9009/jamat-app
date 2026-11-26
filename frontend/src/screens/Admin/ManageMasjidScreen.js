@@ -500,8 +500,8 @@ export default function ManageMasjidScreen({ navigation }) {
               <Text style={styles.label}>Masjid Name *</Text>
               <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Enter Masjid Name" placeholderTextColor="#aaa" />
 
-              <Text style={styles.label}>Address</Text>
-              <TextInput style={[styles.input, { height: 80, paddingTop: 15 }]} value={address} onChangeText={setAddress} placeholder="Enter full address" placeholderTextColor="#aaa" multiline textAlignVertical="top" />
+              <Text style={styles.label}>Address / Google Maps Link</Text>
+              <TextInput style={[styles.input, { height: 80, paddingTop: 15 }]} value={address} onChangeText={setAddress} placeholder="Enter full address or paste Google Maps link" placeholderTextColor="#aaa" multiline textAlignVertical="top" />
 
               <Text style={styles.label}>Masjid Image</Text>
               <TouchableOpacity style={styles.imagePickerBtn} onPress={pickImage} activeOpacity={0.8}>
