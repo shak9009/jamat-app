@@ -15,16 +15,6 @@ export const QURAN_FONTS = [
     fontFamily: 'IndoPak-DigitalKhatt',
   },
   {
-    id: 'ArabQuranIslamic140-K7n4W',
-    name: 'Arab Quran (K7n4W)',
-    fontFamily: 'ArabQuranIslamic140-K7n4W',
-  },
-  {
-    id: 'ArabQuranIslamic140-vnmnZ',
-    name: 'Arab Quran (vnmnZ)',
-    fontFamily: 'ArabQuranIslamic140-vnmnZ',
-  },
-  {
     id: 'Amiri-Regular',
     name: 'Amiri Classic',
     fontFamily: 'Amiri-Regular',
@@ -32,3 +22,48 @@ export const QURAN_FONTS = [
 ];
 
 export const DEFAULT_QURAN_FONT = 'IndoPak-Nastaleeq';
+
+/**
+ * Calligraphic Surah Name GSUB ligature fonts.
+ * - ArabQuranIslamic140-K7n4W.ttf: expects ASCII digits "1".."114" (DFLT/liga).
+ * - ArabQuranIslamic140-vnmnZ.ttf: expects Arabic-Indic digits "١".."١١٤" (arab/liga).
+ */
+export const SURAH_CALLIGRAPHY_FONTS = [
+  {
+    id: 'ArabQuranIslamic140-K7n4W',
+    name: 'Style 1 (K7n4W)',
+    fontFamily: 'ArabQuranIslamic140-K7n4W',
+    useArabicDigits: false,
+  },
+  {
+    id: 'ArabQuranIslamic140-vnmnZ',
+    name: 'Style 2 (vnmnZ)',
+    fontFamily: 'ArabQuranIslamic140-vnmnZ',
+    useArabicDigits: true,
+  },
+];
+
+export const DEFAULT_SURAH_CALLIGRAPHY_FONT = 'ArabQuranIslamic140-K7n4W';
+export const SURAH_CALLIGRAPHY_STORAGE_KEY = 'quran_surah_calligraphy_font';
+
+export function toArabicDigits(num) {
+  if (num === null || num === undefined) return '';
+  const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num).replace(/\d/g, (d) => digits[d]);
+}
+
+/**
+ * Returns the exact fontFamily and ligature trigger string ("1".."114" or "١".."١١٤")
+ * required by ArabQuranIslamic140-K7n4W / ArabQuranIslamic140-vnmnZ to render the Surah name glyph.
+ */
+export function getSurahCalligraphyProps(surahNumber, fontId = DEFAULT_SURAH_CALLIGRAPHY_FONT) {
+  const num = parseInt(surahNumber, 10);
+  const validNum = !isNaN(num) && num >= 1 && num <= 114 ? num : 1;
+  const selected =
+    SURAH_CALLIGRAPHY_FONTS.find((f) => f.id === fontId) || SURAH_CALLIGRAPHY_FONTS[0];
+
+  return {
+    fontFamily: selected.fontFamily,
+    text: selected.useArabicDigits ? toArabicDigits(validNum) : String(validNum),
+  };
+}

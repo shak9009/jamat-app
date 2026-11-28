@@ -22,6 +22,12 @@ import {
   DEFAULT_TRANSLATIONS,
 } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
+import {
+  SURAH_CALLIGRAPHY_FONTS,
+  DEFAULT_SURAH_CALLIGRAPHY_FONT,
+  SURAH_CALLIGRAPHY_STORAGE_KEY,
+  getSurahCalligraphyProps,
+} from '../../constants/fonts';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
@@ -39,6 +45,7 @@ function QuranScreenComponent({ navigation }) {
   const [selectedFilter, setSelectedFilter] = useState('all'); // all, meccan, medinan, bookmarked
   const [bookmarks, setBookmarks] = useState([]);
   const [lastRead, setLastRead] = useState(null);
+  const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
@@ -163,6 +170,18 @@ function QuranScreenComponent({ navigation }) {
         const parsed = JSON.parse(lrKey);
         if (parsed && typeof parsed === 'object') setLastRead(parsed);
       }
+
+      const sfKey = await AsyncStorage.getItem(SURAH_CALLIGRAPHY_STORAGE_KEY);
+      if (sfKey && SURAH_CALLIGRAPHY_FONTS.some((f) => f.id === sfKey)) {
+        setSurahFontStyle(sfKey);
+      }
+    } catch (_) {}
+  };
+
+  const updateSurahFontStyle = async (fontId) => {
+    setSurahFontStyle(fontId);
+    try {
+      await AsyncStorage.setItem(SURAH_CALLIGRAPHY_STORAGE_KEY, fontId);
     } catch (_) {}
   };
 
@@ -228,6 +247,7 @@ function QuranScreenComponent({ navigation }) {
     const isThisPlaying = audioStatus.url === audioUrl && audioStatus.isPlaying;
     const isThisBuffering = audioStatus.url === audioUrl && audioStatus.isBuffering;
     const isBookmarked = currentBookmarks.includes(item.number);
+    const surahCalligraphy = getSurahCalligraphyProps(item.number, surahFontStyle);
 
     return (
       <TouchableOpacity
@@ -262,9 +282,14 @@ function QuranScreenComponent({ navigation }) {
           </View>
         </View>
 
-        {/* Right Section: Arabic Name + Actions */}
+        {/* Right Section: Calligraphic Surah Name + Actions */}
         <View style={styles.rightSection}>
-          <Text style={styles.surahArabicName}>{item.name}</Text>
+          <Text
+            style={[styles.surahArabicName, { fontFamily: surahCalligraphy.fontFamily }]}
+            allowFontScaling={false}
+          >
+            {surahCalligraphy.text}
+          </Text>
           <View style={styles.actionButtonsRow}>
             {/* Bookmark */}
             <TouchableOpacity
@@ -410,9 +435,22 @@ function QuranScreenComponent({ navigation }) {
                   <Text style={styles.slideActionBtnText}>{slide.buttonText}</Text>
                   <Ionicons name="arrow-forward" size={14} color="#1b6b3c" style={{ marginLeft: 4 }} />
                 </View>
-                <Text style={styles.slideSurahMeta}>
-                  Surah {slide.surahName} ({slide.surahNumber}:{slide.ayahNumber || 1})
-                </Text>
+                <View style={styles.slideSurahMetaRow}>
+                  {(() => {
+                    const slideCalligraphy = getSurahCalligraphyProps(slide.surahNumber, surahFontStyle);
+                    return (
+                      <Text
+                        style={[styles.slideCalligraphyName, { fontFamily: slideCalligraphy.fontFamily }]}
+                        allowFontScaling={false}
+                      >
+                        {slideCalligraphy.text}
+                      </Text>
+                    );
+                  })()}
+                  <Text style={styles.slideSurahMeta}>
+                    {slide.surahName} ({slide.surahNumber}:{slide.ayahNumber || 1})
+                  </Text>
+                </View>
               </View>
             </TouchableOpacity>
           ))}
@@ -450,9 +488,22 @@ function QuranScreenComponent({ navigation }) {
           </View>
           <View style={{ flex: 1, marginLeft: 8 }}>
             <Text style={styles.lastReadLabel}>CONTINUE READING</Text>
-            <Text style={styles.lastReadText} numberOfLines={1}>
-              Surah {lastRead.englishName} ({lastRead.arabicName})
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.lastReadText} numberOfLines={1}>
+                Surah {lastRead.englishName}
+              </Text>
+              {(() => {
+                const lastReadCalligraphy = getSurahCalligraphyProps(lastRead.number, surahFontStyle);
+                return (
+                  <Text
+                    style={[styles.lastReadCalligraphy, { fontFamily: lastReadCalligraphy.fontFamily }]}
+                    allowFontScaling={false}
+                  >
+                    {lastReadCalligraphy.text}
+                  </Text>
+                );
+              })()}
+            </View>
           </View>
           <Ionicons name="chevron-forward" size={18} color="#1b6b3c" />
         </TouchableOpacity>
@@ -497,6 +548,28 @@ function QuranScreenComponent({ navigation }) {
             </Text>
           </TouchableOpacity>
         ))}
+      </View>
+
+      {/* Surah Calligraphy Font Switcher (K7n4W / vnmnZ) */}
+      <View style={styles.calligraphyBar}>
+        <Text style={styles.calligraphyBarLabel}>Surah Name Font:</Text>
+        <View style={styles.calligraphyChipsRow}>
+          {SURAH_CALLIGRAPHY_FONTS.map((font) => {
+            const isSelected = surahFontStyle === font.id;
+            return (
+              <TouchableOpacity
+                key={font.id}
+                style={[styles.calligraphyChip, isSelected && styles.calligraphyChipActive]}
+                onPress={() => updateSurahFontStyle(font.id)}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.calligraphyChipText, isSelected && styles.calligraphyChipTextActive]}>
+                  {font.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
     </View>
   );
@@ -551,9 +624,22 @@ function QuranScreenComponent({ navigation }) {
                 <Ionicons name="musical-notes" size={18} color="#1b6b3c" />
               </View>
               <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={styles.miniPlayerTitle} numberOfLines={1}>
-                  Surah {audioStatus.metadata?.surahName || 'Recitation'} ({audioStatus.metadata?.arabicName || ''})
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.miniPlayerTitle} numberOfLines={1}>
+                    Surah {audioStatus.metadata?.surahName || 'Recitation'}
+                  </Text>
+                  {audioStatus.metadata?.surahNumber ? (() => {
+                    const miniCalligraphy = getSurahCalligraphyProps(audioStatus.metadata.surahNumber, surahFontStyle);
+                    return (
+                      <Text
+                        style={[styles.miniCalligraphyName, { fontFamily: miniCalligraphy.fontFamily }]}
+                        allowFontScaling={false}
+                      >
+                        {miniCalligraphy.text}
+                      </Text>
+                    );
+                  })() : null}
+                </View>
                 <Text style={styles.miniPlayerSubtitle} numberOfLines={1}>
                   {audioStatus.metadata?.reciter || 'Sheikh Mishary Alafasy'}
                 </Text>
@@ -734,6 +820,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1b6b3c',
   },
+  slideSurahMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  slideCalligraphyName: {
+    fontSize: 22,
+    lineHeight: 34,
+    color: '#0a3d1f',
+    includeFontPadding: false,
+  },
   slideSurahMeta: {
     fontSize: 11,
     color: '#777',
@@ -795,6 +893,13 @@ const styles = StyleSheet.create({
     color: '#0a3d1f',
     fontSize: 13,
     fontWeight: '700',
+    flexShrink: 1,
+  },
+  lastReadCalligraphy: {
+    color: '#1b6b3c',
+    fontSize: 22,
+    lineHeight: 32,
+    includeFontPadding: false,
   },
 
   // Search Section
@@ -838,6 +943,47 @@ const styles = StyleSheet.create({
   filterChipActive: { backgroundColor: '#1b6b3c', borderColor: '#1b6b3c' },
   filterChipText: { fontSize: 12, color: '#555', fontWeight: '600' },
   filterChipTextActive: { color: '#ffffff' },
+  calligraphyBar: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    marginBottom: 6,
+    paddingHorizontal: 2,
+    gap: 8,
+  },
+  calligraphyBarLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
+  calligraphyChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  calligraphyChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+  },
+  calligraphyChipActive: {
+    backgroundColor: '#eaf4ee',
+    borderColor: '#1b6b3c',
+  },
+  calligraphyChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#555',
+  },
+  calligraphyChipTextActive: {
+    color: '#1b6b3c',
+    fontWeight: '700',
+  },
 
   // Surah List
   listContent: { paddingHorizontal: 10, paddingBottom: 40 },
@@ -881,13 +1027,15 @@ const styles = StyleSheet.create({
   meccanBadge: { backgroundColor: '#fef3e2' },
   medinanBadge: { backgroundColor: '#e8f5e9' },
   typeBadgeText: { fontSize: 10, fontWeight: '700', color: '#777' },
-  rightSection: { alignItems: 'flex-end', justifyContent: 'center' },
+  rightSection: { alignItems: 'flex-end', justifyContent: 'center', minWidth: 96, marginLeft: 8 },
   surahArabicName: {
-    fontSize: 22,
+    fontSize: 30,
     color: '#0a3d1f',
     fontFamily: 'ArabQuranIslamic140-K7n4W',
-    lineHeight: 38,
+    lineHeight: 46,
     paddingVertical: 2,
+    includeFontPadding: false,
+    textAlign: 'right',
   },
   actionButtonsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 10 },
   iconBtn: { padding: 4 },
@@ -951,7 +1099,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  miniPlayerTitle: { fontSize: 13, fontWeight: '700', color: '#0a3d1f' },
+  miniPlayerTitle: { fontSize: 13, fontWeight: '700', color: '#0a3d1f', flexShrink: 1 },
+  miniCalligraphyName: { fontSize: 20, lineHeight: 30, color: '#1b6b3c', includeFontPadding: false },
   miniPlayerSubtitle: { fontSize: 11, color: '#777', marginTop: 1 },
   miniPlayerControls: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   miniPlayBtn: {

@@ -21,16 +21,18 @@ import {
   DEFAULT_TRANSLATIONS,
 } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
-import { QURAN_FONTS, DEFAULT_QURAN_FONT } from '../../constants/fonts';
+import {
+  QURAN_FONTS,
+  DEFAULT_QURAN_FONT,
+  SURAH_CALLIGRAPHY_FONTS,
+  DEFAULT_SURAH_CALLIGRAPHY_FONT,
+  SURAH_CALLIGRAPHY_STORAGE_KEY,
+  getSurahCalligraphyProps,
+  toArabicDigits,
+} from '../../constants/fonts';
 import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
-
-const toArabicDigits = (num) => {
-  if (num === null || num === undefined) return '';
-  const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-  return String(num).replace(/\d/g, (d) => digits[d]);
-};
 
 function SurahDetailScreenComponent({ route, navigation }) {
   const surahNumber = route?.params?.surahNumber || 1;
@@ -44,6 +46,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [sliderFontSize, setSliderFontSize] = useState(24);
   const fontSizeDebounceRef = useRef(null);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
+  const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
   const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
   const [loadingTranslations, setLoadingTranslations] = useState(false);
   const [playingAyahNumber, setPlayingAyahNumber] = useState(null);
@@ -193,8 +196,15 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const loadSavedFont = async () => {
     try {
       const saved = await AsyncStorage.getItem('quran_arabic_font_family');
-      if (saved) {
+      if (saved && QURAN_FONTS.some((f) => f.fontFamily === saved)) {
         setSelectedFont(saved);
+      } else if (saved) {
+        setSelectedFont(DEFAULT_QURAN_FONT);
+      }
+
+      const savedCalligraphy = await AsyncStorage.getItem(SURAH_CALLIGRAPHY_STORAGE_KEY);
+      if (savedCalligraphy && SURAH_CALLIGRAPHY_FONTS.some((f) => f.id === savedCalligraphy)) {
+        setSurahFontStyle(savedCalligraphy);
       }
     } catch (_) { }
   };
@@ -203,6 +213,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
     setSelectedFont(fontFamily);
     try {
       await AsyncStorage.setItem('quran_arabic_font_family', fontFamily);
+    } catch (_) { }
+  };
+
+  const updateSurahFontStyle = async (fontId) => {
+    setSurahFontStyle(fontId);
+    try {
+      await AsyncStorage.setItem(SURAH_CALLIGRAPHY_STORAGE_KEY, fontId);
     } catch (_) { }
   };
 
@@ -718,13 +735,20 @@ function SurahDetailScreenComponent({ route, navigation }) {
     );
 };
 
-  const renderSurahHeader = () => (
-    <View style={styles.surahHeader}>
-      <View style={styles.surahNumberBadge}>
-        <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
-      </View>
-      <Text style={[styles.surahHeaderArabic, { fontFamily: selectedFont }]}>{arabicName}</Text>
-      <Text style={styles.surahHeaderTitle}>{surahName}</Text>
+  const renderSurahHeader = () => {
+    const surahCalligraphy = getSurahCalligraphyProps(surahNumber, surahFontStyle);
+    return (
+      <View style={styles.surahHeader}>
+        <View style={styles.surahNumberBadge}>
+          <Text style={styles.surahNumberBadgeText}>Surah {surahNumber}</Text>
+        </View>
+        <Text
+          style={[styles.surahHeaderArabic, { fontFamily: surahCalligraphy.fontFamily }]}
+          allowFontScaling={false}
+        >
+          {surahCalligraphy.text}
+        </Text>
+        <Text style={styles.surahHeaderTitle}>{surahName}</Text>
       <Text style={styles.surahHeaderEnglish}>
         Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
       </Text>
@@ -879,6 +903,41 @@ function SurahDetailScreenComponent({ route, navigation }) {
           </View>
         </View>
 
+        {/* Surah Name Calligraphy Font Selector */}
+        <View style={styles.fontFamilySection}>
+          <View style={styles.fontFamilyHeader}>
+            <Ionicons name="sparkles-outline" size={14} color="#1b6b3c" />
+            <Text style={styles.fontFamilyTitle}>Surah Name Calligraphy</Text>
+          </View>
+
+          <View style={styles.fontFamilyChipsRow}>
+            {SURAH_CALLIGRAPHY_FONTS.map((font) => {
+              const isSelected = surahFontStyle === font.id;
+              return (
+                <TouchableOpacity
+                  key={font.id}
+                  style={[
+                    styles.fontFamilyChip,
+                    isSelected && styles.fontFamilyChipActive,
+                  ]}
+                  onPress={() => updateSurahFontStyle(font.id)}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.fontFamilyChipText,
+                      isSelected && styles.fontFamilyChipTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {font.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Multi-Select Translations Selector */}
         <View style={styles.fontFamilySection}>
           <View style={styles.translationsHeaderRow}>
@@ -926,7 +985,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
         </View>
       </View>
     </View>
-  );
+    );
+  };
 
 return (
   <View style={styles.container}>
@@ -1339,12 +1399,13 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   surahHeaderArabic: {
-    fontSize: 28,
-    fontWeight: 'bold',
+    fontSize: 44,
     color: '#0a3d1f',
     marginBottom: 4,
-    lineHeight: 64,
+    lineHeight: 74,
     paddingVertical: 4,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
   surahHeaderTitle: { fontSize: 18, fontWeight: '700', color: '#1b6b3c', marginBottom: 2 },
   surahHeaderEnglish: { fontSize: 13, color: '#666' },
@@ -1562,7 +1623,7 @@ const styles = StyleSheet.create({
     color: '#0a3d1f',
     lineHeight: 52,
     marginBottom: 12,
-    fontFamily: 'ArabQuranIslamic140-K7n4W',
+    fontFamily: DEFAULT_QURAN_FONT,
   },
   arabicTextActive: {
     color: '#08381b',
