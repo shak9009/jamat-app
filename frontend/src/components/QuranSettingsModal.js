@@ -10,7 +10,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import CustomSlider from './CustomSlider';
-import { QURAN_FONTS, SURAH_CALLIGRAPHY_FONTS } from '../constants/fonts';
+import {
+  QURAN_FONTS,
+  SURAH_CALLIGRAPHY_FONTS,
+  QURAN_SCRIPT_TYPES,
+} from '../constants/fonts';
 import { QURAN_TRANSLATIONS } from '../data/quranData';
 import { QURAN_RECITERS } from '../data/quranReciters';
 import { PLAYBACK_SPEED_OPTIONS } from '../services/quranAudioService';
@@ -34,6 +38,10 @@ export default function QuranSettingsModal({
   onUpdateFontSize,
   selectedFont,
   onUpdateFont,
+  scriptType = 'indopak',
+  onUpdateScriptType,
+  showRomanEnglish = false,
+  onUpdateRomanEnglish,
   surahFontStyle,
   onUpdateSurahFontStyle,
   selectedReciter,
@@ -147,7 +155,47 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 2. Quran Font Style */}
+            {/* 2. Quran Script (Indo-Pak vs Uthmani) & Roman English */}
+            {(typeof onUpdateScriptType === 'function' || typeof onUpdateRomanEnglish === 'function') && (
+              <View style={styles.section}>
+                <View style={styles.sectionTitleWrap}>
+                  <Ionicons name="globe-outline" size={15} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Quran Script & Roman English</Text>
+                </View>
+                <View style={styles.chipsWrap}>
+                  {typeof onUpdateScriptType === 'function' &&
+                    QURAN_SCRIPT_TYPES.map((sc) => {
+                      const isSelected = scriptType === sc.id;
+                      return (
+                        <TouchableOpacity
+                          key={sc.id}
+                          style={[styles.chip, isSelected && styles.chipActive]}
+                          onPress={() => onUpdateScriptType(sc.id)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
+                            {sc.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+
+                  {typeof onUpdateRomanEnglish === 'function' && (
+                    <TouchableOpacity
+                      style={[styles.chip, showRomanEnglish && styles.chipActive]}
+                      onPress={() => onUpdateRomanEnglish(!showRomanEnglish)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.chipText, showRomanEnglish && styles.chipTextActive]}>
+                        Roman English: {showRomanEnglish ? 'ON' : 'OFF'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
+
+            {/* 3. Quran Font Style */}
             {typeof onUpdateFont === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>

@@ -25,6 +25,9 @@ import { quranAudioService } from '../../services/quranAudioService';
 import {
   QURAN_FONTS,
   DEFAULT_QURAN_FONT,
+  DEFAULT_QURAN_SCRIPT,
+  QURAN_SCRIPT_STORAGE_KEY,
+  ROMAN_ENGLISH_STORAGE_KEY,
   SURAH_CALLIGRAPHY_FONTS,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
   SURAH_CALLIGRAPHY_STORAGE_KEY,
@@ -67,6 +70,8 @@ function QuranScreenComponent({ navigation }) {
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
+  const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
+  const [showRomanEnglish, setShowRomanEnglish] = useState(false);
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -200,13 +205,15 @@ function QuranScreenComponent({ navigation }) {
         setSurahFontStyle(sfKey);
       }
 
-      const [recKey, szKey, ffKey, tafKey, mistakes, rate] = await Promise.all([
+      const [recKey, szKey, ffKey, tafKey, mistakes, rate, scKey, romKey] = await Promise.all([
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
         AsyncStorage.getItem('quran_arabic_font_size'),
         AsyncStorage.getItem('quran_arabic_font_family'),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
         loadHifzMistakes(),
         quranAudioService.loadSavedPlaybackRate(),
+        AsyncStorage.getItem(QURAN_SCRIPT_STORAGE_KEY),
+        AsyncStorage.getItem(ROMAN_ENGLISH_STORAGE_KEY),
       ]);
 
       if (recKey) setSelectedReciter(recKey);
@@ -218,6 +225,8 @@ function QuranScreenComponent({ navigation }) {
       if (tafKey) setTafseerEdition(tafKey);
       if (mistakes) setMistakesState(mistakes);
       if (rate) setPlaybackRate(rate);
+      if (scKey === 'uthmani' || scKey === 'indopak') setScriptType(scKey);
+      if (romKey !== null) setShowRomanEnglish(romKey === 'true');
     } catch (_) {}
   };
 
@@ -779,6 +788,28 @@ function QuranScreenComponent({ navigation }) {
           try {
             await AsyncStorage.setItem('quran_arabic_font_family', ff);
           } catch (_) {}
+        }}
+        scriptType={scriptType}
+        onUpdateScriptType={async (sc) => {
+          setScriptType(sc);
+          const nextFont = sc === 'uthmani' ? 'Amiri-Regular' : 'IndoPak-Nastaleeq';
+          setSelectedFont(nextFont);
+          try {
+            await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, sc);
+            await AsyncStorage.setItem('quran_arabic_font_family', nextFont);
+          } catch (_) {}
+        }}
+        showRomanEnglish={showRomanEnglish || selectedTranslations.includes('en.transliteration')}
+        onUpdateRomanEnglish={async (nextVal) => {
+          const enabled = Boolean(nextVal);
+          setShowRomanEnglish(enabled);
+          try {
+            await AsyncStorage.setItem(ROMAN_ENGLISH_STORAGE_KEY, enabled ? 'true' : 'false');
+          } catch (_) {}
+          const hasTranslit = selectedTranslations.includes('en.transliteration');
+          if ((enabled && !hasTranslit) || (!enabled && hasTranslit && selectedTranslations.length > 1)) {
+            await toggleQuranScreenTranslation('en.transliteration');
+          }
         }}
         surahFontStyle={surahFontStyle}
         onUpdateSurahFontStyle={updateSurahFontStyle}

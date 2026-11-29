@@ -24,6 +24,9 @@ import { quranAudioService } from '../../services/quranAudioService';
 import {
   QURAN_FONTS,
   DEFAULT_QURAN_FONT,
+  DEFAULT_QURAN_SCRIPT,
+  QURAN_SCRIPT_STORAGE_KEY,
+  ROMAN_ENGLISH_STORAGE_KEY,
   SURAH_CALLIGRAPHY_FONTS,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
   SURAH_CALLIGRAPHY_STORAGE_KEY,
@@ -74,6 +77,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [sliderFontSize, setSliderFontSize] = useState(24);
   const fontSizeDebounceRef = useRef(null);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
+  const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
+  const [showRomanEnglish, setShowRomanEnglish] = useState(false);
   const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
   const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
   const [loadingTranslations, setLoadingTranslations] = useState(false);
@@ -258,18 +263,47 @@ function SurahDetailScreenComponent({ route, navigation }) {
         setSurahFontStyle(savedCalligraphy);
       }
 
-      const [savedReciter, savedTafseer, savedMistakes, savedRate] = await Promise.all([
+      const [savedReciter, savedTafseer, savedMistakes, savedRate, savedScript, savedRoman] = await Promise.all([
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
         loadHifzMistakes(),
         quranAudioService.loadSavedPlaybackRate(),
+        AsyncStorage.getItem(QURAN_SCRIPT_STORAGE_KEY),
+        AsyncStorage.getItem(ROMAN_ENGLISH_STORAGE_KEY),
       ]);
 
       if (savedReciter) setSelectedReciter(savedReciter);
       if (savedTafseer) setTafseerEdition(savedTafseer);
       if (savedMistakes) setMistakesState(savedMistakes);
       if (savedRate) setPlaybackRate(savedRate);
+      if (savedScript === 'uthmani' || savedScript === 'indopak') setScriptType(savedScript);
+      if (savedRoman !== null) setShowRomanEnglish(savedRoman === 'true');
     } catch (_) { }
+  };
+
+  const updateScriptType = async (nextScript) => {
+    setScriptType(nextScript);
+    const nextFont = nextScript === 'uthmani' ? 'Amiri-Regular' : 'IndoPak-Nastaleeq';
+    await updateFont(nextFont);
+    try {
+      await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, nextScript);
+    } catch (_) { }
+  };
+
+  const updateShowRomanEnglish = async (nextVal) => {
+    const enabled = Boolean(nextVal);
+    setShowRomanEnglish(enabled);
+    try {
+      await AsyncStorage.setItem(ROMAN_ENGLISH_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch (_) { }
+
+    // Keep Roman English (en.transliteration) synced in Ayah & Full Surah views too
+    const hasTranslit = selectedTranslations.includes('en.transliteration');
+    if (enabled && !hasTranslit) {
+      await toggleTranslation('en.transliteration');
+    } else if (!enabled && hasTranslit && selectedTranslations.length > 1) {
+      await toggleTranslation('en.transliteration');
+    }
   };
 
   const handleToggleWordMistake = async ({ ayahNumber, wordIndex, wordText }) => {
@@ -1200,6 +1234,8 @@ return (
               mode={viewMode === '15line' ? '15' : '13'}
               pageData={pageObj}
               selectedFont={selectedFont}
+              scriptType={scriptType}
+              showRomanEnglish={showRomanEnglish}
               arabicFontSize={arabicFontSize}
               surahFontStyle={surahFontStyle}
               hifzMode={hifzMode}
@@ -1394,6 +1430,10 @@ return (
       onUpdateFontSize={updateFontSize}
       selectedFont={selectedFont}
       onUpdateFont={updateFont}
+      scriptType={scriptType}
+      onUpdateScriptType={updateScriptType}
+      showRomanEnglish={showRomanEnglish || selectedTranslations.includes('en.transliteration')}
+      onUpdateRomanEnglish={updateShowRomanEnglish}
       surahFontStyle={surahFontStyle}
       onUpdateSurahFontStyle={updateSurahFontStyle}
       selectedReciter={selectedReciter}

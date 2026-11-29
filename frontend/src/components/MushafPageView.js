@@ -22,6 +22,8 @@ export default function MushafPageView({
   mode = '15', // '15' | '13'
   pageData,
   selectedFont = DEFAULT_QURAN_FONT,
+  scriptType = 'indopak', // 'indopak' | 'uthmani'
+  showRomanEnglish = false,
   arabicFontSize = 24,
   surahFontStyle = DEFAULT_SURAH_CALLIGRAPHY_FONT,
   hifzMode = false,
@@ -33,6 +35,7 @@ export default function MushafPageView({
 }) {
   if (!pageData) return null;
 
+  const effectiveFont = scriptType === 'uthmani' ? 'Amiri-Regular' : selectedFont;
   const pageNumber = pageData.pageNumber || 1;
   const lineFontSize =
     mode === '13' ? Math.max(20, arabicFontSize) : Math.max(18, arabicFontSize - 2);
@@ -63,7 +66,7 @@ export default function MushafPageView({
       <Text
         style={[
           styles.bismillahText,
-          { fontFamily: selectedFont, fontSize: lineFontSize },
+          { fontFamily: effectiveFont, fontSize: lineFontSize },
         ]}
       >
         بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
@@ -71,87 +74,102 @@ export default function MushafPageView({
     </View>
   );
 
-  const renderLineTokens = (tokens, lineKey) => (
-    <View key={lineKey} style={styles.mushafLineRow}>
-      <Text
-        style={[
-          styles.mushafLineText,
-          {
-            fontFamily: selectedFont,
-            fontSize: lineFontSize,
-            lineHeight,
-          },
-        ]}
-      >
-        {tokens.map((token, idx) => {
-          const ayahKey = makeAyahMistakeKey(token.surahNumber, token.ayahNumber);
-          const isAyahMarked = Boolean(mistakesState?.ayahs?.[ayahKey]);
-          const wordKey = makeWordMistakeKey(
-            token.surahNumber,
-            token.ayahNumber,
-            token.wordIndex
-          );
-          const isWordMarked =
-            !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
-          const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
-          const isAyahActive = activeAyahKey === ayahKey;
+  const renderLineTokens = (tokens, lineKey) => {
+    const romanLine = showRomanEnglish
+      ? tokens
+          .filter((t) => !t.isEndMarker && t.roman)
+          .map((t) => t.roman)
+          .join(' ')
+          .trim()
+      : '';
 
-          const handleTokenPress = () => {
-            if (hifzMode) {
-              if (token.isEndMarker) {
-                onToggleAyahMistake?.({
-                  surahNumber: token.surahNumber,
-                  ayahNumber: token.ayahNumber,
-                  pageNumber,
-                });
+    return (
+      <View key={lineKey} style={styles.mushafLineRow}>
+        <Text
+          style={[
+            styles.mushafLineText,
+            {
+              fontFamily: effectiveFont,
+              fontSize: lineFontSize,
+              lineHeight,
+            },
+          ]}
+        >
+          {tokens.map((token, idx) => {
+            const ayahKey = makeAyahMistakeKey(token.surahNumber, token.ayahNumber);
+            const isAyahMarked = Boolean(mistakesState?.ayahs?.[ayahKey]);
+            const wordKey = makeWordMistakeKey(
+              token.surahNumber,
+              token.ayahNumber,
+              token.wordIndex
+            );
+            const isWordMarked =
+              !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
+            const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
+            const isAyahActive = activeAyahKey === ayahKey;
+            const displayWord =
+              scriptType === 'uthmani'
+                ? token.textUthmani || token.textIndopak || token.text
+                : token.textIndopak || token.text;
+
+            const handleTokenPress = () => {
+              if (hifzMode) {
+                if (token.isEndMarker) {
+                  onToggleAyahMistake?.({
+                    surahNumber: token.surahNumber,
+                    ayahNumber: token.ayahNumber,
+                    pageNumber,
+                  });
+                } else {
+                  onToggleWordMistake?.({
+                    surahNumber: token.surahNumber,
+                    ayahNumber: token.ayahNumber,
+                    wordIndex: token.wordIndex,
+                    wordText: displayWord,
+                    pageNumber,
+                  });
+                }
               } else {
-                onToggleWordMistake?.({
-                  surahNumber: token.surahNumber,
-                  ayahNumber: token.ayahNumber,
-                  wordIndex: token.wordIndex,
-                  wordText: token.text,
-                  pageNumber,
-                });
+                onPressAyah?.(token.surahNumber, token.ayahNumber);
               }
-            } else {
-              onPressAyah?.(token.surahNumber, token.ayahNumber);
-            }
-          };
+            };
 
-          if (token.isEndMarker) {
+            if (token.isEndMarker) {
+              return (
+                <Text
+                  key={`${lineKey}-t-${idx}`}
+                  onPress={handleTokenPress}
+                  style={[
+                    styles.ayahEndMarker,
+                    isAyahMarked && styles.ayahEndMarked,
+                  ]}
+                >
+                  {' '}
+                  ۝{displayWord}{' '}
+                </Text>
+              );
+            }
+
             return (
               <Text
                 key={`${lineKey}-t-${idx}`}
                 onPress={handleTokenPress}
                 style={[
-                  styles.ayahEndMarker,
-                  isAyahMarked && styles.ayahEndMarked,
+                  styles.wordSpan,
+                  isAyahActive && styles.wordSpanActive,
+                  isMarked && styles.wordSpanMistake,
                 ]}
               >
-                {' '}
-                ۝{token.text}{' '}
+                {displayWord}
+                {idx < tokens.length - 1 ? ' ' : ''}
               </Text>
             );
-          }
-
-          return (
-            <Text
-              key={`${lineKey}-t-${idx}`}
-              onPress={handleTokenPress}
-              style={[
-                styles.wordSpan,
-                isAyahActive && styles.wordSpanActive,
-                isMarked && styles.wordSpanMistake,
-              ]}
-            >
-              {token.text}
-              {idx < tokens.length - 1 ? ' ' : ''}
-            </Text>
-          );
-        })}
-      </Text>
-    </View>
-  );
+          })}
+        </Text>
+        {!!romanLine && <Text style={styles.romanLineText}>{romanLine}</Text>}
+      </View>
+    );
+  };
 
   // Build rows uniformly for 15-line (lines + surahStarts) or 13-line (explicit rows)
   const renderBody = () => {
@@ -300,6 +318,16 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     writingDirection: 'rtl',
     color: '#111827',
+  },
+  romanLineText: {
+    width: '100%',
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#1b6b3c',
+    fontStyle: 'italic',
+    textAlign: 'left',
+    marginTop: 2,
+    marginBottom: 4,
   },
   wordSpan: {
     color: '#111827',

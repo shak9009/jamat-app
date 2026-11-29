@@ -16,6 +16,9 @@ import Toast from 'react-native-toast-message';
 import {
   QURAN_FONTS,
   DEFAULT_QURAN_FONT,
+  DEFAULT_QURAN_SCRIPT,
+  QURAN_SCRIPT_STORAGE_KEY,
+  ROMAN_ENGLISH_STORAGE_KEY,
   SURAH_CALLIGRAPHY_FONTS,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
   SURAH_CALLIGRAPHY_STORAGE_KEY,
@@ -75,6 +78,8 @@ function MushafScreenComponent({ route, navigation }) {
   // Settings shared with SurahDetailScreen via AsyncStorage
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
+  const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
+  const [showRomanEnglish, setShowRomanEnglish] = useState(false);
   const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
   const [selectedReciter, setSelectedReciter] = useState(DEFAULT_RECITER_ID);
   const [playbackRate, setPlaybackRate] = useState(1.0);
@@ -108,12 +113,14 @@ function MushafScreenComponent({ route, navigation }) {
 
   const loadPreferences = async () => {
     try {
-      const [sz, ff, sf, rec, taf] = await Promise.all([
+      const [sz, ff, sf, rec, taf, sc, rom] = await Promise.all([
         AsyncStorage.getItem('quran_arabic_font_size'),
         AsyncStorage.getItem('quran_arabic_font_family'),
         AsyncStorage.getItem(SURAH_CALLIGRAPHY_STORAGE_KEY),
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
+        AsyncStorage.getItem(QURAN_SCRIPT_STORAGE_KEY),
+        AsyncStorage.getItem(ROMAN_ENGLISH_STORAGE_KEY),
       ]);
       if (sz) {
         const parsed = parseInt(sz, 10);
@@ -123,8 +130,24 @@ function MushafScreenComponent({ route, navigation }) {
       if (sf && SURAH_CALLIGRAPHY_FONTS.some((f) => f.id === sf)) setSurahFontStyle(sf);
       if (rec) setSelectedReciter(rec);
       if (taf) setTafseerEdition(taf);
+      if (sc === 'uthmani' || sc === 'indopak') setScriptType(sc);
+      if (rom !== null) setShowRomanEnglish(rom === 'true');
       const rate = await quranAudioService.loadSavedPlaybackRate();
       setPlaybackRate(rate);
+    } catch (_) {}
+  };
+
+  const updateScriptType = async (nextScript) => {
+    setScriptType(nextScript);
+    try {
+      await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, nextScript);
+    } catch (_) {}
+  };
+
+  const updateShowRomanEnglish = async (nextVal) => {
+    setShowRomanEnglish(Boolean(nextVal));
+    try {
+      await AsyncStorage.setItem(ROMAN_ENGLISH_STORAGE_KEY, nextVal ? 'true' : 'false');
     } catch (_) {}
   };
 
@@ -367,6 +390,37 @@ function MushafScreenComponent({ route, navigation }) {
         </View>
       </View>
 
+      {/* Quick Script & Roman English Strip */}
+      <View style={styles.scriptStrip}>
+        <TouchableOpacity
+          style={[styles.scriptChip, scriptType === 'indopak' && styles.scriptChipActive]}
+          onPress={() => updateScriptType('indopak')}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.scriptChipText, scriptType === 'indopak' && styles.scriptChipTextActive]}>
+            Indo-Pak
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.scriptChip, scriptType === 'uthmani' && styles.scriptChipActive]}
+          onPress={() => updateScriptType('uthmani')}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.scriptChipText, scriptType === 'uthmani' && styles.scriptChipTextActive]}>
+            Uthmani
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.scriptChip, showRomanEnglish && styles.scriptChipActive]}
+          onPress={() => updateShowRomanEnglish(!showRomanEnglish)}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.scriptChipText, showRomanEnglish && styles.scriptChipTextActive]}>
+            Roman English {showRomanEnglish ? '✓' : ''}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Active Hifz Mode Banner */}
       {hifzMode && (
         <View style={styles.hifzBanner}>
@@ -403,6 +457,8 @@ function MushafScreenComponent({ route, navigation }) {
             mode={mushafMode}
             pageData={activePageObj}
             selectedFont={selectedFont}
+            scriptType={scriptType}
+            showRomanEnglish={showRomanEnglish}
             arabicFontSize={arabicFontSize}
             surahFontStyle={surahFontStyle}
             hifzMode={hifzMode}
@@ -566,6 +622,10 @@ function MushafScreenComponent({ route, navigation }) {
             await AsyncStorage.setItem('quran_arabic_font_family', fontFamily);
           } catch (_) {}
         }}
+        scriptType={scriptType}
+        onUpdateScriptType={updateScriptType}
+        showRomanEnglish={showRomanEnglish}
+        onUpdateRomanEnglish={updateShowRomanEnglish}
         surahFontStyle={surahFontStyle}
         onUpdateSurahFontStyle={async (fontId) => {
           setSurahFontStyle(fontId);
@@ -685,6 +745,38 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  scriptStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#eef5f0',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: '#dce8df',
+  },
+  scriptChip: {
+    flex: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cfe0d4',
+    alignItems: 'center',
+  },
+  scriptChipActive: {
+    backgroundColor: '#1b6b3c',
+    borderColor: '#1b6b3c',
+  },
+  scriptChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
+  scriptChipTextActive: {
+    color: '#ffffff',
   },
   hifzBanner: {
     flexDirection: 'row',

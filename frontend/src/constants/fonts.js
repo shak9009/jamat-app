@@ -16,12 +16,21 @@ export const QURAN_FONTS = [
   },
   {
     id: 'Amiri-Regular',
-    name: 'Amiri Classic',
+    name: 'Uthmani (Amiri Classic)',
     fontFamily: 'Amiri-Regular',
   },
 ];
 
 export const DEFAULT_QURAN_FONT = 'IndoPak-Nastaleeq';
+
+export const QURAN_SCRIPT_TYPES = [
+  { id: 'indopak', name: 'Indo-Pak Script', defaultFont: 'IndoPak-Nastaleeq' },
+  { id: 'uthmani', name: 'Uthmani Script', defaultFont: 'Amiri-Regular' },
+];
+
+export const DEFAULT_QURAN_SCRIPT = 'indopak';
+export const QURAN_SCRIPT_STORAGE_KEY = 'quran_script_type_v1';
+export const ROMAN_ENGLISH_STORAGE_KEY = 'quran_roman_english_enabled_v1';
 
 /**
  * Calligraphic Surah Name GSUB ligature fonts.

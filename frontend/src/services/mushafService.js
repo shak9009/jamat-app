@@ -67,6 +67,9 @@ function normalizePageVersesTo15Lines(verses, onlySurahNumber = null) {
         ayahNumber,
         wordIndex: isEnd ? -1 : wordIdxInAyah,
         text: w.text_indopak || w.text_uthmani || w.text || '',
+        textIndopak: w.text_indopak || w.text_uthmani || w.text || '',
+        textUthmani: w.text_uthmani || w.text_indopak || w.text || '',
+        roman: isEnd ? '' : (w.transliteration?.text || ''),
         isEndMarker: isEnd,
         lineNumber: lineNo,
       };
@@ -103,7 +106,7 @@ function normalizePageVersesTo15Lines(verses, onlySurahNumber = null) {
  */
 export async function fetchMushaf15Page(pageNumber, options = {}) {
   const page = Math.max(1, Math.min(TOTAL_15LINE_PAGES, parseInt(pageNumber, 10) || 1));
-  const cacheKey = `quran_mushaf15_p_${page}_v1`;
+  const cacheKey = `quran_mushaf15_p_${page}_v2`;
 
   let rawVerses = null;
   try {
@@ -114,7 +117,7 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
   } catch (_) {}
 
   if (!rawVerses) {
-    const url = `https://api.quran.com/api/v4/verses/by_page/${page}?words=true&word_fields=text_indopak,line_number`;
+    const url = `https://api.quran.com/api/v4/verses/by_page/${page}?words=true&word_fields=text_indopak,text_uthmani,line_number`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Failed to load page ${page}`);
     const json = await res.json();
@@ -126,7 +129,7 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
 
   // Silently prefetch next page for instant page turns
   if (!options.skipPrefetch && page < TOTAL_15LINE_PAGES) {
-    const nextCacheKey = `quran_mushaf15_p_${page + 1}_v1`;
+    const nextCacheKey = `quran_mushaf15_p_${page + 1}_v2`;
     AsyncStorage.getItem(nextCacheKey)
       .then((hit) => {
         if (!hit) {
@@ -149,7 +152,7 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
  */
 export async function fetchJuzWordsFor13Line(juzNumber) {
   const juz = Math.max(1, Math.min(30, parseInt(juzNumber, 10) || 1));
-  const cacheKey = `quran_juz_${juz}_indopak_words_v1`;
+  const cacheKey = `quran_juz_${juz}_indopak_words_v2`;
 
   let allVerses = null;
   try {
@@ -163,7 +166,7 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
     const collected = [];
     while (page <= totalPages) {
       const res = await fetch(
-        `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak&per_page=150&page=${page}`
+        `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
       );
       if (!res.ok) throw new Error(`Failed to load Juz ${juz}`);
       const json = await res.json();
@@ -181,11 +184,11 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
 }
 
 /**
- * Fetches Indo-Pak words for a single Surah (1..114) for 13-Line Mushaf view inside SurahDetailScreen.
+ * Fetches Indo-Pak & Uthmani words with Roman English for a single Surah (1..114) for 13-Line Mushaf view.
  */
 export async function fetchSurahWordsFor13Line(surahNumber) {
   const s = Math.max(1, Math.min(114, parseInt(surahNumber, 10) || 1));
-  const cacheKey = `quran_surah_${s}_indopak_words_v1`;
+  const cacheKey = `quran_surah_${s}_indopak_words_v2`;
 
   let allVerses = null;
   try {
@@ -199,7 +202,7 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
     const collected = [];
     while (page <= totalPages) {
       const res = await fetch(
-        `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak&per_page=150&page=${page}`
+        `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
       );
       if (!res.ok) throw new Error(`Failed to load Surah ${s}`);
       const json = await res.json();
@@ -257,6 +260,9 @@ export function build13LinePagesFromVerses(verses) {
         ayahNumber,
         wordIndex: isEnd ? -1 : wordIdxInAyah,
         text,
+        textIndopak: w.text_indopak || w.text_uthmani || w.text || '',
+        textUthmani: w.text_uthmani || w.text_indopak || w.text || '',
+        roman: isEnd ? '' : (w.transliteration?.text || ''),
         isEndMarker: isEnd,
       };
       if (!isEnd) wordIdxInAyah += 1;

@@ -225,7 +225,7 @@ export const QURAN_TRANSLATIONS = [
   { id: 'ur.jalandhry', name: 'Urdu (Jalandhry)', shortLabel: 'اردو (جالندہری)', language: 'ur', isRTL: true },
   { id: 'hi.hindi', name: 'Hindi (हिन्दी)', shortLabel: 'हिन्दी', language: 'hi', isRTL: false },
   { id: 'en.yusufali', name: 'English (Yusuf Ali)', shortLabel: 'Yusuf Ali', language: 'en', isRTL: false },
-  { id: 'en.transliteration', name: 'Transliteration', shortLabel: 'Pronunciation', language: 'tr', isRTL: false },
+  { id: 'en.transliteration', name: 'Roman English (Pronunciation)', shortLabel: 'Roman English', language: 'tr', isRTL: false },
 ];
 
 export const DEFAULT_TRANSLATIONS = ['en.sahih'];
