@@ -7,6 +7,7 @@ import { RefreshProvider, useRefresh } from './src/context/RefreshContext';
 import RootNavigator from './src/navigation/RootNavigator';
 import { useFonts } from 'expo-font';
 import { Amiri_400Regular, Amiri_700Bold } from '@expo-google-fonts/amiri';
+import * as Updates from 'expo-updates';
 import ErrorBoundary from './src/components/ErrorBoundary';
 
 import Toast from 'react-native-toast-message';
@@ -37,6 +38,28 @@ export default function App() {
     'ArabQuranIslamic140-vnmnZ': require('./assets/fonts/ArabQuranIslamic140-vnmnZ.ttf'),
     'ArabQuranIslamic': require('./assets/fonts/ArabQuranIslamic140-K7n4W.ttf'),
   });
+
+  useEffect(() => {
+    let isMounted = true;
+    async function checkForOtaUpdate() {
+      if (__DEV__ || !Updates?.isEnabled) return;
+      try {
+        const result = await Updates.checkForUpdateAsync();
+        if (isMounted && result?.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          if (isMounted) {
+            await Updates.reloadAsync();
+          }
+        }
+      } catch (err) {
+        console.warn('[OTA] Update check skipped:', err?.message);
+      }
+    }
+    checkForOtaUpdate();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   if (!fontsLoaded && !fontError) {
     return (
