@@ -296,7 +296,8 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   mushafLineText: {
-    textAlign: 'center',
+    width: '100%',
+    textAlign: 'right',
     writingDirection: 'rtl',
     color: '#111827',
   },

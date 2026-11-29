@@ -1784,7 +1784,9 @@ const styles = StyleSheet.create({
   },
 
   arabicText: {
+    width: '100%',
     textAlign: 'right',
+    writingDirection: 'rtl',
     color: '#0a3d1f',
     lineHeight: 52,
     marginBottom: 12,
@@ -2227,7 +2229,9 @@ const styles = StyleSheet.create({
     color: '#0a3d1f',
   },
   continuousArabicText: {
+    width: '100%',
     textAlign: 'right',
+    writingDirection: 'rtl',
     color: '#0a3d1f',
     lineHeight: 56,
   },

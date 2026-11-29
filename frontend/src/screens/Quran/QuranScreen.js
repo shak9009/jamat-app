@@ -878,9 +878,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   slideArabicText: {
+    width: '100%',
     fontSize: 20,
     color: '#0a3d1f',
     textAlign: 'right',
+    writingDirection: 'rtl',
     paddingTop: 8,
     paddingBottom: 6,
     lineHeight: 50,
