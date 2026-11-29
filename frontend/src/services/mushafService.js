@@ -1,0 +1,314 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+/**
+ * Verified 15-Line Mushaf page boundaries [startPage, endPage] for Surahs 1..114.
+ */
+export const SURAH_PAGE_RANGES = [
+  [1, 1], [2, 49], [50, 76], [77, 106], [106, 127], [128, 150], [151, 176], [177, 186], [187, 207],
+  [208, 221], [221, 235], [235, 248], [249, 255], [255, 261], [262, 267], [267, 281], [282, 293],
+  [293, 304], [305, 312], [312, 321], [322, 331], [332, 341], [342, 349], [350, 359], [359, 366],
+  [367, 376], [377, 385], [385, 396], [396, 404], [404, 410], [411, 414], [415, 417], [418, 427],
+  [428, 434], [434, 440], [440, 445], [446, 452], [453, 458], [458, 467], [467, 476], [477, 482],
+  [483, 489], [489, 495], [496, 498], [499, 502], [502, 506], [507, 510], [511, 515], [515, 517],
+  [518, 520], [520, 523], [523, 525], [526, 528], [528, 531], [531, 534], [534, 537], [537, 541],
+  [542, 545], [545, 548], [549, 551], [551, 552], [553, 554], [554, 555], [556, 557], [558, 559],
+  [560, 561], [562, 564], [564, 566], [566, 568], [568, 570], [570, 571], [572, 573], [574, 575],
+  [575, 577], [577, 578], [578, 580], [580, 581], [582, 583], [583, 584], [585, 585], [586, 586],
+  [587, 587], [587, 589], [589, 589], [590, 590], [591, 591], [591, 592], [592, 592], [593, 594],
+  [594, 594], [595, 595], [595, 596], [596, 596], [596, 596], [597, 597], [597, 597], [598, 598],
+  [598, 599], [599, 599], [599, 600], [600, 600], [600, 600], [601, 601], [601, 601], [601, 601],
+  [602, 602], [602, 602], [602, 602], [603, 603], [603, 603], [603, 603], [604, 604], [604, 604],
+  [604, 604],
+];
+
+export const JUZ_START_PAGES = [
+  1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+  201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+  402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
+];
+
+export const TOTAL_15LINE_PAGES = 604;
+
+function stripDiacriticsLength(str) {
+  if (!str) return 0;
+  return str.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').length;
+}
+
+function parseVerseKey(verseKey) {
+  const parts = String(verseKey || '1:1').split(':');
+  return {
+    surahNumber: parseInt(parts[0], 10) || 1,
+    ayahNumber: parseInt(parts[1], 10) || 1,
+  };
+}
+
+function normalizePageVersesTo15Lines(verses, onlySurahNumber = null) {
+  const lineBuckets = {};
+  const surahStarts = [];
+  const verseTokens = [];
+
+  for (const verse of verses || []) {
+    const { surahNumber, ayahNumber } = parseVerseKey(verse.verse_key);
+    if (onlySurahNumber && surahNumber !== Number(onlySurahNumber)) continue;
+
+    const words = verse.words || [];
+    if (ayahNumber === 1) {
+      const firstLine = words[0]?.line_number || 1;
+      surahStarts.push({ surahNumber, beforeLine: firstLine });
+    }
+
+    let wordIdxInAyah = 0;
+    const ayahWords = [];
+    for (const w of words) {
+      const isEnd = w.char_type_name === 'end';
+      const lineNo = w.line_number || 1;
+      const token = {
+        surahNumber,
+        ayahNumber,
+        wordIndex: isEnd ? -1 : wordIdxInAyah,
+        text: w.text_indopak || w.text_uthmani || w.text || '',
+        isEndMarker: isEnd,
+        lineNumber: lineNo,
+      };
+      if (!isEnd) {
+        wordIdxInAyah += 1;
+        ayahWords.push(token);
+      }
+      if (!lineBuckets[lineNo]) lineBuckets[lineNo] = [];
+      lineBuckets[lineNo].push(token);
+    }
+
+    verseTokens.push({
+      surahNumber,
+      ayahNumber,
+      verseKey: verse.verse_key,
+      words: ayahWords,
+    });
+  }
+
+  const lineNumbers = Object.keys(lineBuckets)
+    .map(Number)
+    .sort((a, b) => a - b);
+
+  const lines = lineNumbers.map((lineNumber) => ({
+    lineNumber,
+    tokens: lineBuckets[lineNumber],
+  }));
+
+  return { lines, surahStarts, verses: verseTokens };
+}
+
+/**
+ * Fetches an authentic 15-line IndoPak page (1..604) from Quran.com API v4 with offline cache.
+ */
+export async function fetchMushaf15Page(pageNumber, options = {}) {
+  const page = Math.max(1, Math.min(TOTAL_15LINE_PAGES, parseInt(pageNumber, 10) || 1));
+  const cacheKey = `quran_mushaf15_p_${page}_v1`;
+
+  let rawVerses = null;
+  try {
+    const cached = await AsyncStorage.getItem(cacheKey);
+    if (cached) {
+      rawVerses = JSON.parse(cached);
+    }
+  } catch (_) {}
+
+  if (!rawVerses) {
+    const url = `https://api.quran.com/api/v4/verses/by_page/${page}?words=true&word_fields=text_indopak,line_number`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to load page ${page}`);
+    const json = await res.json();
+    rawVerses = json?.verses || [];
+    try {
+      await AsyncStorage.setItem(cacheKey, JSON.stringify(rawVerses));
+    } catch (_) {}
+  }
+
+  // Silently prefetch next page for instant page turns
+  if (!options.skipPrefetch && page < TOTAL_15LINE_PAGES) {
+    const nextCacheKey = `quran_mushaf15_p_${page + 1}_v1`;
+    AsyncStorage.getItem(nextCacheKey)
+      .then((hit) => {
+        if (!hit) {
+          fetchMushaf15Page(page + 1, { skipPrefetch: true }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }
+
+  const formatted = normalizePageVersesTo15Lines(rawVerses, options.onlySurahNumber || null);
+  return {
+    pageNumber: page,
+    juzNumber: rawVerses[0]?.juz_number || null,
+    ...formatted,
+  };
+}
+
+/**
+ * Fetches all words for a Juz (1..30) or Surah (1..114) and builds 13-line Indo-Pak Mushaf pages.
+ */
+export async function fetchJuzWordsFor13Line(juzNumber) {
+  const juz = Math.max(1, Math.min(30, parseInt(juzNumber, 10) || 1));
+  const cacheKey = `quran_juz_${juz}_indopak_words_v1`;
+
+  let allVerses = null;
+  try {
+    const cached = await AsyncStorage.getItem(cacheKey);
+    if (cached) allVerses = JSON.parse(cached);
+  } catch (_) {}
+
+  if (!allVerses) {
+    let page = 1;
+    let totalPages = 1;
+    const collected = [];
+    while (page <= totalPages) {
+      const res = await fetch(
+        `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak&per_page=150&page=${page}`
+      );
+      if (!res.ok) throw new Error(`Failed to load Juz ${juz}`);
+      const json = await res.json();
+      if (Array.isArray(json?.verses)) collected.push(...json.verses);
+      totalPages = json?.pagination?.total_pages || 1;
+      page += 1;
+    }
+    allVerses = collected;
+    try {
+      await AsyncStorage.setItem(cacheKey, JSON.stringify(allVerses));
+    } catch (_) {}
+  }
+
+  return build13LinePagesFromVerses(allVerses);
+}
+
+/**
+ * Fetches Indo-Pak words for a single Surah (1..114) for 13-Line Mushaf view inside SurahDetailScreen.
+ */
+export async function fetchSurahWordsFor13Line(surahNumber) {
+  const s = Math.max(1, Math.min(114, parseInt(surahNumber, 10) || 1));
+  const cacheKey = `quran_surah_${s}_indopak_words_v1`;
+
+  let allVerses = null;
+  try {
+    const cached = await AsyncStorage.getItem(cacheKey);
+    if (cached) allVerses = JSON.parse(cached);
+  } catch (_) {}
+
+  if (!allVerses) {
+    let page = 1;
+    let totalPages = 1;
+    const collected = [];
+    while (page <= totalPages) {
+      const res = await fetch(
+        `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak&per_page=150&page=${page}`
+      );
+      if (!res.ok) throw new Error(`Failed to load Surah ${s}`);
+      const json = await res.json();
+      if (Array.isArray(json?.verses)) collected.push(...json.verses);
+      totalPages = json?.pagination?.total_pages || 1;
+      page += 1;
+    }
+    allVerses = collected;
+    try {
+      await AsyncStorage.setItem(cacheKey, JSON.stringify(allVerses));
+    } catch (_) {}
+  }
+
+  return build13LinePagesFromVerses(allVerses);
+}
+
+/**
+ * Deterministic 13-Line IndoPak Mushaf layout engine.
+ * Packs tokens into balanced horizontal lines (max 13 lines per page, reserving clean lines for Surah headers).
+ */
+export function build13LinePagesFromVerses(verses) {
+  const MAX_LINE_CHARS = 38;
+  const LINES_PER_PAGE = 13;
+
+  const flatRows = [];
+  let currentLineTokens = [];
+  let currentLineChars = 0;
+
+  const flushLine = () => {
+    if (currentLineTokens.length > 0) {
+      flatRows.push({ type: 'text', tokens: currentLineTokens });
+      currentLineTokens = [];
+      currentLineChars = 0;
+    }
+  };
+
+  for (const verse of verses || []) {
+    const { surahNumber, ayahNumber } = parseVerseKey(verse.verse_key);
+    if (ayahNumber === 1) {
+      flushLine();
+      flatRows.push({ type: 'surahHeader', surahNumber });
+      if (surahNumber !== 1 && surahNumber !== 9) {
+        flatRows.push({ type: 'bismillah', surahNumber });
+      }
+    }
+
+    let wordIdxInAyah = 0;
+    for (const w of verse.words || []) {
+      const isEnd = w.char_type_name === 'end';
+      const text = w.text_indopak || w.text_uthmani || w.text || '';
+      const tokenLen = Math.max(2, stripDiacriticsLength(text) + 1);
+
+      const token = {
+        surahNumber,
+        ayahNumber,
+        wordIndex: isEnd ? -1 : wordIdxInAyah,
+        text,
+        isEndMarker: isEnd,
+      };
+      if (!isEnd) wordIdxInAyah += 1;
+
+      if (currentLineTokens.length > 0 && currentLineChars + tokenLen > MAX_LINE_CHARS) {
+        flushLine();
+      }
+      currentLineTokens.push(token);
+      currentLineChars += tokenLen;
+    }
+  }
+  flushLine();
+
+  const pages = [];
+  let currentPageRows = [];
+
+  for (const row of flatRows) {
+    // Keep Surah header with at least 1 line after it
+    if (
+      row.type === 'surahHeader' &&
+      currentPageRows.length >= LINES_PER_PAGE - 1
+    ) {
+      pages.push(currentPageRows);
+      currentPageRows = [];
+    }
+    currentPageRows.push(row);
+    if (currentPageRows.length >= LINES_PER_PAGE) {
+      pages.push(currentPageRows);
+      currentPageRows = [];
+    }
+  }
+  if (currentPageRows.length > 0) {
+    pages.push(currentPageRows);
+  }
+
+  return pages.map((rows, index) => ({
+    pageIndex: index,
+    pageNumber: index + 1,
+    rows,
+  }));
+}
+
+export async function fetchSurah15LinePages(surahNumber) {
+  const s = Math.max(1, Math.min(114, parseInt(surahNumber, 10) || 1));
+  const [startPage, endPage] = SURAH_PAGE_RANGES[s - 1] || [1, 1];
+  const pages = [];
+  for (let p = startPage; p <= endPage; p++) {
+    const pageData = await fetchMushaf15Page(p, {
+      onlySurahNumber: s,
+      skipPrefetch: true,
+    });
+    pages.push(pageData);
+  }
+  return pages;
+}

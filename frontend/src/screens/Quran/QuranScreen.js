@@ -23,11 +23,28 @@ import {
 } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
 import {
+  QURAN_FONTS,
+  DEFAULT_QURAN_FONT,
   SURAH_CALLIGRAPHY_FONTS,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
   SURAH_CALLIGRAPHY_STORAGE_KEY,
   getSurahCalligraphyProps,
 } from '../../constants/fonts';
+import {
+  DEFAULT_RECITER_ID,
+  RECITER_STORAGE_KEY,
+  getReciterById,
+} from '../../data/quranReciters';
+import {
+  DEFAULT_TAFSEER_ID,
+  TAFSEER_EDITION_STORAGE_KEY,
+} from '../../services/tafseerService';
+import {
+  loadHifzMistakes,
+  getSurahMistakeCount,
+  getTotalMistakeCount,
+} from '../../services/hifzStorageService';
+import QuranSettingsModal from '../../components/QuranSettingsModal';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
@@ -46,6 +63,13 @@ function QuranScreenComponent({ navigation }) {
   const [bookmarks, setBookmarks] = useState([]);
   const [lastRead, setLastRead] = useState(null);
   const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
+  const [selectedReciter, setSelectedReciter] = useState(DEFAULT_RECITER_ID);
+  const [playbackRate, setPlaybackRate] = useState(1.0);
+  const [arabicFontSize, setArabicFontSize] = useState(24);
+  const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
+  const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
+  const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
@@ -175,6 +199,25 @@ function QuranScreenComponent({ navigation }) {
       if (sfKey && SURAH_CALLIGRAPHY_FONTS.some((f) => f.id === sfKey)) {
         setSurahFontStyle(sfKey);
       }
+
+      const [recKey, szKey, ffKey, tafKey, mistakes, rate] = await Promise.all([
+        AsyncStorage.getItem(RECITER_STORAGE_KEY),
+        AsyncStorage.getItem('quran_arabic_font_size'),
+        AsyncStorage.getItem('quran_arabic_font_family'),
+        AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
+        loadHifzMistakes(),
+        quranAudioService.loadSavedPlaybackRate(),
+      ]);
+
+      if (recKey) setSelectedReciter(recKey);
+      if (szKey) {
+        const parsedSz = parseInt(szKey, 10);
+        if (parsedSz >= 18 && parsedSz <= 40) setArabicFontSize(parsedSz);
+      }
+      if (ffKey && QURAN_FONTS.some((f) => f.fontFamily === ffKey)) setSelectedFont(ffKey);
+      if (tafKey) setTafseerEdition(tafKey);
+      if (mistakes) setMistakesState(mistakes);
+      if (rate) setPlaybackRate(rate);
     } catch (_) {}
   };
 
@@ -182,6 +225,18 @@ function QuranScreenComponent({ navigation }) {
     setSurahFontStyle(fontId);
     try {
       await AsyncStorage.setItem(SURAH_CALLIGRAPHY_STORAGE_KEY, fontId);
+    } catch (_) {}
+  };
+
+  const toggleQuranScreenTranslation = async (editionId) => {
+    const isCurrentlySelected = selectedTranslations.includes(editionId);
+    if (isCurrentlySelected && selectedTranslations.length <= 1) return;
+    const updated = isCurrentlySelected
+      ? selectedTranslations.filter((id) => id !== editionId)
+      : [...selectedTranslations, editionId];
+    setSelectedTranslations(updated);
+    try {
+      await AsyncStorage.setItem('quran_selected_translations', JSON.stringify(updated));
     } catch (_) {}
   };
 
@@ -200,7 +255,8 @@ function QuranScreenComponent({ navigation }) {
   };
 
   const handlePlaySurahAudio = async (surah) => {
-    const audioUrl = getSurahAudioUrl(surah.number);
+    const audioUrl = getSurahAudioUrl(surah.number, selectedReciter);
+    const reciterMeta = getReciterById(selectedReciter);
     if (audioStatus.url === audioUrl && audioStatus.isPlaying) {
       await quranAudioService.pause();
     } else if (audioStatus.url === audioUrl && !audioStatus.isPlaying) {
@@ -210,7 +266,7 @@ function QuranScreenComponent({ navigation }) {
         surahNumber: surah.number,
         surahName: surah.englishName,
         arabicName: surah.name,
-        reciter: 'Sheikh Mishary Alafasy',
+        reciter: reciterMeta.shortName,
       });
     }
   };
@@ -243,11 +299,12 @@ function QuranScreenComponent({ navigation }) {
   });
 
   const renderSurahItem = ({ item }) => {
-    const audioUrl = getSurahAudioUrl(item.number);
+    const audioUrl = getSurahAudioUrl(item.number, selectedReciter);
     const isThisPlaying = audioStatus.url === audioUrl && audioStatus.isPlaying;
     const isThisBuffering = audioStatus.url === audioUrl && audioStatus.isBuffering;
     const isBookmarked = currentBookmarks.includes(item.number);
     const surahCalligraphy = getSurahCalligraphyProps(item.number, surahFontStyle);
+    const surahMistakeCount = getSurahMistakeCount(mistakesState, item.number);
 
     return (
       <TouchableOpacity
@@ -279,6 +336,13 @@ function QuranScreenComponent({ navigation }) {
             <View style={[styles.typeBadge, item.revelationType === 'Meccan' ? styles.meccanBadge : styles.medinanBadge]}>
               <Text style={styles.typeBadgeText}>{item.revelationType}</Text>
             </View>
+            {surahMistakeCount > 0 && (
+              <View style={styles.mistakeCountBadge}>
+                <Text style={styles.mistakeCountBadgeText}>
+                  {surahMistakeCount} Hifz Mark{surahMistakeCount === 1 ? '' : 's'}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
 
@@ -529,6 +593,35 @@ function QuranScreenComponent({ navigation }) {
         </View>
       </View>
 
+      {/* Mushaf 15-Line / 13-Line Quick Launch + Settings Row */}
+      <View style={styles.mushafQuickRow}>
+        <TouchableOpacity
+          style={styles.mushafQuickBtn}
+          onPress={() => navigation.navigate('Mushaf', { initialMode: '15' })}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="book-outline" size={16} color="#ffffff" />
+          <Text style={styles.mushafQuickBtnText}>15-Line Quran</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.mushafQuickBtnOutline}
+          onPress={() => navigation.navigate('Mushaf', { initialMode: '13' })}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="library-outline" size={16} color="#1b6b3c" />
+          <Text style={styles.mushafQuickBtnOutlineText}>13-Line Quran</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.quranSettingsBtn}
+          onPress={() => setShowSettingsModal(true)}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="settings-outline" size={18} color="#1b6b3c" />
+        </TouchableOpacity>
+      </View>
+
       {/* Filter Tabs */}
       <View style={styles.filtersContainer}>
         {[
@@ -550,27 +643,14 @@ function QuranScreenComponent({ navigation }) {
         ))}
       </View>
 
-      {/* Surah Calligraphy Font Switcher (K7n4W / vnmnZ) */}
-      <View style={styles.calligraphyBar}>
-        <Text style={styles.calligraphyBarLabel}>Surah Name Font:</Text>
-        <View style={styles.calligraphyChipsRow}>
-          {SURAH_CALLIGRAPHY_FONTS.map((font) => {
-            const isSelected = surahFontStyle === font.id;
-            return (
-              <TouchableOpacity
-                key={font.id}
-                style={[styles.calligraphyChip, isSelected && styles.calligraphyChipActive]}
-                onPress={() => updateSurahFontStyle(font.id)}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.calligraphyChipText, isSelected && styles.calligraphyChipTextActive]}>
-                  {font.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+      {getTotalMistakeCount(mistakesState) > 0 && (
+        <View style={styles.totalMistakesTip}>
+          <Ionicons name="bookmark" size={13} color="#dc2626" />
+          <Text style={styles.totalMistakesTipText}>
+            {getTotalMistakeCount(mistakesState)} Hifz mistake marks saved across Quran
+          </Text>
         </View>
-      </View>
+      )}
     </View>
   );
 
@@ -680,6 +760,50 @@ function QuranScreenComponent({ navigation }) {
           </View>
         </View>
       ) : null}
+
+      {/* Unified Quran Settings Modal */}
+      <QuranSettingsModal
+        visible={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        arabicFontSize={arabicFontSize}
+        onFontSliderChange={(val) => setArabicFontSize(val)}
+        onUpdateFontSize={async (val) => {
+          setArabicFontSize(val);
+          try {
+            await AsyncStorage.setItem('quran_arabic_font_size', String(val));
+          } catch (_) {}
+        }}
+        selectedFont={selectedFont}
+        onUpdateFont={async (ff) => {
+          setSelectedFont(ff);
+          try {
+            await AsyncStorage.setItem('quran_arabic_font_family', ff);
+          } catch (_) {}
+        }}
+        surahFontStyle={surahFontStyle}
+        onUpdateSurahFontStyle={updateSurahFontStyle}
+        selectedReciter={selectedReciter}
+        onUpdateReciter={async (recId) => {
+          setSelectedReciter(recId);
+          try {
+            await AsyncStorage.setItem(RECITER_STORAGE_KEY, recId);
+          } catch (_) {}
+        }}
+        playbackRate={playbackRate}
+        onUpdatePlaybackRate={async (spd) => {
+          setPlaybackRate(spd);
+          await quranAudioService.setPlaybackRate(spd);
+        }}
+        selectedTranslations={selectedTranslations}
+        onToggleTranslation={toggleQuranScreenTranslation}
+        tafseerEdition={tafseerEdition}
+        onUpdateTafseerEdition={async (ed) => {
+          setTafseerEdition(ed);
+          try {
+            await AsyncStorage.setItem(TAFSEER_EDITION_STORAGE_KEY, ed);
+          } catch (_) {}
+        }}
+      />
     </View>
   );
 }
@@ -952,6 +1076,85 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     paddingHorizontal: 2,
     gap: 8,
+  },
+  mushafQuickRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 2,
+  },
+  mushafQuickBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#1b6b3c',
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  mushafQuickBtnText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  mushafQuickBtnOutline: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#1b6b3c',
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  mushafQuickBtnOutlineText: {
+    color: '#1b6b3c',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  quranSettingsBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totalMistakesTip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  totalMistakesTipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#991b1b',
+  },
+  mistakeCountBadge: {
+    marginLeft: 6,
+    backgroundColor: '#fee2e2',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  mistakeCountBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#dc2626',
   },
   calligraphyBarLabel: {
     fontSize: 11.5,

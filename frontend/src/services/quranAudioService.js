@@ -1,9 +1,13 @@
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+export const PLAYBACK_RATE_STORAGE_KEY = 'quran_playback_rate_v1';
+export const PLAYBACK_SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 2.0];
 
 /**
  * Universal Audio Player Service for Quran Recitations & Dua Audio.
- * Uses `expo-audio` when available, with HTML5 Audio fallback for web.
- * Manages a singleton playback instance to prevent multiple overlapping audio tracks.
+ * Reuses a single native expo-audio AudioPlayer via `.replace(url)` for fast track switching,
+ * supports preloading upcoming ayahs, and persists playback speed (0.75x - 2.0x).
  */
 class AudioPlayerService {
   constructor() {
@@ -11,19 +15,100 @@ class AudioPlayerService {
     this.playerSubscription = null;
     this.webAudio = null;
     this.webRafTimer = null;
+    this.webPreloadCache = new Map();
     this.currentUrl = null;
+    this.currentMetadata = null;
     this.hasSignaledEnd = false;
+    this.switchGuardUntil = 0;
+    this.playbackRate = 1.0;
     this.statusListeners = new Set();
     this.statusPollInterval = null;
     this.expoAudioModule = null;
+
+    this.loadSavedPlaybackRate();
   }
 
-  async preload(url) {
-    if (!url || Platform.OS === 'web') return;
+  async loadSavedPlaybackRate() {
+    try {
+      const saved = await AsyncStorage.getItem(PLAYBACK_RATE_STORAGE_KEY);
+      if (saved) {
+        const parsed = parseFloat(saved);
+        if (!isNaN(parsed) && parsed >= 0.5 && parsed <= 2.0) {
+          this.playbackRate = parsed;
+        }
+      }
+    } catch (_) {}
+    return this.playbackRate;
+  }
+
+  getPlaybackRate() {
+    return this.playbackRate;
+  }
+
+  async setPlaybackRate(rate) {
+    const safeRate = Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
+    this.playbackRate = safeRate;
+    try {
+      await AsyncStorage.setItem(PLAYBACK_RATE_STORAGE_KEY, String(safeRate));
+    } catch (_) {}
+
+    if (this.webAudio) {
+      try {
+        this.webAudio.playbackRate = safeRate;
+      } catch (_) {}
+    }
+
+    if (this.player) {
+      try {
+        if (this.player.setPlaybackRate) {
+          this.player.setPlaybackRate(safeRate, 'high');
+        } else {
+          this.player.playbackRate = safeRate;
+        }
+      } catch (_) {}
+    }
+
+    if (this.currentUrl) {
+      this.notifyListeners({
+        url: this.currentUrl,
+        metadata: this.currentMetadata,
+        isPlaying: this.isPlaying(),
+        isBuffering: false,
+        currentTime: this.getCurrentTime(),
+        duration: this.getDuration(),
+      });
+    }
+  }
+
+  async preload(urlOrUrls) {
+    const list = Array.isArray(urlOrUrls) ? urlOrUrls : [urlOrUrls];
+    const valid = list.filter(Boolean);
+    if (!valid.length) return;
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.Audio) {
+      valid.forEach((u) => {
+        if (this.webPreloadCache.has(u)) return;
+        try {
+          const audio = new window.Audio();
+          audio.preload = 'auto';
+          audio.src = u;
+          audio.load();
+          if (this.webPreloadCache.size > 12) {
+            const firstKey = this.webPreloadCache.keys().next().value;
+            this.webPreloadCache.delete(firstKey);
+          }
+          this.webPreloadCache.set(u, audio);
+        } catch (_) {}
+      });
+      return;
+    }
+
     try {
       const expoAudio = await this.getExpoAudio();
       if (expoAudio?.AudioModule?.preload) {
-        await expoAudio.AudioModule.preload(url, 5);
+        await Promise.all(
+          valid.map((u) => expoAudio.AudioModule.preload(u, 10).catch(() => {}))
+        );
       }
     } catch (_) {}
   }
@@ -46,7 +131,8 @@ class AudioPlayerService {
       isBuffering: false,
       currentTime: 0,
       duration: 0,
-      metadata: null,
+      playbackRate: this.playbackRate,
+      metadata: this.currentMetadata,
       ...(status || {}),
     };
     this.statusListeners.forEach((listener) => {
@@ -63,18 +149,91 @@ class AudioPlayerService {
     return () => this.statusListeners.delete(listener);
   }
 
+  attachNativeListeners(metadata) {
+    if (!this.player) return;
+
+    if (this.playerSubscription?.remove) {
+      try {
+        this.playerSubscription.remove();
+      } catch (_) {}
+      this.playerSubscription = null;
+    }
+
+    const handleNativeProgress = (statusObj) => {
+      if (!this.player || this.hasSignaledEnd) return;
+      const now = Date.now();
+      const inSwitchGuard = now < this.switchGuardUntil;
+
+      const currentTime = statusObj?.currentTime ?? this.player.currentTime ?? 0;
+      const duration = statusObj?.duration ?? this.player.duration ?? 0;
+      const isPlaying = statusObj?.playing ?? !!this.player.playing;
+      const isLoaded = statusObj?.isLoaded ?? !!this.player.isLoaded;
+      const isBuffering = statusObj?.isBuffering ?? (!isLoaded && isPlaying);
+      const didJustFinish = !inSwitchGuard && Boolean(statusObj?.didJustFinish);
+
+      if (
+        !inSwitchGuard &&
+        (didJustFinish || (isLoaded && duration > 0 && currentTime >= duration - 0.12))
+      ) {
+        this.hasSignaledEnd = true;
+        const finishedUrl = this.currentUrl;
+        const finishedMeta = this.currentMetadata;
+        this.notifyListeners({
+          url: finishedUrl,
+          metadata: finishedMeta,
+          isPlaying: false,
+          isBuffering: false,
+          isEnded: true,
+          currentTime: 0,
+          duration,
+        });
+        return;
+      }
+
+      if (inSwitchGuard && currentTime > 0.5) {
+        // Ignore stale currentTime from previous replaced track until native player resets
+        return;
+      }
+
+      this.notifyListeners({
+        url: this.currentUrl,
+        metadata: this.currentMetadata || metadata,
+        isPlaying,
+        isBuffering,
+        currentTime: inSwitchGuard ? 0 : currentTime,
+        duration: inSwitchGuard ? 0 : duration,
+      });
+    };
+
+    if (this.player.addListener) {
+      this.playerSubscription = this.player.addListener(
+        'playbackStatusUpdate',
+        handleNativeProgress
+      );
+    }
+
+    if (this.statusPollInterval) {
+      clearInterval(this.statusPollInterval);
+    }
+    this.statusPollInterval = setInterval(() => {
+      if (!this.player || this.hasSignaledEnd) return;
+      try {
+        handleNativeProgress(null);
+      } catch (_) {}
+    }, 80);
+  }
+
   async play(url, metadata = {}) {
     if (!url) return;
 
-    // If same URL is already playing, do nothing
     if (this.currentUrl === url && this.isPlaying()) {
       return;
     }
 
-    // Stop existing playback first
-    await this.stop();
     this.currentUrl = url;
+    this.currentMetadata = metadata;
     this.hasSignaledEnd = false;
+    this.switchGuardUntil = Date.now() + 280;
 
     this.notifyListeners({
       url,
@@ -85,17 +244,35 @@ class AudioPlayerService {
       duration: 0,
     });
 
-    // 1. Web Platform Fallback (smooth 80ms updates for real-time word animation)
-    if (Platform.OS === 'web' || typeof window !== 'undefined' && window.Audio) {
+    // 1. Web Platform Fallback
+    if (Platform.OS === 'web' || (typeof window !== 'undefined' && window.Audio)) {
       try {
-        this.webAudio = new window.Audio(url);
+        if (this.webRafTimer) {
+          clearInterval(this.webRafTimer);
+          this.webRafTimer = null;
+        }
+        if (this.webAudio) {
+          this.webAudio.pause();
+          this.webAudio.onplay = null;
+          this.webAudio.onpause = null;
+          this.webAudio.onended = null;
+          this.webAudio.ontimeupdate = null;
+        }
+
+        const cachedAudio = this.webPreloadCache.get(url);
+        this.webAudio = cachedAudio || new window.Audio(url);
+        if (cachedAudio) {
+          this.webAudio.currentTime = 0;
+        }
+        this.webAudio.playbackRate = this.playbackRate;
+
         const startWebTicker = () => {
           if (this.webRafTimer) clearInterval(this.webRafTimer);
           this.webRafTimer = setInterval(() => {
             if (!this.webAudio || this.webAudio.paused) return;
             this.notifyListeners({
               url: this.currentUrl,
-              metadata,
+              metadata: this.currentMetadata,
               isPlaying: true,
               isBuffering: false,
               currentTime: this.webAudio.currentTime || 0,
@@ -103,11 +280,12 @@ class AudioPlayerService {
             });
           }, 80);
         };
+
         this.webAudio.onplay = () => {
           startWebTicker();
           this.notifyListeners({
             url: this.currentUrl,
-            metadata,
+            metadata: this.currentMetadata,
             isPlaying: true,
             isBuffering: false,
             currentTime: this.webAudio?.currentTime || 0,
@@ -121,7 +299,7 @@ class AudioPlayerService {
           }
           this.notifyListeners({
             url: this.currentUrl,
-            metadata,
+            metadata: this.currentMetadata,
             isPlaying: false,
             isBuffering: false,
             currentTime: this.webAudio?.currentTime || 0,
@@ -133,9 +311,10 @@ class AudioPlayerService {
             clearInterval(this.webRafTimer);
             this.webRafTimer = null;
           }
+          this.hasSignaledEnd = true;
           this.notifyListeners({
             url: this.currentUrl,
-            metadata,
+            metadata: this.currentMetadata,
             isPlaying: false,
             isBuffering: false,
             isEnded: true,
@@ -146,13 +325,14 @@ class AudioPlayerService {
         this.webAudio.ontimeupdate = () => {
           this.notifyListeners({
             url: this.currentUrl,
-            metadata,
+            metadata: this.currentMetadata,
             isPlaying: !this.webAudio?.paused,
             isBuffering: false,
             currentTime: this.webAudio?.currentTime || 0,
             duration: this.webAudio?.duration || 0,
           });
         };
+
         await this.webAudio.play();
         return;
       } catch (webErr) {
@@ -160,66 +340,30 @@ class AudioPlayerService {
       }
     }
 
-    // 2. Native Mobile Platform using expo-audio with 80ms updateInterval options object
+    // 2. Native Mobile Platform using expo-audio (reuses player via replace() for fast switching)
     try {
       const expoAudio = await this.getExpoAudio();
       if (expoAudio && expoAudio.createAudioPlayer) {
-        this.player = expoAudio.createAudioPlayer(url, {
-          updateInterval: 80,
-          keepAudioSessionActive: true,
-        });
-
-        const handleNativeProgress = (statusObj) => {
-          if (!this.player || this.hasSignaledEnd) return;
-          const currentTime = statusObj?.currentTime ?? this.player.currentTime ?? 0;
-          const duration = statusObj?.duration ?? this.player.duration ?? 0;
-          const isPlaying = statusObj?.playing ?? !!this.player.playing;
-          const isLoaded = statusObj?.isLoaded ?? !!this.player.isLoaded;
-          const isBuffering = !isLoaded && isPlaying;
-          const didJustFinish = Boolean(statusObj?.didJustFinish);
-
-          if (didJustFinish || (duration > 0 && currentTime >= duration - 0.15)) {
-            this.hasSignaledEnd = true;
-            this.notifyListeners({
-              url: this.currentUrl,
-              metadata,
-              isPlaying: false,
-              isBuffering: false,
-              isEnded: true,
-              currentTime: 0,
-              duration,
-            });
-            this.stop();
-            return;
-          }
-
-          this.notifyListeners({
-            url: this.currentUrl,
-            metadata,
-            isPlaying,
-            isBuffering,
-            currentTime,
-            duration,
+        if (this.player && this.player.replace) {
+          this.player.replace(url);
+        } else {
+          this.player = expoAudio.createAudioPlayer(url, {
+            updateInterval: 80,
+            keepAudioSessionActive: true,
           });
-        };
-
-        if (this.player.addListener) {
-          this.playerSubscription = this.player.addListener('playbackStatusUpdate', handleNativeProgress);
         }
 
-        // Start playback
+        if (this.player.setPlaybackRate) {
+          try {
+            this.player.setPlaybackRate(this.playbackRate, 'high');
+          } catch (_) {}
+        }
+
+        this.attachNativeListeners(metadata);
+
         if (this.player.play) {
           this.player.play();
         }
-
-        // Backup 80ms poll in case native status event lags behind
-        this.statusPollInterval = setInterval(() => {
-          if (!this.player) return;
-          try {
-            handleNativeProgress(null);
-          } catch (_) {}
-        }, 80);
-
         return;
       }
     } catch (nativeErr) {
@@ -238,6 +382,7 @@ class AudioPlayerService {
     }
     this.notifyListeners({
       url: this.currentUrl,
+      metadata: this.currentMetadata,
       isPlaying: false,
       isBuffering: false,
       currentTime: this.getCurrentTime(),
@@ -247,15 +392,20 @@ class AudioPlayerService {
 
   async resume() {
     if (this.webAudio) {
+      this.webAudio.playbackRate = this.playbackRate;
       await this.webAudio.play();
     }
-    if (this.player && this.player.play) {
+    if (this.player) {
       try {
-        this.player.play();
+        if (this.player.setPlaybackRate) {
+          this.player.setPlaybackRate(this.playbackRate, 'high');
+        }
+        if (this.player.play) this.player.play();
       } catch (_) {}
     }
     this.notifyListeners({
       url: this.currentUrl,
+      metadata: this.currentMetadata,
       isPlaying: true,
       isBuffering: false,
       currentTime: this.getCurrentTime(),
@@ -299,9 +449,12 @@ class AudioPlayerService {
 
     const previousUrl = this.currentUrl;
     this.currentUrl = null;
+    this.currentMetadata = null;
+    this.hasSignaledEnd = false;
 
     this.notifyListeners({
       url: previousUrl,
+      metadata: null,
       isPlaying: false,
       isBuffering: false,
       currentTime: 0,
@@ -350,4 +503,3 @@ class AudioPlayerService {
 
 export const quranAudioService = new AudioPlayerService();
 export default quranAudioService;
-

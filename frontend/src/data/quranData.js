@@ -1,8 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  DEFAULT_RECITER_ID,
+  getSurahAudioUrlForReciter,
+  getAyahAudioUrlForReciter,
+} from './quranReciters';
 
 /**
  * Complete list of all 114 Surahs of the Holy Quran.
- * Audio is streamed from high-speed, free Islamic audio CDNs (recitation by Sheikh Mishary Rashid Alafasy).
+ * Audio is streamed from high-speed Quran CDNs across multiple popular Qaris.
  */
 export const SURAHS_LIST = [
   { number: 1, name: 'الفَاتِحَة', englishName: 'Al-Fatihah', englishNameTranslation: 'The Opening', numberOfAyahs: 7, revelationType: 'Meccan' },
@@ -122,12 +127,17 @@ export const SURAHS_LIST = [
 ];
 
 /**
- * Get Audio Recitation URL for a Surah.
- * Uses high quality Sheikh Mishary Rashid Alafasy stream.
+ * Get Audio Recitation URL for a Surah for the selected Qari (defaults to Alafasy).
  */
-export function getSurahAudioUrl(surahNumber) {
-  const padded = String(surahNumber).padStart(3, '0');
-  return `https://server8.mp3quran.net/afs/${padded}.mp3`;
+export function getSurahAudioUrl(surahNumber, reciterId = DEFAULT_RECITER_ID) {
+  return getSurahAudioUrlForReciter(surahNumber, reciterId);
+}
+
+/**
+ * Get Audio Recitation URL for a single Ayah for the selected Qari.
+ */
+export function getAyahAudioUrl(surahNumber, ayahInSurah, reciterId = DEFAULT_RECITER_ID) {
+  return getAyahAudioUrlForReciter(surahNumber, ayahInSurah, reciterId);
 }
 
 /**
