@@ -11,6 +11,7 @@ import {
   makeAyahMistakeKey,
   getPageMistakeCount,
 } from '../services/hifzStorageService';
+import { sanitizeQuranText } from '../utils/quranText';
 
 /**
  * Renders a single 15-Line or 13-Line Mushaf page card.
@@ -37,7 +38,9 @@ export default function MushafPageView({
 }) {
   if (!pageData) return null;
 
-  const effectiveFont = scriptType === 'uthmani' ? 'Amiri-Regular' : selectedFont;
+  const effectiveFont = scriptType === 'uthmani' ? 'IndoPak-Nastaleeq' : selectedFont;
+  const needsFallbackGlyphCleanup =
+    effectiveFont === 'IndoPak-DigitalKhatt' || effectiveFont === 'Amiri-Regular';
   const pageNumber = pageData.pageNumber || 1;
   const pageMistakeCount = getPageMistakeCount(mistakesState, pageNumber);
   const lineFontSize =
@@ -110,10 +113,14 @@ export default function MushafPageView({
               !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
             const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
             const isAyahActive = activeAyahKey === ayahKey;
-            const displayWord =
+            const rawDisplayWord =
               scriptType === 'uthmani'
                 ? token.textUthmani || token.textIndopak || token.text
                 : token.textIndopak || token.text;
+            const displayWord = sanitizeQuranText(rawDisplayWord, {
+              normalizeSukun: needsFallbackGlyphCleanup,
+              stripPua: needsFallbackGlyphCleanup,
+            });
 
             const handleTokenPress = () => {
               if (hifzMode) {

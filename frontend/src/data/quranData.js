@@ -4,6 +4,7 @@ import {
   getSurahAudioUrlForReciter,
   getAyahAudioUrlForReciter,
 } from './quranReciters';
+import { sanitizeQuranText } from '../utils/quranText';
 
 /**
  * Complete list of all 114 Surahs of the Holy Quran.
@@ -168,10 +169,11 @@ export const PRELOADED_FATIHAH = {
  */
 export function cleanAyahText(text, surahNumber, ayahNumberInSurah) {
   if (!text) return '';
-  if (Number(surahNumber) === 1) return text.trim(); // In Al-Fatihah, Bismillah is verse 1
-  if (Number(ayahNumberInSurah) !== 1) return text.trim(); // Only Ayah 1 can have Bismillah prepended
+  const cleaned = sanitizeQuranText(text, { normalizeSukun: false, stripPua: false });
+  if (Number(surahNumber) === 1) return cleaned; // In Al-Fatihah, Bismillah is verse 1
+  if (Number(ayahNumberInSurah) !== 1) return cleaned; // Only Ayah 1 can have Bismillah prepended
 
-  const words = text.trim().split(/\s+/);
+  const words = cleaned.split(/\s+/);
   const strip = (w) => w.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').replace(/[ٱإآ]/g, 'ا');
   if (words.length >= 4) {
     const w0 = strip(words[0]);
@@ -180,10 +182,10 @@ export function cleanAyahText(text, surahNumber, ayahNumberInSurah) {
     const w3 = strip(words[3]);
     if (w0 === 'بسم' && (w1 === 'الله' || w1 === 'لله') && w2 === 'الرحمن' && w3 === 'الرحيم') {
       const remainder = words.slice(4).join(' ').trim();
-      return remainder || text.trim();
+      return remainder || cleaned;
     }
   }
-  return text.trim();
+  return cleaned;
 }
 
 /**
@@ -756,6 +758,7 @@ export function getDailyQuranSlides(date = new Date()) {
 
     slides.push({
       ...base,
+      arabicText: sanitizeQuranText(base.arabicText),
       badge: i === 0 ? `Daily Ayah • ${shortDate}` : base.badge,
       buttonText: `Read Surah ${base.surahNumber}`,
     });
@@ -775,7 +778,9 @@ export async function fetchDailyAyah(date = new Date()) {
   try {
     const cached = await AsyncStorage.getItem(cacheKey);
     if (cached) {
-      return JSON.parse(cached);
+      const parsed = JSON.parse(cached);
+      if (parsed?.arabicText) parsed.arabicText = sanitizeQuranText(parsed.arabicText);
+      return parsed;
     }
   } catch (_) {}
 

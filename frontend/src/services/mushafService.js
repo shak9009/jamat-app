@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sanitizeQuranText } from '../utils/quranText';
 
 /**
  * Verified 15-Line Mushaf page boundaries [startPage, endPage] for Surahs 1..114.
@@ -62,13 +63,18 @@ function normalizePageVersesTo15Lines(verses, onlySurahNumber = null) {
     for (const w of words) {
       const isEnd = w.char_type_name === 'end';
       const lineNo = w.line_number || 1;
+      const textIndopak = sanitizeQuranText(w.text_indopak || w.text_uthmani || w.text || '');
+      const textUthmani = sanitizeQuranText(w.text_uthmani || w.text_indopak || w.text || '', {
+        normalizeSukun: true,
+        stripPua: true,
+      });
       const token = {
         surahNumber,
         ayahNumber,
         wordIndex: isEnd ? -1 : wordIdxInAyah,
-        text: w.text_indopak || w.text_uthmani || w.text || '',
-        textIndopak: w.text_indopak || w.text_uthmani || w.text || '',
-        textUthmani: w.text_uthmani || w.text_indopak || w.text || '',
+        text: textIndopak,
+        textIndopak,
+        textUthmani,
         roman: isEnd ? '' : (w.transliteration?.text || ''),
         isEndMarker: isEnd,
         lineNumber: lineNo,
@@ -252,16 +258,20 @@ export function build13LinePagesFromVerses(verses) {
     let wordIdxInAyah = 0;
     for (const w of verse.words || []) {
       const isEnd = w.char_type_name === 'end';
-      const text = w.text_indopak || w.text_uthmani || w.text || '';
-      const tokenLen = Math.max(2, stripDiacriticsLength(text) + 1);
+      const textIndopak = sanitizeQuranText(w.text_indopak || w.text_uthmani || w.text || '');
+      const textUthmani = sanitizeQuranText(w.text_uthmani || w.text_indopak || w.text || '', {
+        normalizeSukun: true,
+        stripPua: true,
+      });
+      const tokenLen = Math.max(2, stripDiacriticsLength(textIndopak) + 1);
 
       const token = {
         surahNumber,
         ayahNumber,
         wordIndex: isEnd ? -1 : wordIdxInAyah,
-        text,
-        textIndopak: w.text_indopak || w.text_uthmani || w.text || '',
-        textUthmani: w.text_uthmani || w.text_indopak || w.text || '',
+        text: textIndopak,
+        textIndopak,
+        textUthmani,
         roman: isEnd ? '' : (w.transliteration?.text || ''),
         isEndMarker: isEnd,
       };
