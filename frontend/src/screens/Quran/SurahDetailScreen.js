@@ -68,6 +68,8 @@ import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
 import MushafPageView from '../../components/MushafPageView';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
+import PinchZoomView from '../../components/PinchZoomView';
+import { isSajdahAyah } from '../../utils/quranText';
 
 function SurahDetailScreenComponent({ route, navigation }) {
   const surahNumber = route?.params?.surahNumber || 1;
@@ -81,6 +83,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [isImmersiveFullPage, setIsImmersiveFullPage] = useState(false);
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [sliderFontSize, setSliderFontSize] = useState(24);
+  const [isPinching, setIsPinching] = useState(false);
   const fontSizeDebounceRef = useRef(null);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
@@ -222,7 +225,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
       const saved = await AsyncStorage.getItem('quran_arabic_font_size');
       if (saved) {
         const num = parseInt(saved, 10);
-        if (num >= 18 && num <= 40) {
+        if (num >= 16 && num <= 44) {
           setArabicFontSize(num);
           setSliderFontSize(num);
         }
@@ -699,11 +702,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
     const isAyahMarked = Boolean(
       mistakesState?.ayahs?.[makeAyahMistakeKey(surahNumber, item.numberInSurah)]
     );
+    const isSajdah = isSajdahAyah(surahNumber, item.numberInSurah);
 
     return (
       <View
         style={[
           styles.ayahCard,
+          isSajdah && !isThisAyahActive && !isAyahMarked && styles.ayahCardSajdah,
           isThisAyahActive && styles.ayahCardActive,
           isAyahMarked && styles.ayahCardMistake,
         ]}
@@ -714,6 +719,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
             <TouchableOpacity
               style={[
                 styles.ayahBadge,
+                isSajdah && !isThisAyahActive && !isAyahMarked && styles.ayahBadgeSajdah,
                 isThisAyahActive && styles.ayahBadgeActive,
                 isAyahMarked && styles.ayahBadgeMistake,
               ]}
@@ -723,6 +729,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
               <Text
                 style={[
                   styles.ayahBadgeText,
+                  isSajdah && !isThisAyahActive && !isAyahMarked && styles.ayahBadgeTextSajdah,
                   isThisAyahActive && styles.ayahBadgeTextActive,
                   isAyahMarked && { color: '#ffffff' },
                 ]}
@@ -730,6 +737,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 {item.numberInSurah}
               </Text>
             </TouchableOpacity>
+
+            {isSajdah && (
+              <View style={styles.sajdahChip}>
+                <Text style={styles.sajdahChipText}>Sajdah ۩</Text>
+              </View>
+            )}
 
             {isThisAyahActive && (
               <View style={styles.nowRecitingChip}>
@@ -860,6 +873,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                     }
                     style={[
                       styles.wordText,
+                      isSajdah && !isWordActive && !isMistake && styles.wordTextSajdah,
                       isWordActive && styles.wordTextActive,
                       isMistake && styles.wordTextMistake,
                     ]}
@@ -877,10 +891,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 style={[
                   styles.ayahEndSymbol,
                   { fontFamily: selectedFont, fontSize: arabicFontSize * 0.85 },
+                  isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                   isAyahMarked && styles.wordTextMistake,
                 ]}
               >
                 ۝{toArabicDigits(item.numberInSurah)}
+                {isSajdah ? ' ۩' : ''}
               </Text>
             </Text>
           );
@@ -1246,11 +1262,22 @@ return (
         <ActivityIndicator size="large" color="#1b6b3c" />
         <Text style={{ marginTop: 12, color: '#555' }}>Loading Surah {surahName}...</Text>
       </View>
-    ) : viewMode === '15line' || viewMode === '13line' ? (
-      <ScrollView
-        contentContainerStyle={styles.fullSurahScrollContent}
-        showsVerticalScrollIndicator={false}
+    ) : (
+      <PinchZoomView
+        fontSize={sliderFontSize}
+        onPinchStateChange={setIsPinching}
+        onZoomChange={(val) => {
+          setSliderFontSize(val);
+          setArabicFontSize(val);
+        }}
+        onZoomEnd={updateFontSize}
       >
+        {viewMode === '15line' || viewMode === '13line' ? (
+          <ScrollView
+            scrollEnabled={!isPinching}
+            contentContainerStyle={styles.fullSurahScrollContent}
+            showsVerticalScrollIndicator={false}
+          >
         {renderSurahHeader()}
         {loadingMushaf ? (
           <View style={styles.mushafLoadingBox}>
@@ -1288,6 +1315,7 @@ return (
     ) : viewMode === 'fullSurah' ? (
       <View style={{ flex: 1 }}>
         <ScrollView
+          scrollEnabled={!isPinching}
           contentContainerStyle={[
             styles.fullSurahScrollContent,
             isImmersiveFullPage && styles.fullSurahScrollImmersive,
@@ -1389,12 +1417,14 @@ return (
               const isAyahMarked = Boolean(
                 mistakesState?.ayahs?.[makeAyahMistakeKey(surahNumber, ayah.numberInSurah)]
               );
+              const isSajdah = isSajdahAyah(surahNumber, ayah.numberInSurah);
 
               return (
                 <React.Fragment key={`full-ayah-${ayah.numberInSurah}`}>
                   <Text
                     style={[
                       styles.continuousAyahSpan,
+                      isSajdah && !isAyahActive && styles.continuousAyahSajdah,
                       isAyahActive && styles.continuousAyahActive,
                     ]}
                   >
@@ -1420,6 +1450,7 @@ return (
                           }
                           style={[
                             styles.wordText,
+                            isSajdah && !isWordActive && !isMistake && styles.wordTextSajdah,
                             isWordActive && styles.wordTextActive,
                             isMistake && styles.wordTextMistake,
                           ]}
@@ -1433,6 +1464,7 @@ return (
                     style={[
                       styles.ayahEndSymbol,
                       { fontFamily: selectedFont, fontSize: (arabicFontSize + 2) * 0.85 },
+                      isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                       isAyahActive && { color: '#0a3d1f' },
                       isAyahMarked && styles.wordTextMistake,
                     ]}
@@ -1442,7 +1474,8 @@ return (
                         : handlePlayAyahAudio(ayah)
                     }
                   >
-                    ۝{toArabicDigits(ayah.numberInSurah)}{' '}
+                    ۝{toArabicDigits(ayah.numberInSurah)}
+                    {isSajdah ? ' ۩' : ''}{' '}
                   </Text>
                 </React.Fragment>
               );
@@ -1459,33 +1492,54 @@ return (
             </Text>
           </View>
 
-          {(surahData?.ayahs || []).map((ayah) => (
-            <View key={`trans-${ayah.numberInSurah}`} style={styles.translationRowItem}>
-              <View style={{ alignItems: 'center', gap: 4 }}>
-                <View style={styles.translationAyahBadge}>
-                  <Text style={styles.translationAyahBadgeText} numberOfLines={1}>
-                    {surahNumber}:{ayah.numberInSurah}
-                  </Text>
+          {(surahData?.ayahs || []).map((ayah) => {
+            const isSajdah = isSajdahAyah(surahNumber, ayah.numberInSurah);
+            return (
+              <View
+                key={`trans-${ayah.numberInSurah}`}
+                style={[
+                  styles.translationRowItem,
+                  isSajdah && styles.translationRowSajdah,
+                ]}
+              >
+                <View style={{ alignItems: 'center', gap: 4 }}>
+                  <View
+                    style={[
+                      styles.translationAyahBadge,
+                      isSajdah && styles.ayahBadgeSajdah,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.translationAyahBadgeText,
+                        isSajdah && styles.ayahBadgeTextSajdah,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {surahNumber}:{ayah.numberInSurah}
+                      {isSajdah ? ' ۩' : ''}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setTafseerTarget({
+                        surahNumber,
+                        surahName,
+                        ayah,
+                      })
+                    }
+                    style={styles.fullTransTafseerBtn}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.fullTransTafseerBtnText}>Tafseer</Text>
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity
-                  onPress={() =>
-                    setTafseerTarget({
-                      surahNumber,
-                      surahName,
-                      ayah,
-                    })
-                  }
-                  style={styles.fullTransTafseerBtn}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.fullTransTafseerBtnText}>Tafseer</Text>
-                </TouchableOpacity>
+                <View style={{ flex: 1 }}>
+                  {renderAyahTranslations(ayah, false)}
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                {renderAyahTranslations(ayah, false)}
-              </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
         </ScrollView>
 
@@ -1523,6 +1577,7 @@ return (
     ) : (
       <FlatList
         ref={flatListRef}
+        scrollEnabled={!isPinching}
         data={surahData?.ayahs || []}
         keyExtractor={(item) => String(item.numberInSurah)}
         renderItem={renderAyahItem}
@@ -1542,6 +1597,8 @@ return (
         }}
         ListHeaderComponent={renderSurahHeader()}
       />
+    )}
+      </PinchZoomView>
     )}
 
     {/* Unified Quran Settings Modal */}
@@ -2595,5 +2652,47 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#444444',
     lineHeight: 20,
+  },
+  ayahCardSajdah: {
+    backgroundColor: '#eff6ff',
+    borderColor: '#93c5fd',
+  },
+  ayahBadgeSajdah: {
+    backgroundColor: '#dbeafe',
+    borderColor: '#60a5fa',
+  },
+  ayahBadgeTextSajdah: {
+    color: '#0369a1',
+  },
+  sajdahChip: {
+    backgroundColor: '#dbeafe',
+    borderColor: '#93c5fd',
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  sajdahChipText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#0369a1',
+  },
+  wordTextSajdah: {
+    color: '#0369a1',
+    backgroundColor: '#dbeafe',
+  },
+  continuousAyahSajdah: {
+    backgroundColor: '#dbeafe',
+  },
+  ayahEndSajdah: {
+    color: '#0284c7',
+    backgroundColor: '#dbeafe',
+  },
+  translationRowSajdah: {
+    backgroundColor: '#f0f9ff',
+    borderRadius: 10,
+    padding: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: '#60a5fa',
   },
 });

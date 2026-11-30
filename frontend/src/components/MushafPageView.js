@@ -11,7 +11,7 @@ import {
   makeAyahMistakeKey,
   getPageMistakeCount,
 } from '../services/hifzStorageService';
-import { sanitizeQuranText } from '../utils/quranText';
+import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 /**
  * Renders a single 15-Line or 13-Line Mushaf page card.
@@ -44,7 +44,7 @@ export default function MushafPageView({
   const pageNumber = pageData.pageNumber || 1;
   const pageMistakeCount = getPageMistakeCount(mistakesState, pageNumber);
   const lineFontSize =
-    mode === '13' ? Math.max(20, arabicFontSize) : Math.max(18, arabicFontSize - 2);
+    mode === '13' ? Math.max(16, arabicFontSize) : Math.max(15, arabicFontSize - 2);
   const lineHeight = Math.round(lineFontSize * (mode === '13' ? 2.15 : 2.0));
 
   const renderSurahBanner = (surahNumber) => {
@@ -113,6 +113,7 @@ export default function MushafPageView({
               !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
             const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
             const isAyahActive = activeAyahKey === ayahKey;
+            const isSajdah = isSajdahAyah(token.surahNumber, token.ayahNumber);
             const rawDisplayWord =
               scriptType === 'uthmani'
                 ? token.textUthmani || token.textIndopak || token.text
@@ -151,11 +152,13 @@ export default function MushafPageView({
                   onPress={handleTokenPress}
                   style={[
                     styles.ayahEndMarker,
+                    isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                     isAyahMarked && styles.ayahEndMarked,
                   ]}
                 >
                   {' '}
-                  ۝{displayWord}{' '}
+                  ۝{displayWord}
+                  {isSajdah ? ' ۩' : ''}{' '}
                 </Text>
               );
             }
@@ -166,6 +169,7 @@ export default function MushafPageView({
                 onPress={handleTokenPress}
                 style={[
                   styles.wordSpan,
+                  isSajdah && !isAyahActive && !isMarked && styles.wordSpanSajdah,
                   isAyahActive && styles.wordSpanActive,
                   isMarked && styles.wordSpanMistake,
                 ]}
@@ -368,6 +372,10 @@ const styles = StyleSheet.create({
   wordSpan: {
     color: '#111827',
   },
+  wordSpanSajdah: {
+    color: '#0369a1',
+    backgroundColor: '#dbeafe',
+  },
   wordSpanActive: {
     color: '#1d72b8',
     backgroundColor: '#e0f2fe',
@@ -381,6 +389,10 @@ const styles = StyleSheet.create({
   ayahEndMarker: {
     color: '#1b6b3c',
     fontSize: 16,
+  },
+  ayahEndSajdah: {
+    color: '#0284c7',
+    backgroundColor: '#dbeafe',
   },
   ayahEndMarked: {
     color: '#dc2626',

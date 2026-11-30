@@ -107,7 +107,7 @@ export default function QuranSettingsModal({
                   <TouchableOpacity
                     style={styles.stepperBtn}
                     onPress={() => {
-                      const next = Math.max(18, localSliderSize - 2);
+                      const next = Math.max(16, localSliderSize - 2);
                       setLocalSliderSize(next);
                       onUpdateFontSize(next);
                     }}
@@ -119,8 +119,8 @@ export default function QuranSettingsModal({
                   <View style={{ flex: 1, marginHorizontal: 10 }}>
                     <CustomSlider
                       value={localSliderSize}
-                      minimumValue={18}
-                      maximumValue={38}
+                      minimumValue={16}
+                      maximumValue={44}
                       step={2}
                       onValueChange={(val) => {
                         const rounded = Math.round(val);
@@ -143,7 +143,7 @@ export default function QuranSettingsModal({
                   <TouchableOpacity
                     style={styles.stepperBtn}
                     onPress={() => {
-                      const next = Math.min(38, localSliderSize + 2);
+                      const next = Math.min(44, localSliderSize + 2);
                       setLocalSliderSize(next);
                       onUpdateFontSize(next);
                     }}

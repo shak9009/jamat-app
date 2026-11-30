@@ -26,3 +26,31 @@ export function sanitizeQuranText(text, options = {}) {
 
   return out.replace(/ {2,}/g, ' ').trim();
 }
+
+/**
+ * Canonical 15 Sajdah Tilawah (Prostration) Ayahs in the Holy Quran ("surah:ayah").
+ */
+export const SAJDAH_AYAH_KEYS = new Set([
+  '7:206',
+  '13:15',
+  '16:50',
+  '17:109',
+  '19:58',
+  '22:18',
+  '22:77',
+  '25:60',
+  '27:26',
+  '32:15',
+  '38:24',
+  '41:38',
+  '53:62',
+  '84:21',
+  '96:19',
+]);
+
+export function isSajdahAyah(surahNumber, ayahNumber) {
+  const s = Number(surahNumber);
+  const a = Number(ayahNumber);
+  if (!s || !a) return false;
+  return SAJDAH_AYAH_KEYS.has(`${s}:${a}`);
+}

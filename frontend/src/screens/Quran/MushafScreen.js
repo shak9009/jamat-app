@@ -57,6 +57,7 @@ import MushafPageView from '../../components/MushafPageView';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
+import PinchZoomView from '../../components/PinchZoomView';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
 function MushafScreenComponent({ route, navigation }) {
@@ -82,6 +83,7 @@ function MushafScreenComponent({ route, navigation }) {
 
   // Settings shared with SurahDetailScreen via AsyncStorage
   const [arabicFontSize, setArabicFontSize] = useState(24);
+  const [isPinching, setIsPinching] = useState(false);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
   const [showRomanEnglish, setShowRomanEnglish] = useState(false);
@@ -129,7 +131,7 @@ function MushafScreenComponent({ route, navigation }) {
       ]);
       if (sz) {
         const parsed = parseInt(sz, 10);
-        if (parsed >= 18 && parsed <= 40) setArabicFontSize(parsed);
+        if (parsed >= 16 && parsed <= 44) setArabicFontSize(parsed);
       }
       if (ff && QURAN_FONTS.some((f) => f.fontFamily === ff)) setSelectedFont(ff);
       if (sf && SURAH_CALLIGRAPHY_FONTS.some((f) => f.id === sf)) setSurahFontStyle(sf);
@@ -471,7 +473,7 @@ function MushafScreenComponent({ route, navigation }) {
         </View>
       )}
 
-      {/* Mushaf Page Content */}
+      {/* Mushaf Page Content with Finger Pinch-to-Zoom */}
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color="#1b6b3c" />
@@ -480,27 +482,40 @@ function MushafScreenComponent({ route, navigation }) {
           </Text>
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
+        <PinchZoomView
+          fontSize={arabicFontSize}
+          onPinchStateChange={setIsPinching}
+          onZoomChange={(val) => setArabicFontSize(val)}
+          onZoomEnd={async (val) => {
+            setArabicFontSize(val);
+            try {
+              await AsyncStorage.setItem('quran_arabic_font_size', String(val));
+            } catch (_) {}
+          }}
         >
-          <MushafPageView
-            mode={mushafMode}
-            pageData={activePageObj}
-            selectedFont={selectedFont}
-            scriptType={scriptType}
-            showRomanEnglish={showRomanEnglish}
-            arabicFontSize={arabicFontSize}
-            surahFontStyle={surahFontStyle}
-            hifzMode={hifzMode}
-            mistakesState={mistakesState}
-            onToggleWordMistake={handleToggleWord}
-            onToggleAyahMistake={handleToggleAyah}
-            onPressAyah={handlePressAyah}
-            onPressMistakeBadge={() => setShowMistakesModal(true)}
-            activeAyahKey={activeAyahKey}
-          />
-        </ScrollView>
+          <ScrollView
+            scrollEnabled={!isPinching}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <MushafPageView
+              mode={mushafMode}
+              pageData={activePageObj}
+              selectedFont={selectedFont}
+              scriptType={scriptType}
+              showRomanEnglish={showRomanEnglish}
+              arabicFontSize={arabicFontSize}
+              surahFontStyle={surahFontStyle}
+              hifzMode={hifzMode}
+              mistakesState={mistakesState}
+              onToggleWordMistake={handleToggleWord}
+              onToggleAyahMistake={handleToggleAyah}
+              onPressAyah={handlePressAyah}
+              onPressMistakeBadge={() => setShowMistakesModal(true)}
+              activeAyahKey={activeAyahKey}
+            />
+          </ScrollView>
+        </PinchZoomView>
       )}
 
       {/* Bottom Page Navigation Bar */}
