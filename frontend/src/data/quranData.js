@@ -6,6 +6,18 @@ import {
 } from './quranReciters';
 import { sanitizeQuranText } from '../utils/quranText';
 
+async function fetchJsonWithTimeout(url, timeoutMs = 9000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
  * Complete list of all 114 Surahs of the Holy Quran.
  * Audio is streamed from high-speed Quran CDNs across multiple popular Qaris.
@@ -264,10 +276,10 @@ export async function fetchSurahTranslations(surahNumber, editionIds = DEFAULT_T
 
   if (missingIds.length > 0) {
     try {
-      const response = await fetch(
-        `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${missingIds.join(',')}`
+      const json = await fetchJsonWithTimeout(
+        `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/${missingIds.join(',')}`,
+        9000
       );
-      const json = await response.json();
       const editionsData = Array.isArray(json?.data)
         ? json.data
         : json?.data && json.data.ayahs
@@ -365,10 +377,10 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
 
     if (!baseSurah) {
       try {
-        const response = await fetch(
-          `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,en.sahih`
+        const json = await fetchJsonWithTimeout(
+          `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,en.sahih`,
+          9000
         );
-        const json = await response.json();
 
         if (json.status === 'OK' && Array.isArray(json.data) && json.data.length >= 2) {
           const arabicData = json.data[0];
@@ -400,11 +412,50 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
             await AsyncStorage.setItem(cacheKey, JSON.stringify(baseSurah));
           } catch (_) {}
         } else {
-          throw new Error('Could not load Surah text');
+          throw new Error('Primary Surah API returned invalid payload');
         }
-      } catch (err) {
-        console.error(`Error loading Surah ${surahNumber}:`, err);
-        throw err;
+      } catch (primaryErr) {
+        // Fallback to Quran.com v4 API if AlQuran Cloud times out or is blocked
+        try {
+          const quranComJson = await fetchJsonWithTimeout(
+            `https://api.quran.com/api/v4/verses/by_chapter/${surahNumber}?translations=131&fields=text_uthmani&per_page=300`,
+            10000
+          );
+          const verses = quranComJson?.verses || [];
+          if (!verses.length) throw primaryErr;
+
+          const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
+          const ayahs = verses.map((v) => {
+            const numInSurah = v.verse_number || parseInt(String(v.verse_key || '').split(':')[1], 10) || 1;
+            const cleanedText = cleanAyahText(v.text_uthmani || '', surahNumber, numInSurah);
+            const enRaw = v.translations?.[0]?.text || '';
+            const enText = enRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+            return {
+              number: v.id || numInSurah,
+              numberInSurah: numInSurah,
+              text: cleanedText,
+              translation: enText,
+              translations: { 'en.sahih': enText },
+            };
+          });
+
+          baseSurah = {
+            number: Number(surahNumber),
+            name: surahMeta?.name || '',
+            englishName: surahMeta?.englishName || `Surah ${surahNumber}`,
+            englishNameTranslation: surahMeta?.englishNameTranslation || '',
+            revelationType: surahMeta?.revelationType || 'Meccan',
+            numberOfAyahs: surahMeta?.numberOfAyahs || ayahs.length,
+            ayahs,
+          };
+
+          try {
+            await AsyncStorage.setItem(cacheKey, JSON.stringify(baseSurah));
+          } catch (_) {}
+        } catch (err) {
+          console.error(`Error loading Surah ${surahNumber}:`, err);
+          throw err;
+        }
       }
     }
   }

@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import {
   DEFAULT_QURAN_FONT,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
@@ -20,6 +20,24 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
  * - Word-by-word and Ayah-level tap-to-mark red underline in Hifz mode
  * - Audio playback or Tafseer trigger on tap when not in Hifz mode
  */
+function estimateLineUnits(tokens = [], scriptType = 'indopak') {
+  let units = 0;
+  for (const t of tokens) {
+    const raw =
+      scriptType === 'uthmani'
+        ? t.textUthmani || t.textIndopak || t.text || ''
+        : t.textIndopak || t.text || '';
+    const baseLen = raw.replace(
+      /[\u064B-\u065F\u0670\u06D6-\u06ED\u0615\uE000-\uF8FF\u200B\u2002\u200F\uFEFF]/g,
+      ''
+    ).length;
+    units += t.isEndMarker
+      ? Math.max(1.3, baseLen * 0.5 + 1.1)
+      : baseLen * 0.52 + 0.34;
+  }
+  return units;
+}
+
 export default function MushafPageView({
   mode = '15', // '15' | '13'
   pageData,
@@ -36,6 +54,27 @@ export default function MushafPageView({
   onPressMistakeBadge,
   activeAyahKey = null,
 }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const [linesWidth, setLinesWidth] = useState(0);
+
+  const pageFitFontSize = useMemo(() => {
+    const availableWidth = linesWidth > 0 ? linesWidth : Math.max(250, windowWidth - 44);
+    const tokenLines =
+      mode === '13' && Array.isArray(pageData?.rows)
+        ? pageData.rows.filter((r) => r.type === 'text').map((r) => r.tokens || [])
+        : (pageData?.lines || []).map((l) => l.tokens || []);
+
+    let maxUnits = 0;
+    for (const tokens of tokenLines) {
+      const u = estimateLineUnits(tokens, scriptType);
+      if (u > maxUnits) maxUnits = u;
+    }
+
+    if (maxUnits <= 0) return mode === '13' ? 22 : 18;
+    const computed = Math.floor((availableWidth - 6) / maxUnits);
+    return Math.max(13, Math.min(mode === '13' ? 24 : 21, computed));
+  }, [linesWidth, windowWidth, mode, pageData, scriptType]);
+
   if (!pageData) return null;
 
   const effectiveFont = scriptType === 'uthmani' ? 'IndoPak-Nastaleeq' : selectedFont;
@@ -43,9 +82,15 @@ export default function MushafPageView({
     effectiveFont === 'IndoPak-DigitalKhatt' || effectiveFont === 'Amiri-Regular';
   const pageNumber = pageData.pageNumber || 1;
   const pageMistakeCount = getPageMistakeCount(mistakesState, pageNumber);
+  const requestedBase = mode === '13' ? arabicFontSize : Math.max(15, arabicFontSize - 2);
   const lineFontSize =
-    mode === '13' ? Math.max(16, arabicFontSize) : Math.max(15, arabicFontSize - 2);
-  const lineHeight = Math.round(lineFontSize * (mode === '13' ? 2.15 : 2.0));
+    arabicFontSize <= 24
+      ? Math.max(
+          12,
+          Math.min(requestedBase, Math.round(pageFitFontSize * (arabicFontSize / 24)))
+        )
+      : Math.min(44, Math.round(pageFitFontSize + (arabicFontSize - 24)));
+  const lineHeight = Math.round(lineFontSize * (mode === '13' ? 2.1 : 1.95));
 
   const renderSurahBanner = (surahNumber) => {
     const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
@@ -152,13 +197,14 @@ export default function MushafPageView({
                   onPress={handleTokenPress}
                   style={[
                     styles.ayahEndMarker,
+                    { fontSize: Math.max(12, Math.round(lineFontSize * 0.85)) },
                     isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                     isAyahMarked && styles.ayahEndMarked,
                   ]}
                 >
-                  {' '}
-                  ۝{displayWord}
-                  {isSajdah ? ' ۩' : ''}{' '}
+                  {'\u00A0'}۝{displayWord}
+                  {isSajdah ? '\u00A0۩' : ''}
+                  {idx < tokens.length - 1 ? ' ' : ''}
                 </Text>
               );
             }
@@ -241,7 +287,17 @@ export default function MushafPageView({
       </View>
 
       {/* Mushaf Lines */}
-      <View style={styles.linesContainer}>{renderBody()}</View>
+      <View
+        style={styles.linesContainer}
+        onLayout={(e) => {
+          const w = e.nativeEvent?.layout?.width;
+          if (w && Math.abs(w - linesWidth) > 2) {
+            setLinesWidth(w);
+          }
+        }}
+      >
+        {renderBody()}
+      </View>
 
       {/* Subtle footer tip */}
       <View style={styles.pageFooter}>
@@ -258,8 +314,8 @@ export default function MushafPageView({
 const styles = StyleSheet.create({
   pageCard: {
     backgroundColor: '#fffdf7',
-    borderRadius: 18,
-    paddingHorizontal: 14,
+    borderRadius: 16,
+    paddingHorizontal: 10,
     paddingVertical: 14,
     marginBottom: 14,
     borderWidth: 2,

@@ -79,6 +79,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
   const [surahData, setSurahData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [showAllFullTranslations, setShowAllFullTranslations] = useState(false);
   const [viewMode, setViewMode] = useState(initialViewMode); // 'fullSurah' | 'ayahs' | '15line' | '13line'
   const [isImmersiveFullPage, setIsImmersiveFullPage] = useState(false);
   const [arabicFontSize, setArabicFontSize] = useState(24);
@@ -466,18 +468,52 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
   const loadSurah = async (translationIds = DEFAULT_TRANSLATIONS) => {
     setLoading(true);
+    setLoadError(false);
     try {
-      const data = await fetchSurahDetails(surahNumber, translationIds);
-      setSurahData(data);
-      surahDataRef.current = data;
+      // Load base Arabic + English first so Surah opens immediately (instant for Surah 1 / cached)
+      const baseData = await fetchSurahDetails(surahNumber, DEFAULT_TRANSLATIONS);
+      setSurahData(baseData);
+      surahDataRef.current = baseData;
+      setLoading(false);
+
+      const extraIds = Array.from(new Set(translationIds || [])).filter(
+        (id) => id && id !== 'en.sahih'
+      );
+      if (extraIds.length > 0 && baseData?.ayahs) {
+        fetchSurahTranslations(surahNumber, extraIds)
+          .then((extraMap) => {
+            if (!extraMap || !Object.keys(extraMap).length) return;
+            setSurahData((prev) => {
+              if (!prev?.ayahs) return prev;
+              const merged = {
+                ...prev,
+                ayahs: prev.ayahs.map((ayah, idx) => {
+                  const nextTrans = {
+                    'en.sahih': ayah.translation || ayah.translations?.['en.sahih'] || '',
+                    ...(ayah.translations || {}),
+                  };
+                  for (const edId of extraIds) {
+                    if (extraMap[edId]?.[idx]) {
+                      nextTrans[edId] = extraMap[edId][idx];
+                    }
+                  }
+                  return { ...ayah, translations: nextTrans };
+                }),
+              };
+              surahDataRef.current = merged;
+              return merged;
+            });
+          })
+          .catch(() => {});
+      }
     } catch (err) {
+      setLoadError(true);
+      setLoading(false);
       Toast.show({
         type: 'error',
         text1: 'Network Error',
         text2: 'Could not load Surah text. Please check your internet connection.',
       });
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -1262,6 +1298,24 @@ return (
         <ActivityIndicator size="large" color="#1b6b3c" />
         <Text style={{ marginTop: 12, color: '#555' }}>Loading Surah {surahName}...</Text>
       </View>
+    ) : loadError && !(surahData?.ayahs?.length) ? (
+      <View style={styles.loadingContainer}>
+        <Ionicons name="cloud-offline-outline" size={42} color="#9ca3af" />
+        <Text style={{ marginTop: 12, color: '#374151', fontWeight: '700', fontSize: 15 }}>
+          Could not load Surah {surahName}
+        </Text>
+        <Text style={{ marginTop: 4, color: '#6b7280', fontSize: 12.5, textAlign: 'center', paddingHorizontal: 28 }}>
+          Please check your internet connection and tap Retry.
+        </Text>
+        <TouchableOpacity
+          onPress={() => loadSurah(selectedTranslations)}
+          style={styles.retryBtn}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="refresh" size={16} color="#ffffff" />
+          <Text style={styles.retryBtnText}>Retry</Text>
+        </TouchableOpacity>
+      </View>
     ) : (
       <PinchZoomView
         fontSize={sliderFontSize}
@@ -1408,57 +1462,68 @@ return (
           >
             {(surahData?.ayahs || []).map((ayah) => {
               const cleanText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
-              const words = cleanText.trim().split(/\s+/);
               const isAyahActive = playingAyahNumber === ayah.numberInSurah;
               const isAyahPlaying = isAyahActive && audioStatus.isPlaying;
-              const activeWordIdx = (isAyahPlaying && audioStatus.duration > 0)
-                ? getActiveWordIndex(words, audioStatus.currentTime || 0, audioStatus.duration || 1)
-                : -1;
               const isAyahMarked = Boolean(
                 mistakesState?.ayahs?.[makeAyahMistakeKey(surahNumber, ayah.numberInSurah)]
               );
               const isSajdah = isSajdahAyah(surahNumber, ayah.numberInSurah);
+              const ayahWordPrefix = `${surahNumber}:${ayah.numberInSurah}:`;
+              const hasWordMistakeInAyah = Object.keys(mistakesState?.words || {}).some((k) =>
+                k.startsWith(ayahWordPrefix)
+              );
+              const needsPerWordSpans = hifzMode || isAyahPlaying || hasWordMistakeInAyah;
+
+              const words = needsPerWordSpans ? cleanText.trim().split(/\s+/) : null;
+              const activeWordIdx = (isAyahPlaying && audioStatus.duration > 0 && words)
+                ? getActiveWordIndex(words, audioStatus.currentTime || 0, audioStatus.duration || 1)
+                : -1;
 
               return (
                 <React.Fragment key={`full-ayah-${ayah.numberInSurah}`}>
                   <Text
+                    onPress={!needsPerWordSpans ? () => handlePlayAyahAudio(ayah) : undefined}
                     style={[
                       styles.continuousAyahSpan,
                       isSajdah && !isAyahActive && styles.continuousAyahSajdah,
                       isAyahActive && styles.continuousAyahActive,
+                      !needsPerWordSpans && isSajdah && !isAyahMarked && styles.wordTextSajdah,
+                      !needsPerWordSpans && isAyahMarked && styles.wordTextMistake,
                     ]}
                   >
-                    {words.map((word, wIdx) => {
-                      const isWordActive = wIdx === activeWordIdx;
-                      const isWordMarked = Boolean(
-                        mistakesState?.words?.[
-                          makeWordMistakeKey(surahNumber, ayah.numberInSurah, wIdx)
-                        ]
-                      );
-                      const isMistake = isWordMarked || isAyahMarked;
-                      return (
-                        <Text
-                          key={`fw-${ayah.numberInSurah}-${wIdx}`}
-                          onPress={() =>
-                            hifzMode
-                              ? handleToggleWordMistake({
-                                  ayahNumber: ayah.numberInSurah,
-                                  wordIndex: wIdx,
-                                  wordText: word,
-                                })
-                              : handlePlayAyahAudio(ayah)
-                          }
-                          style={[
-                            styles.wordText,
-                            isSajdah && !isWordActive && !isMistake && styles.wordTextSajdah,
-                            isWordActive && styles.wordTextActive,
-                            isMistake && styles.wordTextMistake,
-                          ]}
-                        >
-                          {word}{' '}
-                        </Text>
-                      );
-                    })}
+                    {needsPerWordSpans
+                      ? words.map((word, wIdx) => {
+                          const isWordActive = wIdx === activeWordIdx;
+                          const isWordMarked = Boolean(
+                            mistakesState?.words?.[
+                              makeWordMistakeKey(surahNumber, ayah.numberInSurah, wIdx)
+                            ]
+                          );
+                          const isMistake = isWordMarked || isAyahMarked;
+                          return (
+                            <Text
+                              key={`fw-${ayah.numberInSurah}-${wIdx}`}
+                              onPress={() =>
+                                hifzMode
+                                  ? handleToggleWordMistake({
+                                      ayahNumber: ayah.numberInSurah,
+                                      wordIndex: wIdx,
+                                      wordText: word,
+                                    })
+                                  : handlePlayAyahAudio(ayah)
+                              }
+                              style={[
+                                styles.wordText,
+                                isSajdah && !isWordActive && !isMistake && styles.wordTextSajdah,
+                                isWordActive && styles.wordTextActive,
+                                isMistake && styles.wordTextMistake,
+                              ]}
+                            >
+                              {word}{' '}
+                            </Text>
+                          );
+                        })
+                      : `${cleanText} `}
                   </Text>
                   <Text
                     style={[
@@ -1474,8 +1539,8 @@ return (
                         : handlePlayAyahAudio(ayah)
                     }
                   >
-                    ۝{toArabicDigits(ayah.numberInSurah)}
-                    {isSajdah ? ' ۩' : ''}{' '}
+                    {'\u00A0'}۝{toArabicDigits(ayah.numberInSurah)}
+                    {isSajdah ? '\u00A0۩' : ''}{' '}
                   </Text>
                 </React.Fragment>
               );
@@ -1492,7 +1557,10 @@ return (
             </Text>
           </View>
 
-          {(surahData?.ayahs || []).map((ayah) => {
+          {(showAllFullTranslations
+            ? surahData?.ayahs || []
+            : (surahData?.ayahs || []).slice(0, 30)
+          ).map((ayah) => {
             const isSajdah = isSajdahAyah(surahNumber, ayah.numberInSurah);
             return (
               <View
@@ -1540,6 +1608,18 @@ return (
               </View>
             );
           })}
+
+          {(surahData?.ayahs?.length || 0) > 30 && !showAllFullTranslations && (
+            <TouchableOpacity
+              onPress={() => setShowAllFullTranslations(true)}
+              style={styles.showMoreTransBtn}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.showMoreTransBtnText}>
+                Show All {surahData.ayahs.length} Translations
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
         </ScrollView>
 
@@ -2694,5 +2774,34 @@ const styles = StyleSheet.create({
     padding: 8,
     borderLeftWidth: 3,
     borderLeftColor: '#60a5fa',
+  },
+  retryBtn: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1b6b3c',
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 18,
+  },
+  retryBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  showMoreTransBtn: {
+    marginTop: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#eaf4ee',
+    borderWidth: 1,
+    borderColor: '#c9e2d2',
+    alignItems: 'center',
+  },
+  showMoreTransBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1b6b3c',
   },
 });

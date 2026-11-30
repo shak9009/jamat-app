@@ -30,9 +30,21 @@ export const JUZ_START_PAGES = [
 
 export const TOTAL_15LINE_PAGES = 604;
 
+async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function stripDiacriticsLength(str) {
   if (!str) return 0;
-  return str.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '').length;
+  return str.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0615]/g, '').length;
 }
 
 function parseVerseKey(verseKey) {
@@ -124,9 +136,7 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
 
   if (!rawVerses) {
     const url = `https://api.quran.com/api/v4/verses/by_page/${page}?words=true&word_fields=text_indopak,text_uthmani,line_number`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to load page ${page}`);
-    const json = await res.json();
+    const json = await fetchJsonWithTimeout(url);
     rawVerses = json?.verses || [];
     try {
       await AsyncStorage.setItem(cacheKey, JSON.stringify(rawVerses));
@@ -171,11 +181,9 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
     let totalPages = 1;
     const collected = [];
     while (page <= totalPages) {
-      const res = await fetch(
+      const json = await fetchJsonWithTimeout(
         `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
       );
-      if (!res.ok) throw new Error(`Failed to load Juz ${juz}`);
-      const json = await res.json();
       if (Array.isArray(json?.verses)) collected.push(...json.verses);
       totalPages = json?.pagination?.total_pages || 1;
       page += 1;
@@ -207,11 +215,9 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
     let totalPages = 1;
     const collected = [];
     while (page <= totalPages) {
-      const res = await fetch(
+      const json = await fetchJsonWithTimeout(
         `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
       );
-      if (!res.ok) throw new Error(`Failed to load Surah ${s}`);
-      const json = await res.json();
       if (Array.isArray(json?.verses)) collected.push(...json.verses);
       totalPages = json?.pagination?.total_pages || 1;
       page += 1;
@@ -230,7 +236,7 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
  * Packs tokens into balanced horizontal lines (max 13 lines per page, reserving clean lines for Surah headers).
  */
 export function build13LinePagesFromVerses(verses) {
-  const MAX_LINE_CHARS = 38;
+  const MAX_LINE_CHARS = 26;
   const LINES_PER_PAGE = 13;
 
   const flatRows = [];
