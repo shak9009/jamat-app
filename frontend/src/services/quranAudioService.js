@@ -82,12 +82,15 @@ class AudioPlayerService {
 
   async preload(urlOrUrls) {
     const list = Array.isArray(urlOrUrls) ? urlOrUrls : [urlOrUrls];
-    const valid = list.filter(Boolean);
+    const valid = list.filter((item) =>
+      typeof item === 'string' ? Boolean(item) : Boolean(item?.uri)
+    );
     if (!valid.length) return;
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.Audio) {
-      valid.forEach((u) => {
-        if (this.webPreloadCache.has(u)) return;
+      valid.forEach((item) => {
+        const u = typeof item === 'string' ? item : item.uri;
+        if (!u || this.webPreloadCache.has(u)) return;
         try {
           const audio = new window.Audio();
           audio.preload = 'auto';
@@ -107,7 +110,7 @@ class AudioPlayerService {
       const expoAudio = await this.getExpoAudio();
       if (expoAudio?.AudioModule?.preload) {
         await Promise.all(
-          valid.map((u) => expoAudio.AudioModule.preload(u, 10).catch(() => {}))
+          valid.map((item) => expoAudio.AudioModule.preload(item, 10).catch(() => {}))
         );
       }
     } catch (_) {}
@@ -223,7 +226,8 @@ class AudioPlayerService {
     }, 80);
   }
 
-  async play(url, metadata = {}) {
+  async play(sourceOrUrl, metadata = {}) {
+    const url = typeof sourceOrUrl === 'string' ? sourceOrUrl : sourceOrUrl?.uri;
     if (!url) return;
 
     if (this.currentUrl === url && this.isPlaying()) {
@@ -345,9 +349,9 @@ class AudioPlayerService {
       const expoAudio = await this.getExpoAudio();
       if (expoAudio && expoAudio.createAudioPlayer) {
         if (this.player && this.player.replace) {
-          this.player.replace(url);
+          this.player.replace(sourceOrUrl);
         } else {
-          this.player = expoAudio.createAudioPlayer(url, {
+          this.player = expoAudio.createAudioPlayer(sourceOrUrl, {
             updateInterval: 80,
             keepAudioSessionActive: true,
           });

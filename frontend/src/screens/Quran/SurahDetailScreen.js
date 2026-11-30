@@ -289,8 +289,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
   const updateScriptType = async (nextScript) => {
     setScriptType(nextScript);
-    const nextFont = nextScript === 'uthmani' ? 'Amiri-Regular' : 'IndoPak-Nastaleeq';
-    await updateFont(nextFont);
+    await updateFont('IndoPak-Nastaleeq');
     try {
       await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, nextScript);
     } catch (_) { }
@@ -493,6 +492,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
+        if (status.metadata?.type === 'tafseer') {
+          if (playingAyahNumberRef.current !== null) {
+            setPlayingAyahNumber(null);
+            playingAyahNumberRef.current = null;
+          }
+          return;
+        }
         setAudioStatus(status);
 
         // When current ayah recitation ends, automatically advance to next ayah
