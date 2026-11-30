@@ -9,6 +9,7 @@ import { SURAHS_LIST } from '../data/quranData';
 import {
   makeWordMistakeKey,
   makeAyahMistakeKey,
+  getPageMistakeCount,
 } from '../services/hifzStorageService';
 
 /**
@@ -31,12 +32,14 @@ export default function MushafPageView({
   onToggleWordMistake,
   onToggleAyahMistake,
   onPressAyah,
+  onPressMistakeBadge,
   activeAyahKey = null,
 }) {
   if (!pageData) return null;
 
   const effectiveFont = scriptType === 'uthmani' ? 'Amiri-Regular' : selectedFont;
   const pageNumber = pageData.pageNumber || 1;
+  const pageMistakeCount = getPageMistakeCount(mistakesState, pageNumber);
   const lineFontSize =
     mode === '13' ? Math.max(20, arabicFontSize) : Math.max(18, arabicFontSize - 2);
   const lineHeight = Math.round(lineFontSize * (mode === '13' ? 2.15 : 2.0));
@@ -208,8 +211,21 @@ export default function MushafPageView({
           {mode}-Line Mushaf
           {pageData.juzNumber ? ` • Para ${pageData.juzNumber}` : ''}
         </Text>
-        <View style={styles.pageBadge}>
-          <Text style={styles.pageBadgeText}>Page {pageNumber}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {(pageMistakeCount > 0 || hifzMode) && (
+            <TouchableOpacity
+              onPress={() => onPressMistakeBadge?.()}
+              style={styles.mistakePageBadge}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.mistakePageBadgeText}>
+                Mistakes: {pageMistakeCount}
+              </Text>
+            </TouchableOpacity>
+          )}
+          <View style={styles.pageBadge}>
+            <Text style={styles.pageBadgeText}>Page {pageNumber}</Text>
+          </View>
         </View>
       </View>
 
@@ -269,6 +285,19 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     color: '#0a3d1f',
+  },
+  mistakePageBadge: {
+    backgroundColor: '#fef2f2',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  mistakePageBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#dc2626',
   },
   linesContainer: {
     gap: 2,

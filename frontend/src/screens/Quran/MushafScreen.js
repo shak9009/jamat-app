@@ -42,7 +42,10 @@ import {
   loadHifzMistakes,
   toggleWordMistake,
   toggleAyahMistake,
+  adjustMistakeCount,
+  adjustManualMistakeCount,
   clearAllHifzMistakes,
+  getPageMistakeCount,
   getTotalMistakeCount,
 } from '../../services/hifzStorageService';
 import { quranAudioService } from '../../services/quranAudioService';
@@ -53,6 +56,7 @@ import {
 import MushafPageView from '../../components/MushafPageView';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
+import HifzMistakesModal from '../../components/HifzMistakesModal';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
 function MushafScreenComponent({ route, navigation }) {
@@ -74,6 +78,7 @@ function MushafScreenComponent({ route, navigation }) {
   const [showJumpModal, setShowJumpModal] = useState(false);
   const [jumpTab, setJumpTab] = useState('surah'); // 'surah' | 'juz'
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showMistakesModal, setShowMistakesModal] = useState(false);
 
   // Settings shared with SurahDetailScreen via AsyncStorage
   const [arabicFontSize, setArabicFontSize] = useState(24);
@@ -421,22 +426,48 @@ function MushafScreenComponent({ route, navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* Active Hifz Mode Banner */}
-      {hifzMode && (
+      {/* Active Hifz Mode & Live Mistake Counter Banner */}
+      {(hifzMode || totalMistakes > 0) && (
         <View style={styles.hifzBanner}>
-          <View style={{ flex: 1 }}>
+          <TouchableOpacity
+            style={{ flex: 1 }}
+            onPress={() => setShowMistakesModal(true)}
+            activeOpacity={0.75}
+          >
             <Text style={styles.hifzBannerTitle}>
-              Hifz Review ON • {totalMistakes} saved mistake{totalMistakes === 1 ? '' : 's'}
+              {hifzMode ? 'Hifz Listening ON' : 'Hifz Mistake Counter'} • Total: {totalMistakes}
             </Text>
             <Text style={styles.hifzBannerSub}>
-              Tap any word or Ayah to mark Red & Underline (Saved automatically)
+              {hifzMode
+                ? `Page ${mushafMode === '15' ? page15 : juz13PageIndex + 1}: ${getPageMistakeCount(mistakesState, mushafMode === '15' ? page15 : juz13PageIndex + 1)} • Tap word or use +1`
+                : 'Tap here to view / count mistakes'}
             </Text>
-          </View>
-          {totalMistakes > 0 && (
-            <TouchableOpacity onPress={handleClearMistakesPrompt} style={styles.clearBtn}>
-              <Text style={styles.clearBtnText}>Clear</Text>
+          </TouchableOpacity>
+
+          <View style={styles.counterTallyGroup}>
+            <TouchableOpacity
+              onPress={async () => setMistakesState(await adjustManualMistakeCount(mistakesState, -1))}
+              style={styles.counterStepBtn}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.counterStepText}>-1</Text>
             </TouchableOpacity>
-          )}
+            <TouchableOpacity
+              onPress={async () => setMistakesState(await adjustManualMistakeCount(mistakesState, 1))}
+              style={styles.counterStepBtn}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.counterStepText}>+1</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => setShowMistakesModal(true)}
+            style={styles.clearBtn}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.clearBtnText}>List ({totalMistakes})</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -466,6 +497,7 @@ function MushafScreenComponent({ route, navigation }) {
             onToggleWordMistake={handleToggleWord}
             onToggleAyahMistake={handleToggleAyah}
             onPressAyah={handlePressAyah}
+            onPressMistakeBadge={() => setShowMistakesModal(true)}
             activeAyahKey={activeAyahKey}
           />
         </ScrollView>
@@ -671,6 +703,42 @@ function MushafScreenComponent({ route, navigation }) {
         }}
         arabicFontFamily={selectedFont}
       />
+
+      {/* Hifz Mistake Counter Modal */}
+      <HifzMistakesModal
+        visible={showMistakesModal}
+        onClose={() => setShowMistakesModal(false)}
+        mistakesState={mistakesState}
+        onAdjustItemCount={async (type, key, delta) => {
+          const next = await adjustMistakeCount(mistakesState, type, key, delta);
+          setMistakesState(next);
+        }}
+        onAdjustManualCount={async (delta) => {
+          const next = await adjustManualMistakeCount(mistakesState, delta);
+          setMistakesState(next);
+        }}
+        onClearAll={async () => {
+          const cleared = await clearAllHifzMistakes();
+          setMistakesState(cleared);
+          Toast.show({ type: 'success', text1: 'Hifz mistakes cleared' });
+        }}
+        onJumpToMistake={(item) => {
+          setShowMistakesModal(false);
+          if (mushafMode === '15' && item.pageNumber) {
+            setPage15(item.pageNumber);
+          } else {
+            const surahMeta = SURAHS_LIST.find((s) => s.number === Number(item.surahNumber));
+            if (surahMeta) {
+              navigation.navigate('SurahDetail', {
+                surahNumber: surahMeta.number,
+                surahName: surahMeta.englishName,
+                arabicName: surahMeta.name,
+                totalAyahs: surahMeta.numberOfAyahs,
+              });
+            }
+          }
+        }}
+      />
     </View>
   );
 }
@@ -797,6 +865,24 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#b91c1c',
     marginTop: 1,
+  },
+  counterTallyGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  counterStepBtn: {
+    backgroundColor: '#fee2e2',
+    borderWidth: 1,
+    borderColor: '#fca5a5',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  counterStepText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#991b1b',
   },
   clearBtn: {
     backgroundColor: '#fee2e2',

@@ -48,10 +48,14 @@ import {
   loadHifzMistakes,
   toggleWordMistake,
   toggleAyahMistake,
+  adjustMistakeCount,
+  adjustManualMistakeCount,
   clearSurahMistakes,
+  clearAllHifzMistakes,
   makeWordMistakeKey,
   makeAyahMistakeKey,
   getSurahMistakeCount,
+  getTotalMistakeCount,
 } from '../../services/hifzStorageService';
 import {
   fetchSurah15LinePages,
@@ -63,6 +67,7 @@ import CustomSlider from '../../components/CustomSlider';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
 import MushafPageView from '../../components/MushafPageView';
+import HifzMistakesModal from '../../components/HifzMistakesModal';
 
 function SurahDetailScreenComponent({ route, navigation }) {
   const surahNumber = route?.params?.surahNumber || 1;
@@ -86,6 +91,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [tafseerTarget, setTafseerTarget] = useState(null);
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
@@ -1023,7 +1029,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
           })}
         </View>
 
-        {/* Quick Control Strip: Hifz Listening + Unified Settings Button */}
+        {/* Quick Control Strip: Hifz Listening + Mistake Count + Unified Settings */}
         <View style={styles.quickActionStrip}>
           <TouchableOpacity
             style={[styles.hifzModeBtn, hifzMode && styles.hifzModeBtnActive]}
@@ -1036,8 +1042,18 @@ function SurahDetailScreenComponent({ route, navigation }) {
               color={hifzMode ? '#ffffff' : '#dc2626'}
             />
             <Text style={[styles.hifzModeBtnText, hifzMode && { color: '#ffffff' }]}>
-              {hifzMode ? 'Hifz Listening ON' : 'Hifz Mark Mode'}
-              {surahMistakesCount > 0 ? ` (${surahMistakesCount})` : ''}
+              {hifzMode ? 'Hifz ON' : 'Hifz Mode'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.mistakeCountBtn}
+            onPress={() => setShowMistakesModal(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="alert-circle-outline" size={15} color="#dc2626" />
+            <Text style={styles.mistakeCountBtnText}>
+              Count ({surahMistakesCount}/{getTotalMistakeCount(mistakesState)})
             </Text>
           </TouchableOpacity>
 
@@ -1054,8 +1070,14 @@ function SurahDetailScreenComponent({ route, navigation }) {
         {hifzMode && (
           <View style={styles.hifzStrip}>
             <Text style={styles.hifzStripText}>
-              Tap any Arabic word or Ayah to mark Red & Underline (Auto-Saved)
+              Mistakes: {surahMistakesCount} in Surah • {getTotalMistakeCount(mistakesState)} Total
             </Text>
+            <TouchableOpacity
+              onPress={async () => setMistakesState(await adjustManualMistakeCount(mistakesState, 1))}
+              style={styles.hifzClearBtn}
+            >
+              <Text style={styles.hifzClearText}>+1 Tally</Text>
+            </TouchableOpacity>
             {surahMistakesCount > 0 && (
               <TouchableOpacity onPress={handleClearSurahMistakes} style={styles.hifzClearBtn}>
                 <Text style={styles.hifzClearText}>Clear</Text>
@@ -1475,6 +1497,28 @@ return (
         } catch (_) {}
       }}
       arabicFontFamily={selectedFont}
+    />
+
+    {/* Hifz Mistake Counter Modal */}
+    <HifzMistakesModal
+      visible={showMistakesModal}
+      onClose={() => setShowMistakesModal(false)}
+      mistakesState={mistakesState}
+      filterSurahNumber={surahNumber}
+      onAdjustItemCount={async (type, key, delta) => {
+        const next = await adjustMistakeCount(mistakesState, type, key, delta);
+        setMistakesState(next);
+      }}
+      onAdjustManualCount={async (delta) => {
+        const next = await adjustManualMistakeCount(mistakesState, delta);
+        setMistakesState(next);
+      }}
+      onClearSurah={() => handleClearSurahMistakes()}
+      onClearAll={async () => {
+        const cleared = await clearAllHifzMistakes();
+        setMistakesState(cleared);
+        Toast.show({ type: 'success', text1: 'All Hifz mistakes cleared' });
+      }}
     />
   </View>
 );
@@ -1915,16 +1959,33 @@ const styles = StyleSheet.create({
     color: '#dc2626',
   },
   settingsTriggerBtn: {
-    flex: 1,
+    flex: 0.9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     paddingVertical: 9,
     borderRadius: 12,
     backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#c9e2d2',
+  },
+  mistakeCountBtn: {
+    flex: 1.05,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#fff5f5',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  mistakeCountBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#991b1b',
   },
   settingsTriggerText: {
     fontSize: 12,

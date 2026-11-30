@@ -44,10 +44,14 @@ import {
 } from '../../services/tafseerService';
 import {
   loadHifzMistakes,
+  adjustMistakeCount,
+  adjustManualMistakeCount,
+  clearAllHifzMistakes,
   getSurahMistakeCount,
   getTotalMistakeCount,
 } from '../../services/hifzStorageService';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
+import HifzMistakesModal from '../../components/HifzMistakesModal';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
@@ -73,8 +77,9 @@ function QuranScreenComponent({ navigation }) {
   const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
   const [showRomanEnglish, setShowRomanEnglish] = useState(false);
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
-  const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
+  const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {}, manualCount: 0 });
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showMistakesModal, setShowMistakesModal] = useState(false);
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
@@ -653,12 +658,16 @@ function QuranScreenComponent({ navigation }) {
       </View>
 
       {getTotalMistakeCount(mistakesState) > 0 && (
-        <View style={styles.totalMistakesTip}>
+        <TouchableOpacity
+          style={styles.totalMistakesTip}
+          onPress={() => setShowMistakesModal(true)}
+          activeOpacity={0.75}
+        >
           <Ionicons name="bookmark" size={13} color="#dc2626" />
           <Text style={styles.totalMistakesTipText}>
-            {getTotalMistakeCount(mistakesState)} Hifz mistake marks saved across Quran
+            {getTotalMistakeCount(mistakesState)} Hifz mistake{getTotalMistakeCount(mistakesState) === 1 ? '' : 's'} counted & saved (Tap to view)
           </Text>
-        </View>
+        </TouchableOpacity>
       )}
     </View>
   );
@@ -833,6 +842,37 @@ function QuranScreenComponent({ navigation }) {
           try {
             await AsyncStorage.setItem(TAFSEER_EDITION_STORAGE_KEY, ed);
           } catch (_) {}
+        }}
+      />
+
+      {/* Hifz Mistake Counter Modal */}
+      <HifzMistakesModal
+        visible={showMistakesModal}
+        onClose={() => setShowMistakesModal(false)}
+        mistakesState={mistakesState}
+        onAdjustItemCount={async (type, key, delta) => {
+          const next = await adjustMistakeCount(mistakesState, type, key, delta);
+          setMistakesState(next);
+        }}
+        onAdjustManualCount={async (delta) => {
+          const next = await adjustManualMistakeCount(mistakesState, delta);
+          setMistakesState(next);
+        }}
+        onClearAll={async () => {
+          const cleared = await clearAllHifzMistakes();
+          setMistakesState(cleared);
+        }}
+        onJumpToMistake={(item) => {
+          setShowMistakesModal(false);
+          const surahMeta = SURAHS_LIST.find((s) => s.number === Number(item.surahNumber));
+          if (surahMeta) {
+            navigation.navigate('SurahDetail', {
+              surahNumber: surahMeta.number,
+              surahName: surahMeta.englishName,
+              arabicName: surahMeta.name,
+              totalAyahs: surahMeta.numberOfAyahs,
+            });
+          }
         }}
       />
     </View>
