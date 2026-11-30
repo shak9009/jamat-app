@@ -73,11 +73,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const surahNumber = route?.params?.surahNumber || 1;
   const surahName = route?.params?.surahName || 'Al-Fatihah';
   const arabicName = route?.params?.arabicName || 'الفَاتِحَة';
-  const initialViewMode = route?.params?.initialViewMode || 'ayahs';
+  const initialViewMode = route?.params?.initialViewMode || 'fullSurah';
 
   const [surahData, setSurahData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState(initialViewMode); // 'ayahs' | 'fullSurah' | '15line' | '13line'
+  const [viewMode, setViewMode] = useState(initialViewMode); // 'fullSurah' | 'ayahs' | '15line' | '13line'
+  const [isImmersiveFullPage, setIsImmersiveFullPage] = useState(false);
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [sliderFontSize, setSliderFontSize] = useState(24);
   const fontSizeDebounceRef = useRef(null);
@@ -998,11 +999,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
           Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
         </Text>
 
-        {/* Reading Layout Switcher: Ayahs | Full Surah | 15-Line | 13-Line */}
+        {/* Reading Layout Switcher: Full Page | Ayahs | 15-Line | 13-Line */}
         <View style={styles.modeTabsBar}>
           {[
+            { key: 'fullSurah', label: 'Full Page', icon: 'book-outline' },
             { key: 'ayahs', label: 'Ayahs', icon: 'list-outline' },
-            { key: 'fullSurah', label: 'Full Surah', icon: 'book-outline' },
             { key: '15line', label: '15-Line', icon: 'grid-outline' },
             { key: '13line', label: '13-Line', icon: 'reader-outline' },
           ].map((tab) => {
@@ -1013,6 +1014,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 style={[styles.modeTabPill, isSelected && styles.modeTabPillActive]}
                 onPress={() => {
                   setViewMode(tab.key);
+                  if (tab.key !== 'fullSurah') setIsImmersiveFullPage(false);
                   if (tab.key === '15line' || tab.key === '13line') {
                     ensureMushafLoaded(tab.key);
                   }
@@ -1111,7 +1113,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
 return (
   <View style={styles.container}>
     {/* Top Audio Player Banner with Progress Seek Slider */}
-    <View style={styles.topPlayerBar}>
+    {!isImmersiveFullPage && (
+      <View style={styles.topPlayerBar}>
       <View style={styles.playerTopRow}>
         <View style={styles.playerMeta}>
           <Text style={styles.playerTitle} numberOfLines={1}>
@@ -1235,6 +1238,7 @@ return (
         </View>
       )}
     </View>
+    )}
 
     {/* Surah Content */}
     {loading ? (
@@ -1282,41 +1286,85 @@ return (
         )}
       </ScrollView>
     ) : viewMode === 'fullSurah' ? (
-      <ScrollView
-        contentContainerStyle={styles.fullSurahScrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {renderSurahHeader()}
+      <View style={{ flex: 1 }}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.fullSurahScrollContent,
+            isImmersiveFullPage && styles.fullSurahScrollImmersive,
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {!isImmersiveFullPage && renderSurahHeader()}
 
-        {/* Full Surah Continuous Mushaf Text Card */}
-        <View style={styles.mushafCard}>
-          <View style={styles.mushafHeaderRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-              <Ionicons name="book-outline" size={16} color="#1b6b3c" />
-              <Text style={styles.mushafCardTitle} numberOfLines={1}>
-                Surah {surahNumber} • Ayahs 1–{surahData?.numberOfAyahs || surahData?.ayahs?.length || ''}
-              </Text>
+          {/* Full Page Continuous Mushaf Text Card */}
+          <View
+            style={[
+              styles.mushafCard,
+              isImmersiveFullPage && styles.mushafCardImmersive,
+            ]}
+          >
+            {isImmersiveFullPage && (
+              <View style={styles.immersiveSurahTopBanner}>
+                <Text
+                  style={[
+                    styles.immersiveCalligraphy,
+                    { fontFamily: getSurahCalligraphyProps(surahNumber, surahFontStyle).fontFamily },
+                  ]}
+                  allowFontScaling={false}
+                >
+                  {getSurahCalligraphyProps(surahNumber, surahFontStyle).text}
+                </Text>
+                {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
+                  <Text style={[styles.bismillahText, { fontFamily: selectedFont, lineHeight: 40 }]}>
+                    بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+                  </Text>
+                )}
+              </View>
+            )}
+
+            <View style={styles.mushafHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Ionicons name="book-outline" size={16} color="#1b6b3c" />
+                <Text style={styles.mushafCardTitle} numberOfLines={1}>
+                  Surah {surahNumber} • {surahName}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <TouchableOpacity
+                  onPress={() => setIsImmersiveFullPage((v) => !v)}
+                  style={styles.fullPageExpandBtn}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name={isImmersiveFullPage ? 'contract-outline' : 'expand-outline'}
+                    size={14}
+                    color="#1b6b3c"
+                  />
+                  <Text style={styles.fullPageExpandBtnText}>
+                    {isImmersiveFullPage ? 'Controls' : 'Full View'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleToggleFullSurahAudio}
+                  style={[styles.mushafAudioBtn, isFullSurahPlaying && styles.mushafAudioBtnActive]}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name={isFullSurahPlaying ? 'pause' : 'play'}
+                    size={14}
+                    color={isFullSurahPlaying ? '#0a3d1f' : '#ffffff'}
+                  />
+                  <Text
+                    style={[
+                      styles.mushafAudioBtnText,
+                      isFullSurahPlaying && styles.mushafAudioBtnTextActive,
+                    ]}
+                  >
+                    {isFullSurahPlaying ? 'Playing' : 'Play Surah'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
-            <TouchableOpacity
-              onPress={handleToggleFullSurahAudio}
-              style={[styles.mushafAudioBtn, isFullSurahPlaying && styles.mushafAudioBtnActive]}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name={isFullSurahPlaying ? 'pause' : 'play'}
-                size={14}
-                color={isFullSurahPlaying ? '#0a3d1f' : '#ffffff'}
-              />
-              <Text
-                style={[
-                  styles.mushafAudioBtnText,
-                  isFullSurahPlaying && styles.mushafAudioBtnTextActive,
-                ]}
-              >
-                {isFullSurahPlaying ? 'Playing' : 'Play Full Audio'}
-              </Text>
-            </TouchableOpacity>
-          </View>
 
           {/* Continuous Arabic Text of all Ayahs with word-by-word visual change when audio plays */}
           <Text
@@ -1413,10 +1461,25 @@ return (
 
           {(surahData?.ayahs || []).map((ayah) => (
             <View key={`trans-${ayah.numberInSurah}`} style={styles.translationRowItem}>
-              <View style={styles.translationAyahBadge}>
-                <Text style={styles.translationAyahBadgeText} numberOfLines={1}>
-                  {surahNumber}:{ayah.numberInSurah}
-                </Text>
+              <View style={{ alignItems: 'center', gap: 4 }}>
+                <View style={styles.translationAyahBadge}>
+                  <Text style={styles.translationAyahBadgeText} numberOfLines={1}>
+                    {surahNumber}:{ayah.numberInSurah}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() =>
+                    setTafseerTarget({
+                      surahNumber,
+                      surahName,
+                      ayah,
+                    })
+                  }
+                  style={styles.fullTransTafseerBtn}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.fullTransTafseerBtnText}>Tafseer</Text>
+                </TouchableOpacity>
               </View>
               <View style={{ flex: 1 }}>
                 {renderAyahTranslations(ayah, false)}
@@ -1424,7 +1487,39 @@ return (
             </View>
           ))}
         </View>
-      </ScrollView>
+        </ScrollView>
+
+        {isImmersiveFullPage && (
+          <View style={styles.immersiveDock}>
+            <TouchableOpacity
+              onPress={() => setIsImmersiveFullPage(false)}
+              style={styles.immersiveDockBtn}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="contract-outline" size={15} color="#0a3d1f" />
+              <Text style={styles.immersiveDockBtnText}>Show Controls</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setHifzMode((v) => !v)}
+              style={[styles.immersiveDockBtn, hifzMode && styles.immersiveDockBtnDanger]}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="create-outline" size={15} color={hifzMode ? '#fff' : '#dc2626'} />
+              <Text style={[styles.immersiveDockBtnText, hifzMode && { color: '#fff' }]}>
+                {hifzMode ? 'Hifz ON' : 'Hifz'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowSettingsModal(true)}
+              style={styles.immersiveDockBtn}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="settings-outline" size={15} color="#1b6b3c" />
+              <Text style={styles.immersiveDockBtnText}>Settings</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
     ) : (
       <FlatList
         ref={flatListRef}
@@ -2284,22 +2379,117 @@ const styles = StyleSheet.create({
 
   // Full Surah Mushaf view styles
   fullSurahScrollContent: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 4,
     paddingBottom: 60,
+  },
+  fullSurahScrollImmersive: {
+    paddingHorizontal: 0,
+    paddingBottom: 78,
   },
   mushafCard: {
     width: '100%',
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 18,
-    marginTop: 14,
+    backgroundColor: '#fffdf7',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    marginTop: 8,
     borderWidth: 1.5,
-    borderColor: '#cce2d4',
+    borderColor: '#d9ccb2',
     shadowColor: '#1b6b3c',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 2,
+  },
+  mushafCardImmersive: {
+    borderRadius: 0,
+    marginTop: 0,
+    borderLeftWidth: 0,
+    borderRightWidth: 0,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+  },
+  immersiveSurahTopBanner: {
+    alignItems: 'center',
+    paddingBottom: 8,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eadfc9',
+  },
+  immersiveCalligraphy: {
+    fontSize: 36,
+    lineHeight: 58,
+    color: '#0a3d1f',
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  fullPageExpandBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eef6f0',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#c9e2d2',
+  },
+  fullPageExpandBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
+  fullTransTafseerBtn: {
+    backgroundColor: '#eaf4ee',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#c9e2d2',
+  },
+  fullTransTafseerBtnText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
+  immersiveDock: {
+    position: 'absolute',
+    bottom: 12,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#c9e2d2',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  immersiveDockBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    backgroundColor: '#f0f7f2',
+    borderWidth: 1,
+    borderColor: '#cde2d4',
+  },
+  immersiveDockBtnDanger: {
+    backgroundColor: '#dc2626',
+    borderColor: '#dc2626',
+  },
+  immersiveDockBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0a3d1f',
   },
   mushafHeaderRow: {
     flexDirection: 'row',
