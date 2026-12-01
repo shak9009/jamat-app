@@ -469,6 +469,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const loadSurah = async (translationIds = DEFAULT_TRANSLATIONS) => {
     setLoading(true);
     setLoadError(false);
+    setShowAllFullTranslations(false);
     try {
       // Load base Arabic + English first so Surah opens immediately (instant for Surah 1 / cached)
       const baseData = await fetchSurahDetails(surahNumber, DEFAULT_TRANSLATIONS);
@@ -1519,11 +1520,11 @@ return (
                                 isMistake && styles.wordTextMistake,
                               ]}
                             >
-                              {word}{' '}
+                              {wIdx < words.length - 1 ? `${word} ` : word}
                             </Text>
                           );
                         })
-                      : `${cleanText} `}
+                      : cleanText}
                   </Text>
                   <Text
                     style={[

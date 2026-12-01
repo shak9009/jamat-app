@@ -57,8 +57,9 @@ export default function MushafPageView({
   const { width: windowWidth } = useWindowDimensions();
   const [linesWidth, setLinesWidth] = useState(0);
 
+  const availableWidth = linesWidth > 0 ? linesWidth : Math.max(250, windowWidth - 44);
+
   const pageFitFontSize = useMemo(() => {
-    const availableWidth = linesWidth > 0 ? linesWidth : Math.max(250, windowWidth - 44);
     const tokenLines =
       mode === '13' && Array.isArray(pageData?.rows)
         ? pageData.rows.filter((r) => r.type === 'text').map((r) => r.tokens || [])
@@ -70,10 +71,10 @@ export default function MushafPageView({
       if (u > maxUnits) maxUnits = u;
     }
 
-    if (maxUnits <= 0) return mode === '13' ? 22 : 18;
-    const computed = Math.floor((availableWidth - 6) / maxUnits);
-    return Math.max(13, Math.min(mode === '13' ? 24 : 21, computed));
-  }, [linesWidth, windowWidth, mode, pageData, scriptType]);
+    if (maxUnits <= 0) return mode === '13' ? 21 : 17;
+    const computed = Math.floor((availableWidth - 10) / maxUnits);
+    return Math.max(11, Math.min(mode === '13' ? 22 : 19, computed));
+  }, [availableWidth, mode, pageData, scriptType]);
 
   if (!pageData) return null;
 
@@ -86,7 +87,7 @@ export default function MushafPageView({
   const lineFontSize =
     arabicFontSize <= 24
       ? Math.max(
-          12,
+          11,
           Math.min(requestedBase, Math.round(pageFitFontSize * (arabicFontSize / 24)))
         )
       : Math.min(44, Math.round(pageFitFontSize + (arabicFontSize - 24)));
@@ -126,6 +127,15 @@ export default function MushafPageView({
   );
 
   const renderLineTokens = (tokens, lineKey) => {
+    const lineUnits = estimateLineUnits(tokens, scriptType);
+    const singleLineMaxFont =
+      lineUnits > 0 ? Math.max(11, Math.floor((availableWidth - 10) / lineUnits)) : lineFontSize;
+    const effectiveLineFontSize =
+      arabicFontSize <= 24 ? Math.min(lineFontSize, singleLineMaxFont) : lineFontSize;
+    const effectiveLineHeight = Math.round(
+      effectiveLineFontSize * (mode === '13' ? 2.1 : 1.95)
+    );
+
     const romanLine = showRomanEnglish
       ? tokens
           .filter((t) => !t.isEndMarker && t.roman)
@@ -141,8 +151,8 @@ export default function MushafPageView({
             styles.mushafLineText,
             {
               fontFamily: effectiveFont,
-              fontSize: lineFontSize,
-              lineHeight,
+              fontSize: effectiveLineFontSize,
+              lineHeight: effectiveLineHeight,
             },
           ]}
         >
@@ -197,7 +207,7 @@ export default function MushafPageView({
                   onPress={handleTokenPress}
                   style={[
                     styles.ayahEndMarker,
-                    { fontSize: Math.max(12, Math.round(lineFontSize * 0.85)) },
+                    { fontSize: Math.max(11, Math.round(effectiveLineFontSize * 0.85)) },
                     isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                     isAyahMarked && styles.ayahEndMarked,
                   ]}
