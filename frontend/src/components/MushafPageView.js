@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.34, gapFactor: 0.27, endBaseFactor: 0.38 };
+    return { charFactor: 0.37, gapFactor: 0.48, endBaseFactor: 0.4 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.4, gapFactor: 0.29, endBaseFactor: 0.42 };
+    return { charFactor: 0.43, gapFactor: 0.48, endBaseFactor: 0.44 };
   }
-  return { charFactor: 0.44, gapFactor: 0.31, endBaseFactor: 0.44 };
+  return { charFactor: 0.46, gapFactor: 0.48, endBaseFactor: 0.46 };
 }
 
 function estimateLineUnits(tokens = [], scriptType = 'indopak', fontFamily = DEFAULT_QURAN_FONT) {
@@ -127,6 +127,16 @@ export default function MushafPageView({
       );
 
   const canFillPageHeight = !isZoomedIn && !showRomanEnglish && minPageHeight > 0;
+  const totalRenderedRows =
+    mode === '13' && Array.isArray(pageData.rows)
+      ? Math.max(13, pageData.rows.length)
+      : Math.max(15, (pageData.lines?.length || 15) + (pageData.surahStarts?.length ? 2 : 0));
+  const heightCappedFontSize = canFillPageHeight
+    ? Math.max(13, Math.floor((Math.max(300, minPageHeight - 96) / totalRenderedRows) / 2.15))
+    : lineFontSize;
+  const balancedLineFontSize = isZoomedIn
+    ? lineFontSize
+    : Math.min(lineFontSize, heightCappedFontSize);
 
   const renderSurahBanner = (surahNumber) => {
     const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
@@ -168,10 +178,10 @@ export default function MushafPageView({
   const renderLineTokens = (tokens, lineKey) => {
     const lineUnits = estimateLineUnits(tokens, scriptType, effectiveFont);
     const singleLineEstimateFont =
-      lineUnits > 0 ? Math.max(12, Math.floor((availableWidth - 6) / lineUnits)) : lineFontSize;
+      lineUnits > 0 ? Math.max(12, Math.floor((availableWidth - 6) / lineUnits)) : balancedLineFontSize;
     const baseLineFontSize = isZoomedIn
       ? lineFontSize
-      : Math.min(lineFontSize, singleLineEstimateFont);
+      : Math.min(balancedLineFontSize, singleLineEstimateFont);
 
     const measuredFont = lineFitSizes[lineKey];
     const effectiveLineFontSize =
@@ -180,8 +190,9 @@ export default function MushafPageView({
         : baseLineFontSize;
 
     const effectiveLineHeight = Math.round(
-      effectiveLineFontSize * (mode === '13' ? 1.92 : 1.82)
+      effectiveLineFontSize * (mode === '13' ? 2.18 : 2.05)
     );
+    const minWordGap = Math.max(6, Math.round(effectiveLineFontSize * 0.38));
 
     const isShortEndingLine = !isZoomedIn && tokens.length <= 2 && lineUnits < maxUnits * 0.45;
     const romanLine = showRomanEnglish
@@ -321,7 +332,7 @@ export default function MushafPageView({
               onLayout={handleRowOverflowCheck}
               style={[
                 styles.lineFlexJustified,
-                { minWidth: availableWidth },
+                { minWidth: availableWidth, columnGap: minWordGap },
               ]}
             >
               {renderedTokens}
