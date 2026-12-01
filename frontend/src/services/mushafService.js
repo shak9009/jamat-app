@@ -30,6 +30,15 @@ export const JUZ_START_PAGES = [
 
 export const TOTAL_15LINE_PAGES = 604;
 
+// Instant in-memory caches so horizontal finger-drag page turns feel immediate
+const MEMORY_15_RAW_CACHE = new Map();
+const MEMORY_13_JUZ_CACHE = new Map();
+
+export function hasCachedMushaf15Page(pageNumber) {
+  const page = Math.max(1, Math.min(TOTAL_15LINE_PAGES, parseInt(pageNumber, 10) || 1));
+  return MEMORY_15_RAW_CACHE.has(page);
+}
+
 async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -119,6 +128,18 @@ function normalizePageVersesTo15Lines(verses, onlySurahNumber = null) {
   return { lines, surahStarts, verses: verseTokens };
 }
 
+export function getInstantMushaf15Page(pageNumber, options = {}) {
+  const page = Math.max(1, Math.min(TOTAL_15LINE_PAGES, parseInt(pageNumber, 10) || 1));
+  const rawVerses = MEMORY_15_RAW_CACHE.get(page);
+  if (!rawVerses) return null;
+  const formatted = normalizePageVersesTo15Lines(rawVerses, options.onlySurahNumber || null);
+  return {
+    pageNumber: page,
+    juzNumber: rawVerses[0]?.juz_number || null,
+    ...formatted,
+  };
+}
+
 /**
  * Fetches an authentic 15-line IndoPak page (1..604) from Quran.com API v4 with offline cache.
  */
@@ -126,13 +147,15 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
   const page = Math.max(1, Math.min(TOTAL_15LINE_PAGES, parseInt(pageNumber, 10) || 1));
   const cacheKey = `quran_mushaf15_p_${page}_v2`;
 
-  let rawVerses = null;
-  try {
-    const cached = await AsyncStorage.getItem(cacheKey);
-    if (cached) {
-      rawVerses = JSON.parse(cached);
-    }
-  } catch (_) {}
+  let rawVerses = MEMORY_15_RAW_CACHE.get(page) || null;
+  if (!rawVerses) {
+    try {
+      const cached = await AsyncStorage.getItem(cacheKey);
+      if (cached) {
+        rawVerses = JSON.parse(cached);
+      }
+    } catch (_) {}
+  }
 
   if (!rawVerses) {
     const url = `https://api.quran.com/api/v4/verses/by_page/${page}?words=true&word_fields=text_indopak,text_uthmani,line_number`;
@@ -143,16 +166,20 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
     } catch (_) {}
   }
 
-  // Silently prefetch next page for instant page turns
-  if (!options.skipPrefetch && page < TOTAL_15LINE_PAGES) {
-    const nextCacheKey = `quran_mushaf15_p_${page + 1}_v2`;
-    AsyncStorage.getItem(nextCacheKey)
-      .then((hit) => {
-        if (!hit) {
-          fetchMushaf15Page(page + 1, { skipPrefetch: true }).catch(() => {});
-        }
-      })
-      .catch(() => {});
+  if (Array.isArray(rawVerses) && rawVerses.length > 0) {
+    MEMORY_15_RAW_CACHE.set(page, rawVerses);
+  }
+
+  // Silently prefetch adjacent pages (+1 and -1) for instant finger-drag turns
+  if (!options.skipPrefetch) {
+    const neighbors = [];
+    if (page < TOTAL_15LINE_PAGES) neighbors.push(page + 1);
+    if (page > 1) neighbors.push(page - 1);
+    for (const neighbor of neighbors) {
+      if (!MEMORY_15_RAW_CACHE.has(neighbor)) {
+        fetchMushaf15Page(neighbor, { skipPrefetch: true }).catch(() => {});
+      }
+    }
   }
 
   const formatted = normalizePageVersesTo15Lines(rawVerses, options.onlySurahNumber || null);
@@ -168,6 +195,10 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
  */
 export async function fetchJuzWordsFor13Line(juzNumber) {
   const juz = Math.max(1, Math.min(30, parseInt(juzNumber, 10) || 1));
+  if (MEMORY_13_JUZ_CACHE.has(juz)) {
+    return MEMORY_13_JUZ_CACHE.get(juz);
+  }
+
   const cacheKey = `quran_juz_${juz}_indopak_words_v2`;
 
   let allVerses = null;
@@ -194,7 +225,11 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
     } catch (_) {}
   }
 
-  return build13LinePagesFromVerses(allVerses);
+  const built = build13LinePagesFromVerses(allVerses);
+  if (built.length > 0) {
+    MEMORY_13_JUZ_CACHE.set(juz, built);
+  }
+  return built;
 }
 
 /**

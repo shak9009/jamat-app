@@ -157,8 +157,10 @@ export default StyleSheet.create({
     color: '#555',
   },
   scrollContent: {
-    padding: 12,
-    paddingBottom: 24,
+    flexGrow: 1,
+    paddingHorizontal: 6,
+    paddingTop: 6,
+    paddingBottom: 10,
   },
   pagerBar: {
     flexDirection: 'row',

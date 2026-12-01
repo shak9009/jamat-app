@@ -69,6 +69,7 @@ import TafseerModal from '../../components/TafseerModal';
 import MushafPageView from '../../components/MushafPageView';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import PinchZoomView from '../../components/PinchZoomView';
+import SwipePageView from '../../components/SwipePageView';
 import { isSajdahAyah } from '../../utils/quranText';
 
 function SurahDetailScreenComponent({ route, navigation }) {
@@ -104,6 +105,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [mushaf15Pages, setMushaf15Pages] = useState([]);
   const [mushaf13Pages, setMushaf13Pages] = useState([]);
   const [loadingMushaf, setLoadingMushaf] = useState(false);
+  const [mushafPageIndex, setMushafPageIndex] = useState(0);
+  const [mushafStageHeight, setMushafStageHeight] = useState(0);
   const [playingAyahNumber, setPlayingAyahNumber] = useState(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
 
@@ -526,6 +529,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
     loadSavedFont();
     setMushaf15Pages([]);
     setMushaf13Pages([]);
+    setMushafPageIndex(0);
     if (viewMode === '15line' || viewMode === '13line') {
       ensureMushafLoaded(viewMode);
     }
@@ -1068,6 +1072,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   setViewMode(tab.key);
                   if (tab.key !== 'fullSurah') setIsImmersiveFullPage(false);
                   if (tab.key === '15line' || tab.key === '13line') {
+                    setMushafPageIndex(0);
                     ensureMushafLoaded(tab.key);
                   }
                 }}
@@ -1326,47 +1331,150 @@ return (
         }}
         onZoomEnd={updateFontSize}
       >
-        {viewMode === '15line' || viewMode === '13line' ? (
-          <ScrollView
-            scrollEnabled={!isPinching}
-            contentContainerStyle={styles.fullSurahScrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-        {renderSurahHeader()}
-        {loadingMushaf ? (
-          <View style={styles.mushafLoadingBox}>
-            <ActivityIndicator size="large" color="#1b6b3c" />
-            <Text style={{ marginTop: 10, color: '#555' }}>
-              Loading {viewMode === '15line' ? '15-Line' : '13-Line'} Mushaf pages...
-            </Text>
-          </View>
-        ) : (
-          (viewMode === '15line' ? mushaf15Pages : mushaf13Pages).map((pageObj) => (
-            <MushafPageView
-              key={`${viewMode}-${pageObj.pageNumber}`}
-              mode={viewMode === '15line' ? '15' : '13'}
-              pageData={pageObj}
-              selectedFont={selectedFont}
-              scriptType={scriptType}
-              showRomanEnglish={showRomanEnglish}
-              arabicFontSize={arabicFontSize}
-              surahFontStyle={surahFontStyle}
-              hifzMode={hifzMode}
-              mistakesState={mistakesState}
-              onToggleWordMistake={handleToggleWordMistake}
-              onToggleAyahMistake={handleToggleAyahMistake}
-              onPressAyah={(sNum, aNum) => {
-                const target = surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum);
-                if (target) handlePlayAyahAudio(target);
-              }}
-              activeAyahKey={
-                playingAyahNumber ? makeAyahMistakeKey(surahNumber, playingAyahNumber) : null
-              }
-            />
-          ))
-        )}
-      </ScrollView>
-    ) : viewMode === 'fullSurah' ? (
+        {viewMode === '15line' || viewMode === '13line' ? (() => {
+          const activeMushafPages = viewMode === '15line' ? mushaf15Pages : mushaf13Pages;
+          const totalMushafPages = activeMushafPages.length;
+          const safeIndex = Math.max(0, Math.min(mushafPageIndex, Math.max(0, totalMushafPages - 1)));
+          const activeMushafPage = activeMushafPages[safeIndex] || null;
+          const canPrevMushaf = safeIndex > 0;
+          const canNextMushaf = safeIndex + 1 < totalMushafPages;
+
+          return (
+            <View style={{ flex: 1 }}>
+              {/* Compact Reading Layout Switcher Strip */}
+              <View style={styles.mushafCompactBar}>
+                <View style={styles.mushafCompactTabs}>
+                  {[
+                    { key: 'fullSurah', label: 'Full Page' },
+                    { key: 'ayahs', label: 'Ayahs' },
+                    { key: '15line', label: '15-Line' },
+                    { key: '13line', label: '13-Line' },
+                  ].map((tab) => {
+                    const isSel = viewMode === tab.key;
+                    return (
+                      <TouchableOpacity
+                        key={`compact-${tab.key}`}
+                        style={[styles.mushafCompactTab, isSel && styles.mushafCompactTabActive]}
+                        onPress={() => {
+                          setViewMode(tab.key);
+                          if (tab.key === '15line' || tab.key === '13line') {
+                            setMushafPageIndex(0);
+                            ensureMushafLoaded(tab.key);
+                          }
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[styles.mushafCompactTabText, isSel && styles.mushafCompactTabTextActive]}
+                          numberOfLines={1}
+                        >
+                          {tab.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.hifzModeBtn, hifzMode && styles.hifzModeBtnActive, { paddingVertical: 5, paddingHorizontal: 8 }]}
+                  onPress={() => setHifzMode((v) => !v)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name={hifzMode ? 'create' : 'create-outline'} size={13} color={hifzMode ? '#ffffff' : '#dc2626'} />
+                </TouchableOpacity>
+              </View>
+
+              {/* Finger-Drag & Pinch-to-Zoom Full Mushaf Stage */}
+              <View
+                style={{ flex: 1 }}
+                onLayout={(e) => {
+                  const h = e.nativeEvent?.layout?.height;
+                  if (h && Math.abs(h - mushafStageHeight) > 4) {
+                    setMushafStageHeight(h);
+                  }
+                }}
+              >
+                {loadingMushaf ? (
+                  <View style={styles.mushafLoadingBox}>
+                    <ActivityIndicator size="large" color="#1b6b3c" />
+                    <Text style={{ marginTop: 10, color: '#555' }}>
+                      Loading {viewMode === '15line' ? '15-Line' : '13-Line'} Mushaf pages...
+                    </Text>
+                  </View>
+                ) : activeMushafPage ? (
+                  <SwipePageView
+                    canGoPrev={canPrevMushaf}
+                    canGoNext={canNextMushaf}
+                    onPrevPage={() => setMushafPageIndex((i) => Math.max(0, i - 1))}
+                    onNextPage={() => setMushafPageIndex((i) => Math.min(totalMushafPages - 1, i + 1))}
+                    prevLabel={`Page ${safeIndex}`}
+                    nextLabel={`Page ${safeIndex + 2}`}
+                    disabled={isPinching || loadingMushaf}
+                  >
+                    <ScrollView
+                      scrollEnabled={!isPinching}
+                      contentContainerStyle={[styles.fullSurahScrollContent, { flexGrow: 1, paddingTop: 6, paddingBottom: 10 }]}
+                      showsVerticalScrollIndicator={false}
+                    >
+                      <MushafPageView
+                        key={`${viewMode}-${activeMushafPage.pageNumber}`}
+                        mode={viewMode === '15line' ? '15' : '13'}
+                        pageData={activeMushafPage}
+                        selectedFont={selectedFont}
+                        scriptType={scriptType}
+                        showRomanEnglish={showRomanEnglish}
+                        arabicFontSize={arabicFontSize}
+                        surahFontStyle={surahFontStyle}
+                        minPageHeight={mushafStageHeight > 0 ? Math.max(420, mushafStageHeight - 16) : 0}
+                        hifzMode={hifzMode}
+                        mistakesState={mistakesState}
+                        onToggleWordMistake={handleToggleWordMistake}
+                        onToggleAyahMistake={handleToggleAyahMistake}
+                        onPressAyah={(sNum, aNum) => {
+                          const target = surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum);
+                          if (target) handlePlayAyahAudio(target);
+                        }}
+                        onPressMistakeBadge={() => setShowMistakesModal(true)}
+                        activeAyahKey={
+                          playingAyahNumber ? makeAyahMistakeKey(surahNumber, playingAyahNumber) : null
+                        }
+                      />
+                    </ScrollView>
+                  </SwipePageView>
+                ) : null}
+              </View>
+
+              {/* Bottom Mushaf Page Counter Bar */}
+              {totalMushafPages > 0 && (
+                <View style={styles.mushafCompactPager}>
+                  <TouchableOpacity
+                    onPress={() => canPrevMushaf && setMushafPageIndex((i) => i - 1)}
+                    disabled={!canPrevMushaf}
+                    style={[styles.mushafCompactPagerBtn, !canPrevMushaf && styles.mushafCompactPagerBtnDisabled]}
+                    activeOpacity={0.75}
+                  >
+                    <Ionicons name="chevron-back" size={16} color={canPrevMushaf ? '#1b6b3c' : '#9ca3af'} />
+                    <Text style={[styles.mushafCompactPagerBtnText, !canPrevMushaf && { color: '#9ca3af' }]}>Prev</Text>
+                  </TouchableOpacity>
+
+                  <Text style={styles.mushafCompactPagerPill}>
+                    Page {safeIndex + 1} / {totalMushafPages}
+                  </Text>
+
+                  <TouchableOpacity
+                    onPress={() => canNextMushaf && setMushafPageIndex((i) => i + 1)}
+                    disabled={!canNextMushaf}
+                    style={[styles.mushafCompactPagerBtn, !canNextMushaf && styles.mushafCompactPagerBtnDisabled]}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.mushafCompactPagerBtnText, !canNextMushaf && { color: '#9ca3af' }]}>Next</Text>
+                    <Ionicons name="chevron-forward" size={16} color={canNextMushaf ? '#1b6b3c' : '#9ca3af'} />
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          );
+        })() : viewMode === 'fullSurah' ? (
       <View style={{ flex: 1 }}>
         <ScrollView
           scrollEnabled={!isPinching}

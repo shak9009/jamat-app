@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -33,6 +33,7 @@ import {
 } from '../../data/quranReciters';
 import {
   fetchMushaf15Page,
+  getInstantMushaf15Page,
   fetchJuzWordsFor13Line,
   JUZ_START_PAGES,
   SURAH_PAGE_RANGES,
@@ -58,6 +59,7 @@ import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import PinchZoomView from '../../components/PinchZoomView';
+import SwipePageView from '../../components/SwipePageView';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
 function MushafScreenComponent({ route, navigation }) {
@@ -84,6 +86,8 @@ function MushafScreenComponent({ route, navigation }) {
   // Settings shared with SurahDetailScreen via AsyncStorage
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [isPinching, setIsPinching] = useState(false);
+  const [stageHeight, setStageHeight] = useState(0);
+  const jumpToLast13PageRef = useRef(false);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
   const [showRomanEnglish, setShowRomanEnglish] = useState(false);
@@ -159,16 +163,24 @@ function MushafScreenComponent({ route, navigation }) {
   };
 
   const load15LinePage = async (targetPage) => {
-    setLoading(true);
+    const instantData = getInstantMushaf15Page(targetPage);
+    if (instantData) {
+      setPage15Data(instantData);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const data = await fetchMushaf15Page(targetPage);
       setPage15Data(data);
     } catch (_) {
-      Toast.show({
-        type: 'error',
-        text1: 'Network Error',
-        text2: 'Could not load Mushaf page. Check your internet connection.',
-      });
+      if (!instantData) {
+        Toast.show({
+          type: 'error',
+          text1: 'Network Error',
+          text2: 'Could not load Mushaf page. Check your internet connection.',
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -179,8 +191,14 @@ function MushafScreenComponent({ route, navigation }) {
     try {
       const pages = await fetchJuzWordsFor13Line(targetJuz);
       setJuz13Pages(pages);
-      setJuz13PageIndex(0);
+      if (jumpToLast13PageRef.current) {
+        setJuz13PageIndex(Math.max(0, pages.length - 1));
+        jumpToLast13PageRef.current = false;
+      } else {
+        setJuz13PageIndex(0);
+      }
     } catch (_) {
+      jumpToLast13PageRef.current = false;
       Toast.show({
         type: 'error',
         text1: 'Network Error',
@@ -317,6 +335,7 @@ function MushafScreenComponent({ route, navigation }) {
     } else if (juz13PageIndex > 0) {
       setJuz13PageIndex((i) => i - 1);
     } else if (juz13 > 1) {
+      jumpToLast13PageRef.current = true;
       setJuz13((j) => j - 1);
     }
   };
@@ -473,50 +492,83 @@ function MushafScreenComponent({ route, navigation }) {
         </View>
       )}
 
-      {/* Mushaf Page Content with Finger Pinch-to-Zoom */}
-      {loading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#1b6b3c" />
-          <Text style={styles.loadingText}>
-            Loading {mushafMode}-Line Mushaf...
-          </Text>
-        </View>
-      ) : (
-        <PinchZoomView
-          fontSize={arabicFontSize}
-          onPinchStateChange={setIsPinching}
-          onZoomChange={(val) => setArabicFontSize(val)}
-          onZoomEnd={async (val) => {
-            setArabicFontSize(val);
-            try {
-              await AsyncStorage.setItem('quran_arabic_font_size', String(val));
-            } catch (_) {}
-          }}
-        >
-          <ScrollView
-            scrollEnabled={!isPinching}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+      {/* Mushaf Page Content with Finger Pinch-to-Zoom & Finger-Drag Page Turn */}
+      <View
+        style={{ flex: 1 }}
+        onLayout={(e) => {
+          const h = e.nativeEvent?.layout?.height;
+          if (h && Math.abs(h - stageHeight) > 4) {
+            setStageHeight(h);
+          }
+        }}
+      >
+        {loading ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color="#1b6b3c" />
+            <Text style={styles.loadingText}>
+              Loading {mushafMode}-Line Mushaf...
+            </Text>
+          </View>
+        ) : (
+          <PinchZoomView
+            fontSize={arabicFontSize}
+            onPinchStateChange={setIsPinching}
+            onZoomChange={(val) => setArabicFontSize(val)}
+            onZoomEnd={async (val) => {
+              setArabicFontSize(val);
+              try {
+                await AsyncStorage.setItem('quran_arabic_font_size', String(val));
+              } catch (_) {}
+            }}
           >
-            <MushafPageView
-              mode={mushafMode}
-              pageData={activePageObj}
-              selectedFont={selectedFont}
-              scriptType={scriptType}
-              showRomanEnglish={showRomanEnglish}
-              arabicFontSize={arabicFontSize}
-              surahFontStyle={surahFontStyle}
-              hifzMode={hifzMode}
-              mistakesState={mistakesState}
-              onToggleWordMistake={handleToggleWord}
-              onToggleAyahMistake={handleToggleAyah}
-              onPressAyah={handlePressAyah}
-              onPressMistakeBadge={() => setShowMistakesModal(true)}
-              activeAyahKey={activeAyahKey}
-            />
-          </ScrollView>
-        </PinchZoomView>
-      )}
+            <SwipePageView
+              canGoPrev={canGoPrev}
+              canGoNext={canGoNext}
+              onPrevPage={goPrevPage}
+              onNextPage={goNextPage}
+              prevLabel={
+                mushafMode === '15'
+                  ? `Page ${Math.max(1, page15 - 1)}`
+                  : juz13PageIndex > 0
+                  ? `Page ${juz13PageIndex}`
+                  : `Para ${Math.max(1, juz13 - 1)}`
+              }
+              nextLabel={
+                mushafMode === '15'
+                  ? `Page ${Math.min(TOTAL_15LINE_PAGES, page15 + 1)}`
+                  : juz13PageIndex + 1 < juz13Pages.length
+                  ? `Page ${juz13PageIndex + 2}`
+                  : `Para ${Math.min(30, juz13 + 1)}`
+              }
+              disabled={isPinching || loading}
+            >
+              <ScrollView
+                scrollEnabled={!isPinching}
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+              >
+                <MushafPageView
+                  mode={mushafMode}
+                  pageData={activePageObj}
+                  selectedFont={selectedFont}
+                  scriptType={scriptType}
+                  showRomanEnglish={showRomanEnglish}
+                  arabicFontSize={arabicFontSize}
+                  surahFontStyle={surahFontStyle}
+                  minPageHeight={stageHeight > 0 ? Math.max(420, stageHeight - 16) : 0}
+                  hifzMode={hifzMode}
+                  mistakesState={mistakesState}
+                  onToggleWordMistake={handleToggleWord}
+                  onToggleAyahMistake={handleToggleAyah}
+                  onPressAyah={handlePressAyah}
+                  onPressMistakeBadge={() => setShowMistakesModal(true)}
+                  activeAyahKey={activeAyahKey}
+                />
+              </ScrollView>
+            </SwipePageView>
+          </PinchZoomView>
+        )}
+      </View>
 
       {/* Bottom Page Navigation Bar */}
       <View style={styles.pagerBar}>
