@@ -1,0 +1,171 @@
+import { StyleSheet } from 'react-native';
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '88%',
+    paddingTop: 14,
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#edf3ee',
+  },
+  headerIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#eaf4ee',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0a3d1f',
+  },
+  subtitle: {
+    fontSize: 10.5,
+    color: '#6b7280',
+    marginTop: 1,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  body: {
+    marginTop: 6,
+  },
+  section: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f2',
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0a3d1f',
+  },
+  badge: {
+    backgroundColor: '#eaf4ee',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#1b6b3c',
+  },
+  sliderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepperBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f0f5f2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+  },
+  stepperText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1b6b3c',
+  },
+  chipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: '#f4f7f4',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+  },
+  chipActive: {
+    backgroundColor: '#e8f5e9',
+    borderColor: '#1b6b3c',
+  },
+  chipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#4b5563',
+  },
+  chipTextActive: {
+    color: '#1b6b3c',
+    fontWeight: '700',
+  },
+  twoColGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 8,
+  },
+  gridChip: {
+    width: '48.8%',
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: '#f4f7f4',
+    borderWidth: 1,
+    borderColor: '#dce5df',
+  },
+  reciterSubText: {
+    fontSize: 9.5,
+    color: '#6b7280',
+    marginTop: 1,
+  },
+  doneBtn: {
+    marginTop: 10,
+    backgroundColor: '#1b6b3c',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  doneBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+});
+
+export default styles;

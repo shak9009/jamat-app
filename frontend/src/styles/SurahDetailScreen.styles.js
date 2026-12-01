@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { DEFAULT_QURAN_FONT } from '../../constants/fonts';
+import { DEFAULT_QURAN_FONT } from '../constants/fonts';
 
 export default StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f4f7f4' },

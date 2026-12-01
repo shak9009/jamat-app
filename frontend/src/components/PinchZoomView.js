@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
+import styles from '../styles/PinchZoomView.styles';
 
 const MIN_ZOOM_FONT_SIZE = 16;
 const MAX_ZOOM_FONT_SIZE = 44;
@@ -133,25 +134,3 @@ export default function PinchZoomView({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  wrapper: {
-    flex: 1,
-  },
-  zoomPill: {
-    position: 'absolute',
-    top: 12,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(10, 61, 31, 0.9)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 18,
-    zIndex: 20,
-    elevation: 6,
-  },
-  zoomPillText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-});

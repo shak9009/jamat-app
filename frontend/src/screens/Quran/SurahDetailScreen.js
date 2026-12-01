@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   Share,
 } from 'react-native';
-import styles from './SurahDetailScreen.styles';
+import styles from '../../styles/SurahDetailScreen.styles';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {

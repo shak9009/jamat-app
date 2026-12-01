@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, useWindowDimensions } from 'react-native';
-import styles from './MushafPageView.styles';
+import styles from '../styles/MushafPageView.styles';
 import {
   DEFAULT_QURAN_FONT,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
