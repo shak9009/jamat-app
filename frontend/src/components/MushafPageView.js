@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, useWindowDimensions } from 'react-native';
+import styles from './MushafPageView.styles';
 import {
   DEFAULT_QURAN_FONT,
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
@@ -78,7 +79,7 @@ export default function MushafPageView({
 
   if (!pageData) return null;
 
-  const effectiveFont = scriptType === 'uthmani' ? 'IndoPak-Nastaleeq' : selectedFont;
+  const effectiveFont = selectedFont || DEFAULT_QURAN_FONT;
   const needsFallbackGlyphCleanup =
     effectiveFont === 'IndoPak-DigitalKhatt' || effectiveFont === 'Amiri-Regular';
   const pageNumber = pageData.pageNumber || 1;
@@ -320,161 +321,3 @@ export default function MushafPageView({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  pageCard: {
-    backgroundColor: '#fffdf7',
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 14,
-    marginBottom: 14,
-    borderWidth: 2,
-    borderColor: '#d9ccb2',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  pageHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 8,
-    marginBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#eadfc9',
-  },
-  pageMetaLeft: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1b6b3c',
-  },
-  pageBadge: {
-    backgroundColor: '#eef6f0',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#c9e2d2',
-  },
-  pageBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0a3d1f',
-  },
-  mistakePageBadge: {
-    backgroundColor: '#fef2f2',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#fecaca',
-  },
-  mistakePageBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#dc2626',
-  },
-  linesContainer: {
-    gap: 2,
-  },
-  surahBanner: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f0f7f2',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#c8e3d0',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    marginVertical: 6,
-  },
-  surahBannerCalligraphy: {
-    fontSize: 32,
-    lineHeight: 52,
-    color: '#0a3d1f',
-    textAlign: 'center',
-    includeFontPadding: false,
-  },
-  surahBannerSub: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1b6b3c',
-    marginTop: -2,
-  },
-  bismillahRow: {
-    alignItems: 'center',
-    paddingVertical: 4,
-    marginBottom: 2,
-  },
-  bismillahText: {
-    color: '#0a3d1f',
-    textAlign: 'center',
-    lineHeight: 42,
-  },
-  mushafLineRow: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#efe6d5',
-    paddingVertical: 2,
-    width: '100%',
-  },
-  mushafLineText: {
-    width: '100%',
-    textAlign: 'right',
-    writingDirection: 'rtl',
-    color: '#111827',
-  },
-  romanLineText: {
-    width: '100%',
-    fontSize: 12,
-    lineHeight: 18,
-    color: '#1b6b3c',
-    fontStyle: 'italic',
-    textAlign: 'left',
-    marginTop: 2,
-    marginBottom: 4,
-  },
-  wordSpan: {
-    color: '#111827',
-  },
-  wordSpanSajdah: {
-    color: '#0369a1',
-    backgroundColor: '#dbeafe',
-  },
-  wordSpanActive: {
-    color: '#1d72b8',
-    backgroundColor: '#e0f2fe',
-  },
-  wordSpanMistake: {
-    color: '#dc2626',
-    textDecorationLine: 'underline',
-    textDecorationColor: '#dc2626',
-    backgroundColor: '#fee2e2',
-  },
-  ayahEndMarker: {
-    color: '#1b6b3c',
-    fontSize: 16,
-  },
-  ayahEndSajdah: {
-    color: '#0284c7',
-    backgroundColor: '#dbeafe',
-  },
-  ayahEndMarked: {
-    color: '#dc2626',
-    textDecorationLine: 'underline',
-    backgroundColor: '#fee2e2',
-  },
-  pageFooter: {
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#eadfc9',
-    alignItems: 'center',
-  },
-  pageFooterText: {
-    fontSize: 10.5,
-    color: '#78716c',
-    textAlign: 'center',
-  },
-});
