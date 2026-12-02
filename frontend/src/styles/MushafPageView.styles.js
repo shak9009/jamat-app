@@ -23,7 +23,6 @@ export default StyleSheet.create({
     paddingHorizontal: 8,
     paddingTop: 8,
     paddingBottom: 6,
-    overflow: 'hidden',
   },
   pageHeader: {
     flexDirection: 'row',
@@ -101,10 +100,11 @@ export default StyleSheet.create({
   },
   surahBannerCalligraphy: {
     fontSize: 28,
-    lineHeight: 42,
+    lineHeight: 52,
+    paddingVertical: 2,
     color: '#0a3d1f',
     textAlign: 'center',
-    includeFontPadding: false,
+    includeFontPadding: true,
   },
   surahBannerSub: {
     fontSize: 10,
@@ -143,11 +143,11 @@ export default StyleSheet.create({
     flexShrink: 0,
   },
   lineFlexCentered: {
-    width: '100%',
     flexDirection: 'row-reverse',
     justifyContent: 'center',
     alignItems: 'baseline',
     columnGap: 6,
+    flexShrink: 0,
   },
   lineFlexWrapped: {
     width: '100%',
@@ -172,8 +172,8 @@ export default StyleSheet.create({
     color: '#111827',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 2,
-    paddingHorizontal: 2,
+    paddingVertical: 3,
+    paddingHorizontal: 3,
   },
   wordSpanSajdah: {
     color: '#0369a1',
@@ -196,8 +196,8 @@ export default StyleSheet.create({
     color: '#1b6b3c',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 2,
-    paddingHorizontal: 2,
+    paddingVertical: 3,
+    paddingHorizontal: 3,
   },
   ayahEndSajdah: {
     color: '#0284c7',

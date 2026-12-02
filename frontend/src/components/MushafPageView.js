@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.37, gapFactor: 0.32, endBaseFactor: 0.42 };
+    return { charFactor: 0.39, gapFactor: 0.42, endBaseFactor: 0.44 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.42, gapFactor: 0.32, endBaseFactor: 0.44 };
+    return { charFactor: 0.43, gapFactor: 0.42, endBaseFactor: 0.45 };
   }
-  return { charFactor: 0.45, gapFactor: 0.34, endBaseFactor: 0.46 };
+  return { charFactor: 0.46, gapFactor: 0.44, endBaseFactor: 0.47 };
 }
 
 function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_QURAN_FONT) {
@@ -173,12 +173,12 @@ export default function MushafPageView({
     const textBlocks = segments.filter((s) => s.type === 'textBlock');
     if (!textBlocks.length) return mode === '13' ? 21 : 19;
 
-    const maxTry = mode === '13' ? 23 : 20;
+    const maxTry = mode === '13' ? 21 : 19;
     const minTry = 12;
     const maxAllowedLines = Math.max(originalTextLineCount, mode === '13' ? 12 : 14);
 
     for (let trySize = maxTry; trySize >= minTry; trySize--) {
-      const budget = (availableWidth - 10) / trySize;
+      const budget = (availableWidth - 12) / trySize;
       let totalLines = 0;
       for (const blk of textBlocks) {
         totalLines += packTokensEndToEnd(blk.tokens, budget, scriptType, effectiveFont).length;
@@ -203,7 +203,7 @@ export default function MushafPageView({
 
   // Pack all text blocks end-to-end using the active font size and screen width
   const packedSegments = useMemo(() => {
-    const lineBudget = (availableWidth - 10) / effectiveBaseFontSize;
+    const lineBudget = (availableWidth - 12) / effectiveBaseFontSize;
     return segments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
       return {
@@ -248,7 +248,10 @@ export default function MushafPageView({
           {
             fontFamily: effectiveFont,
             fontSize: Math.min(26, effectiveBaseFontSize + 1),
-            lineHeight: Math.round(Math.min(26, effectiveBaseFontSize + 1) * 1.85),
+            lineHeight:
+              effectiveFont === 'IndoPak-Nastaleeq'
+                ? undefined
+                : Math.round(Math.min(26, effectiveBaseFontSize + 1) * 2.2),
           },
         ]}
       >
@@ -264,10 +267,13 @@ export default function MushafPageView({
       ? Math.min(effectiveBaseFontSize, measuredFont)
       : effectiveBaseFontSize;
 
-    const effectiveLineHeight = Math.round(
-      effectiveLineFontSize * (mode === '13' ? 2.08 : 2.0)
-    );
-    const minWordGap = Math.max(2, Math.round(effectiveLineFontSize * 0.14));
+    // Avoid forcing a tight explicit lineHeight for IndoPak-Nastaleeq on Android so tall/low
+    // calligraphic harakat and descenders are never cropped by CustomLineHeightSpan.
+    const isNastaleeq = effectiveFont === 'IndoPak-Nastaleeq';
+    const effectiveLineHeight = isNastaleeq
+      ? undefined
+      : Math.round(effectiveLineFontSize * (mode === '13' ? 2.25 : 2.15));
+    const minWordGap = Math.max(2, Math.round(effectiveLineFontSize * 0.12));
 
     // Only center the final ending line of a block when it is noticeably shorter than a full line;
     // every preceding line completed full end-to-end width and justifies edge-to-edge cleanly.
@@ -373,11 +379,10 @@ export default function MushafPageView({
     });
 
     const handleRowOverflowCheck = (e) => {
-      if (isShortEndingLine) return;
       const measuredWidth = e.nativeEvent?.layout?.width || 0;
-      if (measuredWidth > availableWidth + 1) {
+      if (measuredWidth > availableWidth) {
         const proportional = Math.floor(
-          effectiveLineFontSize * (availableWidth / measuredWidth) * 0.96
+          effectiveLineFontSize * (availableWidth / measuredWidth) * 0.95
         );
         const scaled = Math.max(10, Math.min(effectiveLineFontSize - 1, proportional));
         if (scaled < effectiveLineFontSize) {
@@ -390,26 +395,26 @@ export default function MushafPageView({
 
     return (
       <View key={lineKey} style={styles.mushafLineRow}>
-        {isShortEndingLine ? (
-          <View style={styles.lineFlexCentered}>{renderedTokens}</View>
-        ) : (
+        <View
+          style={[
+            styles.lineMeasureOuter,
+            { width: Math.max(600, availableWidth * 3) },
+          ]}
+        >
           <View
-            style={[
-              styles.lineMeasureOuter,
-              { width: Math.max(600, availableWidth * 3) },
-            ]}
+            onLayout={handleRowOverflowCheck}
+            style={
+              isShortEndingLine
+                ? styles.lineFlexCentered
+                : [
+                    styles.lineFlexJustified,
+                    { minWidth: availableWidth, columnGap: minWordGap },
+                  ]
+            }
           >
-            <View
-              onLayout={handleRowOverflowCheck}
-              style={[
-                styles.lineFlexJustified,
-                { minWidth: availableWidth, columnGap: minWordGap },
-              ]}
-            >
-              {renderedTokens}
-            </View>
+            {renderedTokens}
           </View>
-        )}
+        </View>
         {!!romanLine && <Text style={styles.romanLineText}>{romanLine}</Text>}
       </View>
     );
@@ -488,7 +493,7 @@ export default function MushafPageView({
           style={styles.linesBox}
           onLayout={(e) => {
             const w = e.nativeEvent?.layout?.width;
-            const innerW = w ? Math.max(220, w - 12) : 0;
+            const innerW = w ? Math.max(220, w - 16) : 0;
             if (innerW && Math.abs(innerW - linesWidth) > 2) {
               setLinesWidth(innerW);
             }
