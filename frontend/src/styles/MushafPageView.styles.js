@@ -80,15 +80,12 @@ export default StyleSheet.create({
     color: '#dc2626',
   },
   linesBox: {
-    flex: 1,
-    flexGrow: 1,
     borderWidth: 1,
     borderColor: '#d9ccb2',
     borderRadius: 6,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 3,
     backgroundColor: '#fffef9',
-    justifyContent: 'space-between',
   },
   surahBanner: {
     alignItems: 'center',
@@ -130,10 +127,7 @@ export default StyleSheet.create({
     borderBottomColor: '#dfd3b9',
     width: '100%',
     justifyContent: 'center',
-    paddingVertical: 3,
-  },
-  mushafLineRowExpand: {
-    flex: 1,
+    paddingVertical: 2,
   },
   lineMeasureOuter: {
     width: '100%',
@@ -152,7 +146,7 @@ export default StyleSheet.create({
     flexDirection: 'row-reverse',
     justifyContent: 'center',
     alignItems: 'baseline',
-    columnGap: 10,
+    columnGap: 6,
   },
   lineFlexWrapped: {
     width: '100%',
@@ -160,8 +154,8 @@ export default StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'baseline',
-    columnGap: 7,
-    rowGap: 4,
+    columnGap: 5,
+    rowGap: 3,
   },
   romanLineText: {
     width: '100%',
@@ -177,8 +171,7 @@ export default StyleSheet.create({
     color: '#111827',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 2,
-    paddingHorizontal: 1,
+    paddingVertical: 1,
   },
   wordSpanSajdah: {
     color: '#0369a1',
@@ -201,8 +194,8 @@ export default StyleSheet.create({
     color: '#1b6b3c',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 2,
-    paddingHorizontal: 3,
+    paddingVertical: 1,
+    paddingHorizontal: 1,
   },
   ayahEndSajdah: {
     color: '#0284c7',

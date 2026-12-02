@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.37, gapFactor: 0.48, endBaseFactor: 0.4 };
+    return { charFactor: 0.35, gapFactor: 0.26, endBaseFactor: 0.38 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.43, gapFactor: 0.48, endBaseFactor: 0.44 };
+    return { charFactor: 0.4, gapFactor: 0.28, endBaseFactor: 0.42 };
   }
-  return { charFactor: 0.46, gapFactor: 0.48, endBaseFactor: 0.46 };
+  return { charFactor: 0.44, gapFactor: 0.3, endBaseFactor: 0.44 };
 }
 
 function estimateLineUnits(tokens = [], scriptType = 'indopak', fontFamily = DEFAULT_QURAN_FONT) {
@@ -127,16 +127,7 @@ export default function MushafPageView({
       );
 
   const canFillPageHeight = !isZoomedIn && !showRomanEnglish && minPageHeight > 0;
-  const totalRenderedRows =
-    mode === '13' && Array.isArray(pageData.rows)
-      ? Math.max(13, pageData.rows.length)
-      : Math.max(15, (pageData.lines?.length || 15) + (pageData.surahStarts?.length ? 2 : 0));
-  const heightCappedFontSize = canFillPageHeight
-    ? Math.max(13, Math.floor((Math.max(300, minPageHeight - 96) / totalRenderedRows) / 2.15))
-    : lineFontSize;
-  const balancedLineFontSize = isZoomedIn
-    ? lineFontSize
-    : Math.min(lineFontSize, heightCappedFontSize);
+  const balancedLineFontSize = lineFontSize;
 
   const renderSurahBanner = (surahNumber) => {
     const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
@@ -190,11 +181,16 @@ export default function MushafPageView({
         : baseLineFontSize;
 
     const effectiveLineHeight = Math.round(
-      effectiveLineFontSize * (mode === '13' ? 2.18 : 2.05)
+      effectiveLineFontSize * (mode === '13' ? 2.02 : 1.94)
     );
-    const minWordGap = Math.max(6, Math.round(effectiveLineFontSize * 0.38));
+    const minWordGap = Math.max(3, Math.round(effectiveLineFontSize * 0.2));
 
-    const isShortEndingLine = !isZoomedIn && tokens.length <= 2 && lineUnits < maxUnits * 0.45;
+    const expectedLineWidth = lineUnits * effectiveLineFontSize;
+    const isShortEndingLine =
+      !isZoomedIn &&
+      (tokens.length <= 3 ||
+        expectedLineWidth < availableWidth * 0.8 ||
+        lineUnits < maxUnits * 0.55);
     const romanLine = showRomanEnglish
       ? tokens
           .filter((t) => !t.isEndMarker && t.roman)
@@ -317,10 +313,7 @@ export default function MushafPageView({
     return (
       <View
         key={lineKey}
-        style={[
-          styles.mushafLineRow,
-          canFillPageHeight && styles.mushafLineRowExpand,
-        ]}
+        style={styles.mushafLineRow}
       >
         {isZoomedIn ? (
           <View style={styles.lineFlexWrapped}>{renderedTokens}</View>
