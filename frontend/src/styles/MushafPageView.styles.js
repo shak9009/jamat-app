@@ -23,6 +23,7 @@ export default StyleSheet.create({
     paddingHorizontal: 8,
     paddingTop: 8,
     paddingBottom: 6,
+    overflow: 'hidden',
   },
   pageHeader: {
     flexDirection: 'row',
@@ -130,7 +131,7 @@ export default StyleSheet.create({
     paddingVertical: 2,
   },
   lineMeasureOuter: {
-    width: '100%',
+    alignSelf: 'center',
     flexDirection: 'row',
     justifyContent: 'center',
     overflow: 'visible',
@@ -171,7 +172,8 @@ export default StyleSheet.create({
     color: '#111827',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 1,
+    paddingVertical: 2,
+    paddingHorizontal: 2,
   },
   wordSpanSajdah: {
     color: '#0369a1',
@@ -194,8 +196,8 @@ export default StyleSheet.create({
     color: '#1b6b3c',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 1,
-    paddingHorizontal: 1,
+    paddingVertical: 2,
+    paddingHorizontal: 2,
   },
   ayahEndSajdah: {
     color: '#0284c7',
