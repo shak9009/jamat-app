@@ -102,6 +102,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [tafseerTarget, setTafseerTarget] = useState(null);
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
+  const [favoriteAyahs, setFavoriteAyahs] = useState({});
   const [mushaf15Pages, setMushaf15Pages] = useState([]);
   const [mushaf13Pages, setMushaf13Pages] = useState([]);
   const [loadingMushaf, setLoadingMushaf] = useState(false);
@@ -278,13 +279,14 @@ function SurahDetailScreenComponent({ route, navigation }) {
         setSurahFontStyle(savedCalligraphy);
       }
 
-      const [savedReciter, savedTafseer, savedMistakes, savedRate, savedScript, savedRoman] = await Promise.all([
+      const [savedReciter, savedTafseer, savedMistakes, savedRate, savedScript, savedRoman, savedFavs] = await Promise.all([
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
         loadHifzMistakes(),
         quranAudioService.loadSavedPlaybackRate(),
         AsyncStorage.getItem(QURAN_SCRIPT_STORAGE_KEY),
         AsyncStorage.getItem(ROMAN_ENGLISH_STORAGE_KEY),
+        AsyncStorage.getItem('quran_favorite_ayahs_v1'),
       ]);
 
       if (savedReciter) setSelectedReciter(savedReciter);
@@ -293,13 +295,24 @@ function SurahDetailScreenComponent({ route, navigation }) {
       if (savedRate) setPlaybackRate(savedRate);
       if (savedScript === 'uthmani' || savedScript === 'indopak') setScriptType(savedScript);
       if (savedRoman !== null) setShowRomanEnglish(savedRoman === 'true');
+      if (savedFavs) {
+        try {
+          const parsedFavs = JSON.parse(savedFavs);
+          if (parsedFavs && typeof parsedFavs === 'object' && !Array.isArray(parsedFavs)) {
+            setFavoriteAyahs(parsedFavs);
+          }
+        } catch (_) {}
+      }
     } catch (_) { }
   };
 
   const updateScriptType = async (nextScript) => {
     setScriptType(nextScript);
+    const nextFont = nextScript === 'uthmani' ? 'Amiri-Regular' : 'IndoPak-Nastaleeq';
+    setSelectedFont(nextFont);
     try {
       await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, nextScript);
+      await AsyncStorage.setItem('quran_arabic_font_family', nextFont);
     } catch (_) { }
   };
 
@@ -335,6 +348,33 @@ function SurahDetailScreenComponent({ route, navigation }) {
       ayahNumber,
     });
     setMistakesState(next);
+  };
+
+  const handleToggleFavoriteAyah = async (ayahNumber) => {
+    const favKey = makeAyahMistakeKey(surahNumber, ayahNumber);
+    const nextFavs = { ...(favoriteAyahs || {}) };
+    const adding = !nextFavs[favKey];
+    if (adding) {
+      nextFavs[favKey] = {
+        surahNumber,
+        surahName,
+        ayahNumber,
+        savedAt: new Date().toISOString(),
+      };
+    } else {
+      delete nextFavs[favKey];
+    }
+    setFavoriteAyahs(nextFavs);
+    try {
+      await AsyncStorage.setItem('quran_favorite_ayahs_v1', JSON.stringify(nextFavs));
+    } catch (_) {}
+    Toast.show({
+      type: 'success',
+      text1: adding ? 'Added to Favorites' : 'Removed from Favorites',
+      text2: `${surahName} (${surahNumber}:${ayahNumber})`,
+      position: 'top',
+      visibilityTime: 1800,
+    });
   };
 
   const handleClearSurahMistakes = async () => {
@@ -739,9 +779,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const renderAyahItem = ({ item }) => {
     const isThisAyahActive = playingAyahNumber === item.numberInSurah;
     const isThisAyahPlaying = isThisAyahActive && audioStatus.isPlaying;
-    const isAyahMarked = Boolean(
-      mistakesState?.ayahs?.[makeAyahMistakeKey(surahNumber, item.numberInSurah)]
-    );
+    const ayahKey = makeAyahMistakeKey(surahNumber, item.numberInSurah);
+    const isAyahMarked = Boolean(mistakesState?.ayahs?.[ayahKey]);
+    const isAyahFavorited = Boolean(favoriteAyahs?.[ayahKey]);
     const isSajdah = isSajdahAyah(surahNumber, item.numberInSurah);
 
     return (
@@ -763,7 +803,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 isThisAyahActive && styles.ayahBadgeActive,
                 isAyahMarked && styles.ayahBadgeMistake,
               ]}
-              onPress={() => handleToggleAyahMistake({ ayahNumber: item.numberInSurah })}
+              onPress={() =>
+                hifzMode
+                  ? handleToggleAyahMistake({ ayahNumber: item.numberInSurah })
+                  : handlePlayAyahAudio(item)
+              }
               activeOpacity={0.7}
             >
               <Text
@@ -820,18 +864,33 @@ function SurahDetailScreenComponent({ route, navigation }) {
               </TouchableOpacity>
             ) : null}
 
-            {/* Hifz Mistake Mark Ayah Toggle */}
+            {/* Favorite Ayah Toggle (saved separately from Hifz mistakes) */}
             <TouchableOpacity
-              onPress={() => handleToggleAyahMistake({ ayahNumber: item.numberInSurah })}
+              onPress={() => handleToggleFavoriteAyah(item.numberInSurah)}
               style={styles.ayahIconBtn}
               activeOpacity={0.6}
             >
               <Ionicons
-                name={isAyahMarked ? 'bookmark' : 'bookmark-outline'}
-                size={18}
-                color={isAyahMarked ? '#dc2626' : '#555'}
+                name={isAyahFavorited ? 'heart' : 'heart-outline'}
+                size={19}
+                color={isAyahFavorited ? '#e11d48' : '#555'}
               />
             </TouchableOpacity>
+
+            {/* Hifz Mistake Mark Ayah Toggle */}
+            {(hifzMode || isAyahMarked) && (
+              <TouchableOpacity
+                onPress={() => handleToggleAyahMistake({ ayahNumber: item.numberInSurah })}
+                style={styles.ayahIconBtn}
+                activeOpacity={0.6}
+              >
+                <Ionicons
+                  name={isAyahMarked ? 'alert-circle' : 'alert-circle-outline'}
+                  size={19}
+                  color={isAyahMarked ? '#dc2626' : '#888'}
+                />
+              </TouchableOpacity>
+            )}
 
             {/* Tafseer Ibn Kathir */}
             <TouchableOpacity

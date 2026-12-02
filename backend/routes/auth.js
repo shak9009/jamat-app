@@ -3,8 +3,197 @@ const crypto = require('crypto');
 const { supabase } = require('../config/supabaseClient');
 const { sendResetOtpEmail } = require('../services/emailService');
 
+const GOOGLE_OAUTH_STATES = new Map();
+
+function pruneOAuthStates() {
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  for (const [k, v] of GOOGLE_OAUTH_STATES.entries()) {
+    if (!v || v.createdAt < cutoff) {
+      GOOGLE_OAUTH_STATES.delete(k);
+    }
+  }
+}
+
 module.exports = function() {
   const router = express.Router();
+
+  // ------------------------------------------------------------------
+  // API: Google OAuth Callback Relay (works over HTTPS in existing APK + deep link)
+  // ------------------------------------------------------------------
+  router.get('/google-callback', (req, res) => {
+    const state = String(req.query.state || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jamait App Sign-In</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f4f9f5; color: #0a3d1f; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; text-align: center; }
+    .card { background: #fff; border-radius: 18px; padding: 28px 22px; max-width: 360px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); border: 1px solid #d7e7dc; }
+    h2 { margin: 0 0 10px; font-size: 20px; }
+    p { margin: 0; color: #555; font-size: 14px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="title">Completing Google Sign-In...</h2>
+    <p id="desc">Please wait a moment.</p>
+  </div>
+  <script>
+    (function () {
+      var hash = window.location.hash ? window.location.hash.substring(1) : '';
+      var query = window.location.search ? window.location.search.substring(1) : '';
+      var hashParams = new URLSearchParams(hash);
+      var queryParams = new URLSearchParams(query);
+      var accessToken = hashParams.get('access_token') || queryParams.get('access_token');
+      var refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+      var err = hashParams.get('error_description') || queryParams.get('error_description') || queryParams.get('error');
+      var state = ${JSON.stringify(state)};
+
+      if (err) {
+        document.getElementById('title').textContent = 'Google Sign-In Cancelled';
+        document.getElementById('desc').textContent = err;
+        return;
+      }
+
+      if (accessToken && refreshToken && state) {
+        fetch('/api/google-complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state: state, access_token: accessToken, refresh_token: refreshToken })
+        }).then(function () {
+          document.getElementById('title').textContent = 'Google Sign-In Successful!';
+          document.getElementById('desc').textContent = 'You can now switch back to the Jamait App.';
+          try {
+            window.location.href = 'jamaitapp://auth/callback#access_token=' + encodeURIComponent(accessToken) + '&refresh_token=' + encodeURIComponent(refreshToken);
+          } catch (e) {}
+        }).catch(function () {
+          document.getElementById('title').textContent = 'Connection Issue';
+          document.getElementById('desc').textContent = 'Please switch back to Jamait App and retry.';
+        });
+      } else {
+        document.getElementById('title').textContent = 'No Login Session Found';
+        document.getElementById('desc').textContent = 'Please return to Jamait App and try Google Sign-In again.';
+      }
+    })();
+  </script>
+</body>
+</html>`);
+  });
+
+  router.post('/google-complete', (req, res) => {
+    const { state, access_token, refresh_token } = req.body || {};
+    if (!state || !access_token || !refresh_token) {
+      return res.status(400).json({ error: 'Invalid OAuth payload' });
+    }
+    pruneOAuthStates();
+    GOOGLE_OAUTH_STATES.set(String(state), {
+      access_token,
+      refresh_token,
+      createdAt: Date.now(),
+    });
+    res.json({ success: true });
+  });
+
+  router.get('/google-status', (req, res) => {
+    const state = String(req.query.state || '');
+    pruneOAuthStates();
+    const hit = GOOGLE_OAUTH_STATES.get(state);
+    if (!hit) {
+      return res.json({ ready: false });
+    }
+    GOOGLE_OAUTH_STATES.delete(state);
+    res.json({
+      ready: true,
+      access_token: hit.access_token,
+      refresh_token: hit.refresh_token,
+    });
+  });
+
+  // ------------------------------------------------------------------
+  // API: Complete Profile After Login (Phone & Occupation mandatory, Email optional)
+  // ------------------------------------------------------------------
+  router.post('/complete-profile', async (req, res) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.split(' ')[1] : null;
+    if (!token) return res.status(401).json({ error: 'Missing authorization token' });
+
+    const { name, phone, occupation, email } = req.body || {};
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    const cleanOccupation = String(occupation || '').trim();
+    const cleanName = String(name || '').trim();
+    const cleanEmail = email && String(email).trim() ? String(email).trim().toLowerCase() : null;
+
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Full name is required.' });
+    }
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      return res.status(400).json({ error: 'Valid 10-digit mobile number is mandatory.' });
+    }
+    if (!cleanOccupation) {
+      return res.status(400).json({ error: 'Occupation is mandatory.' });
+    }
+
+    try {
+      const { data: userData, error: userErr } = await supabase.auth.getUser(token);
+      if (userErr || !userData?.user) {
+        return res.status(401).json({ error: 'Invalid or expired session' });
+      }
+      const uid = userData.user.id;
+
+      // Check phone uniqueness excluding current user
+      const { data: existingPhone } = await supabase
+        .from('users')
+        .select('id')
+        .eq('phone', cleanPhone)
+        .neq('id', uid)
+        .limit(1);
+
+      if (existingPhone && existingPhone.length > 0) {
+        return res.status(400).json({ error: 'This mobile number is already linked to another account.' });
+      }
+
+      const { data: existingRow } = await supabase
+        .from('users')
+        .select('role, email')
+        .eq('id', uid)
+        .maybeSingle();
+
+      const resolvedEmail =
+        cleanEmail ||
+        existingRow?.email ||
+        userData.user.email ||
+        `${cleanPhone}@phone.jamaitapp.local`;
+
+      const { error: upsertErr } = await supabase.from('users').upsert({
+        id: uid,
+        name: cleanName,
+        phone: cleanPhone,
+        occupation: cleanOccupation,
+        email: resolvedEmail,
+        role: existingRow?.role || userData.user.user_metadata?.role || 'user',
+      });
+
+      if (upsertErr) throw upsertErr;
+
+      try {
+        await supabase.auth.admin.updateUserById(uid, {
+          user_metadata: {
+            ...(userData.user.user_metadata || {}),
+            name: cleanName,
+            phone: cleanPhone,
+            occupation: cleanOccupation,
+          },
+        });
+      } catch (_) {}
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Complete profile error:', err);
+      res.status(500).json({ error: err.message || 'Failed to save profile details.' });
+    }
+  });
 
   // ------------------------------------------------------------------
   // API: Send OTP
@@ -181,14 +370,18 @@ module.exports = function() {
   });
 
   // ------------------------------------------------------------------
-  // API: Direct Register (No OTP Required)
+  // API: Direct Register (No OTP Required; Email is optional)
   // ------------------------------------------------------------------
   router.post('/register', async (req, res) => {
     const { phone, name, email, aadhaar, password, occupation } = req.body;
 
-    if (!phone || !name || !email || !aadhaar || !password || !occupation || !occupation.trim()) {
-      return res.status(400).json({ error: 'All fields including Occupation are required' });
+    if (!phone || !name || !aadhaar || !password || !occupation || !occupation.trim()) {
+      return res.status(400).json({ error: 'Name, Mobile Number, Aadhaar, Occupation, and Password are required' });
     }
+
+    const cleanEmail = email && String(email).trim()
+      ? String(email).trim().toLowerCase()
+      : `${phone.trim()}@phone.jamaitapp.local`;
 
     try {
       // Check phone existence
@@ -197,10 +390,12 @@ module.exports = function() {
         return res.status(400).json({ error: 'This phone number is already registered. Please login.' });
       }
 
-      // Check email existence
-      const { data: emailQuery } = await supabase.from('users').select('id').eq('email', email.toLowerCase().trim()).limit(1);
-      if (emailQuery && emailQuery.length > 0) {
-        return res.status(400).json({ error: 'This email address is already registered. Please login.' });
+      // Check real email existence if provided
+      if (email && String(email).trim()) {
+        const { data: emailQuery } = await supabase.from('users').select('id').eq('email', cleanEmail).limit(1);
+        if (emailQuery && emailQuery.length > 0) {
+          return res.status(400).json({ error: 'This email address is already registered. Please login.' });
+        }
       }
 
       // Check aadhaar existence
@@ -213,7 +408,7 @@ module.exports = function() {
 
       // Create Supabase Auth user
       const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-        email: email.toLowerCase().trim(),
+        email: cleanEmail,
         password: password,
         email_confirm: true,
         user_metadata: {
@@ -227,7 +422,7 @@ module.exports = function() {
 
       if (authError) {
         if (authError.message.includes('already registered') || authError.status === 422) {
-          return res.status(400).json({ error: 'This email address is already registered. Please login.' });
+          return res.status(400).json({ error: 'This account is already registered. Please login.' });
         }
         throw authError;
       }
@@ -237,7 +432,7 @@ module.exports = function() {
         await supabase.from('users').upsert({
           id: authData.user.id,
           name: name.trim(),
-          email: email.toLowerCase().trim(),
+          email: cleanEmail,
           phone: phone.trim(),
           aadhaar: aadhaar.trim(),
           occupation: occupation.trim(),
@@ -248,7 +443,7 @@ module.exports = function() {
           await supabase.from('users').upsert({
             id: authData.user.id,
             name: name.trim(),
-            email: email.toLowerCase().trim(),
+            email: cleanEmail,
             phone: phone.trim(),
             aadhaar: aadhaar.trim(),
             role: 'user'

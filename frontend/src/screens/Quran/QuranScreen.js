@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -47,7 +47,6 @@ import {
   adjustMistakeCount,
   adjustManualMistakeCount,
   clearAllHifzMistakes,
-  getSurahMistakeCount,
   getTotalMistakeCount,
 } from '../../services/hifzStorageService';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
@@ -61,6 +60,208 @@ function formatTime(seconds) {
   const s = Math.floor(seconds % 60);
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
+
+const DailyQuranSlider = memo(function DailyQuranSlider({
+  slides,
+  sliderWidth,
+  onLayoutWidth,
+  selectedTranslations,
+  surahFontStyle,
+  onPressSlide,
+}) {
+  const sliderRef = useRef(null);
+  const currentSlideIndexRef = useRef(0);
+  const slidesRef = useRef(slides);
+  slidesRef.current = slides;
+  const sliderWidthRef = useRef(sliderWidth);
+  sliderWidthRef.current = sliderWidth;
+
+  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+  const [slideTranslationsMap, setSlideTranslationsMap] = useState({});
+
+  useEffect(() => {
+    const sliderTimer = setInterval(() => {
+      const total = slidesRef.current?.length || 1;
+      const nextIndex = (currentSlideIndexRef.current + 1) % total;
+      currentSlideIndexRef.current = nextIndex;
+      setCurrentSlideIndex(nextIndex);
+      if (sliderRef.current && sliderWidthRef.current > 0) {
+        sliderRef.current.scrollTo({
+          x: nextIndex * sliderWidthRef.current,
+          animated: true,
+        });
+      }
+    }, 6000);
+    return () => clearInterval(sliderTimer);
+  }, []);
+
+  useEffect(() => {
+    const extraIds = selectedTranslations.filter((id) => id !== 'en.sahih');
+    const activeSlide = slides[currentSlideIndex];
+    if (!extraIds.length || !activeSlide?.surahNumber || !activeSlide?.ayahNumber) return;
+
+    const slideKey = `${activeSlide.surahNumber}:${activeSlide.ayahNumber}`;
+    const alreadyFetched = extraIds.every((id) => Boolean(slideTranslationsMap[slideKey]?.[id]));
+    if (alreadyFetched) return;
+
+    fetchAyahTranslations(activeSlide.surahNumber, activeSlide.ayahNumber, extraIds)
+      .then((res) => {
+        if (res && Object.keys(res).length > 0) {
+          setSlideTranslationsMap((prev) => ({
+            ...prev,
+            [slideKey]: {
+              ...(prev[slideKey] || {}),
+              ...res,
+            },
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [currentSlideIndex, slides, selectedTranslations, slideTranslationsMap]);
+
+  return (
+    <View
+      style={styles.sliderWrapper}
+      onLayout={(e) => {
+        const innerWidth = Math.floor(e.nativeEvent.layout.width) - 2;
+        if (innerWidth > 0 && Math.abs(innerWidth - sliderWidth) > 0.5) {
+          onLayoutWidth(innerWidth);
+        }
+      }}
+    >
+      <ScrollView
+        ref={sliderRef}
+        horizontal
+        pagingEnabled
+        snapToInterval={sliderWidth}
+        decelerationRate="fast"
+        disableIntervalMomentum
+        showsHorizontalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onMomentumScrollEnd={(e) => {
+          const contentOffsetX = e.nativeEvent.contentOffset.x;
+          const currentIndex = Math.round(contentOffsetX / (sliderWidth || 1));
+          if (currentIndex >= 0 && currentIndex < slides.length) {
+            currentSlideIndexRef.current = currentIndex;
+            if (currentIndex !== currentSlideIndex) {
+              setCurrentSlideIndex(currentIndex);
+            }
+          }
+        }}
+        style={{ width: sliderWidth }}
+      >
+        {slides.map((slide) => (
+          <TouchableOpacity
+            key={slide.id}
+            style={[styles.slideCard, { width: sliderWidth }]}
+            activeOpacity={0.9}
+            onPress={() => onPressSlide(slide)}
+          >
+            <View>
+              <View style={styles.slideHeaderRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                  <View style={[styles.slideBadge, { backgroundColor: slide.badgeColor }]}>
+                    <Text style={[styles.slideBadgeText, { color: slide.badgeTextColor }]}>
+                      {slide.badge}
+                    </Text>
+                  </View>
+                  <View style={styles.slideRefChip}>
+                    <Text style={styles.slideRefChipText}>
+                      {slide.surahNumber}:{slide.ayahNumber || 1}
+                    </Text>
+                  </View>
+                </View>
+                <View style={[styles.slideIconWrap, { backgroundColor: slide.iconBg }]}>
+                  <Ionicons name={slide.icon} size={18} color={slide.iconColor} />
+                </View>
+              </View>
+
+              <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
+              <Text style={styles.slideTitle}>{slide.title}</Text>
+
+              <View style={styles.slideMeaningBox}>
+                <Text style={styles.slideMeaningLabel}>Meaning</Text>
+                {(() => {
+                  const slideKey = `${slide.surahNumber}:${slide.ayahNumber || 1}`;
+                  const items = selectedTranslations
+                    .map((edId) => {
+                      const meta = QURAN_TRANSLATIONS.find((t) => t.id === edId);
+                      const textValue =
+                        edId === 'en.sahih'
+                          ? slide.meaning || slide.subtitle
+                          : slideTranslationsMap[slideKey]?.[edId];
+                      return textValue ? { edId, meta, textValue } : null;
+                    })
+                    .filter(Boolean);
+
+                  if (items.length === 0) {
+                    return (
+                      <Text style={styles.slideMeaningText}>
+                        {slide.meaning || slide.subtitle}
+                      </Text>
+                    );
+                  }
+
+                  return items.map(({ edId, meta, textValue }) => (
+                    <View key={edId} style={{ marginTop: items.length > 1 ? 4 : 0 }}>
+                      {items.length > 1 && meta && (
+                        <Text style={styles.slideMeaningLangTag}>{meta.shortLabel}</Text>
+                      )}
+                      <Text
+                        style={[
+                          styles.slideMeaningText,
+                          meta?.isRTL && { textAlign: 'right', writingDirection: 'rtl' },
+                        ]}
+                      >
+                        {textValue}
+                      </Text>
+                    </View>
+                  ));
+                })()}
+              </View>
+            </View>
+
+            <View style={styles.slideFooterRow}>
+              <View style={styles.slideActionBtn}>
+                <Text style={styles.slideActionBtnText}>{slide.buttonText}</Text>
+                <Ionicons name="arrow-forward" size={14} color="#1b6b3c" style={{ marginLeft: 4 }} />
+              </View>
+              <View style={styles.slideSurahMetaRow}>
+                {(() => {
+                  const slideCalligraphy = getSurahCalligraphyProps(slide.surahNumber, surahFontStyle);
+                  return (
+                    <Text
+                      style={[styles.slideCalligraphyName, { fontFamily: slideCalligraphy.fontFamily }]}
+                      allowFontScaling={false}
+                    >
+                      {slideCalligraphy.text}
+                    </Text>
+                  );
+                })()}
+                <Text style={styles.slideSurahMeta}>
+                  {slide.surahName} ({slide.surahNumber}:{slide.ayahNumber || 1})
+                </Text>
+              </View>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* Pagination Dots */}
+      <View style={styles.pagination}>
+        {slides.map((_, i) => (
+          <View
+            key={i}
+            style={[
+              styles.dot,
+              i === currentSlideIndex && styles.activeDot,
+            ]}
+          />
+        ))}
+      </View>
+    </View>
+  );
+});
 
 function QuranScreenComponent({ navigation }) {
   const { width: windowWidth } = useWindowDimensions();
@@ -83,15 +284,7 @@ function QuranScreenComponent({ navigation }) {
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
-  const slidesRef = useRef(slides);
-  slidesRef.current = slides;
   const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
-  const [slideTranslationsMap, setSlideTranslationsMap] = useState({});
-  const sliderRef = useRef(null);
-  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
-  const currentSlideIndexRef = useRef(0);
-  const sliderWidthRef = useRef(sliderWidth);
-  sliderWidthRef.current = sliderWidth;
 
   // Audio player state
   const [audioStatus, setAudioStatus] = useState({
@@ -144,22 +337,7 @@ function QuranScreenComponent({ navigation }) {
       }
     });
 
-    // Auto-advance the slider every 4 seconds using exact measured width
-    const sliderTimer = setInterval(() => {
-      const total = slidesRef.current?.length || 1;
-      const nextIndex = (currentSlideIndexRef.current + 1) % total;
-      currentSlideIndexRef.current = nextIndex;
-      setCurrentSlideIndex(nextIndex);
-      if (sliderRef.current && sliderWidthRef.current > 0) {
-        sliderRef.current.scrollTo({
-          x: nextIndex * sliderWidthRef.current,
-          animated: true,
-        });
-      }
-    }, 4000);
-
     return () => {
-      clearInterval(sliderTimer);
       if (typeof focusUnsub === 'function') {
         focusUnsub();
       }
@@ -168,28 +346,6 @@ function QuranScreenComponent({ navigation }) {
       }
     };
   }, []);
-
-  // Load extra selected translations for the active slide so slider reflects multiple translations too
-  useEffect(() => {
-    const extraIds = selectedTranslations.filter((id) => id !== 'en.sahih');
-    const activeSlide = slides[currentSlideIndex];
-    if (!extraIds.length || !activeSlide?.surahNumber || !activeSlide?.ayahNumber) return;
-
-    const slideKey = `${activeSlide.surahNumber}:${activeSlide.ayahNumber}`;
-    fetchAyahTranslations(activeSlide.surahNumber, activeSlide.ayahNumber, extraIds)
-      .then((res) => {
-        if (res && Object.keys(res).length > 0) {
-          setSlideTranslationsMap((prev) => ({
-            ...prev,
-            [slideKey]: {
-              ...(prev[slideKey] || {}),
-              ...res,
-            },
-          }));
-        }
-      })
-      .catch(() => {});
-  }, [currentSlideIndex, slides, selectedTranslations]);
 
   const loadSavedState = async () => {
     try {
@@ -295,30 +451,45 @@ function QuranScreenComponent({ navigation }) {
   };
 
   const currentBookmarks = Array.isArray(bookmarks) ? bookmarks : [];
-  const filteredSurahs = (SURAHS_LIST || []).filter((surah) => {
-    if (selectedFilter === 'meccan' && surah.revelationType !== 'Meccan') return false;
-    if (selectedFilter === 'medinan' && surah.revelationType !== 'Medinan') return false;
-    if (selectedFilter === 'bookmarked' && !currentBookmarks.includes(surah.number)) return false;
+  const surahMistakeCountsMap = useMemo(() => {
+    const map = {};
+    Object.values(mistakesState?.words || {}).forEach((v) => {
+      const s = Number(v?.surahNumber);
+      if (s) map[s] = (map[s] || 0) + (Number(v?.count) || 1);
+    });
+    Object.values(mistakesState?.ayahs || {}).forEach((v) => {
+      const s = Number(v?.surahNumber);
+      if (s) map[s] = (map[s] || 0) + (Number(v?.count) || 1);
+    });
+    return map;
+  }, [mistakesState]);
 
-    if (searchQuery.trim()) {
-      const query = searchQuery.trim().toLowerCase();
-      const matchNumber = String(surah.number) === query;
-      const matchEnglish = surah.englishName?.toLowerCase().includes(query);
-      const matchTrans = surah.englishNameTranslation?.toLowerCase().includes(query);
-      const matchArabic = surah.name?.includes(query);
-      return matchNumber || matchEnglish || matchTrans || matchArabic;
-    }
+  const filteredSurahs = useMemo(() => {
+    return (SURAHS_LIST || []).filter((surah) => {
+      if (selectedFilter === 'meccan' && surah.revelationType !== 'Meccan') return false;
+      if (selectedFilter === 'medinan' && surah.revelationType !== 'Medinan') return false;
+      if (selectedFilter === 'bookmarked' && !currentBookmarks.includes(surah.number)) return false;
 
-    return true;
-  });
+      if (searchQuery.trim()) {
+        const query = searchQuery.trim().toLowerCase();
+        const matchNumber = String(surah.number) === query;
+        const matchEnglish = surah.englishName?.toLowerCase().includes(query);
+        const matchTrans = surah.englishNameTranslation?.toLowerCase().includes(query);
+        const matchArabic = surah.name?.includes(query);
+        return matchNumber || matchEnglish || matchTrans || matchArabic;
+      }
 
-  const renderSurahItem = ({ item }) => {
+      return true;
+    });
+  }, [selectedFilter, currentBookmarks, searchQuery]);
+
+  const renderSurahItem = useCallback(({ item }) => {
     const audioUrl = getSurahAudioUrl(item.number, selectedReciter);
     const isThisPlaying = audioStatus.url === audioUrl && audioStatus.isPlaying;
     const isThisBuffering = audioStatus.url === audioUrl && audioStatus.isBuffering;
     const isBookmarked = currentBookmarks.includes(item.number);
     const surahCalligraphy = getSurahCalligraphyProps(item.number, surahFontStyle);
-    const surahMistakeCount = getSurahMistakeCount(mistakesState, item.number);
+    const surahMistakeCount = surahMistakeCountsMap[item.number] || 0;
 
     return (
       <TouchableOpacity
@@ -402,151 +573,18 @@ function QuranScreenComponent({ navigation }) {
         </View>
       </TouchableOpacity>
     );
-  };
+  }, [selectedReciter, audioStatus.url, audioStatus.isPlaying, audioStatus.isBuffering, currentBookmarks, surahFontStyle, surahMistakeCountsMap, navigation]);
 
   const renderHeader = () => (
     <View style={styles.headerContainer}>
-      {/* Top Slider Card */}
-      <View
-        style={styles.sliderWrapper}
-        onLayout={(e) => {
-          const innerWidth = Math.floor(e.nativeEvent.layout.width) - 2; // subtract 1px border on left & right
-          if (innerWidth > 0 && Math.abs(innerWidth - sliderWidth) > 0.5) {
-            setSliderWidth(innerWidth);
-          }
-        }}
-      >
-        <ScrollView
-          ref={sliderRef}
-          horizontal
-          pagingEnabled
-          snapToInterval={sliderWidth}
-          decelerationRate="fast"
-          disableIntervalMomentum
-          showsHorizontalScrollIndicator={false}
-          scrollEventThrottle={16}
-          onMomentumScrollEnd={(e) => {
-            const contentOffsetX = e.nativeEvent.contentOffset.x;
-            const currentIndex = Math.round(contentOffsetX / (sliderWidth || 1));
-            if (currentIndex >= 0 && currentIndex < slides.length) {
-              currentSlideIndexRef.current = currentIndex;
-              if (currentIndex !== currentSlideIndex) {
-                setCurrentSlideIndex(currentIndex);
-              }
-            }
-          }}
-          style={{ width: sliderWidth }}
-        >
-          {slides.map((slide) => (
-            <TouchableOpacity
-              key={slide.id}
-              style={[styles.slideCard, { width: sliderWidth }]}
-              activeOpacity={0.9}
-              onPress={() => handleOpenSlideSurah(slide)}
-            >
-              <View>
-                <View style={styles.slideHeaderRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-                    <View style={[styles.slideBadge, { backgroundColor: slide.badgeColor }]}>
-                      <Text style={[styles.slideBadgeText, { color: slide.badgeTextColor }]}>
-                        {slide.badge}
-                      </Text>
-                    </View>
-                    <View style={styles.slideRefChip}>
-                      <Text style={styles.slideRefChipText}>
-                        {slide.surahNumber}:{slide.ayahNumber || 1}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={[styles.slideIconWrap, { backgroundColor: slide.iconBg }]}>
-                    <Ionicons name={slide.icon} size={18} color={slide.iconColor} />
-                  </View>
-                </View>
-
-                <Text style={styles.slideArabicText}>{slide.arabicText}</Text>
-                <Text style={styles.slideTitle}>{slide.title}</Text>
-
-                <View style={styles.slideMeaningBox}>
-                  <Text style={styles.slideMeaningLabel}>Meaning</Text>
-                  {(() => {
-                    const slideKey = `${slide.surahNumber}:${slide.ayahNumber || 1}`;
-                    const items = selectedTranslations
-                      .map((edId) => {
-                        const meta = QURAN_TRANSLATIONS.find((t) => t.id === edId);
-                        const textValue =
-                          edId === 'en.sahih'
-                            ? slide.meaning || slide.subtitle
-                            : slideTranslationsMap[slideKey]?.[edId];
-                        return textValue ? { edId, meta, textValue } : null;
-                      })
-                      .filter(Boolean);
-
-                    if (items.length === 0) {
-                      return (
-                        <Text style={styles.slideMeaningText}>
-                          {slide.meaning || slide.subtitle}
-                        </Text>
-                      );
-                    }
-
-                    return items.map(({ edId, meta, textValue }) => (
-                      <View key={edId} style={{ marginTop: items.length > 1 ? 4 : 0 }}>
-                        {items.length > 1 && meta && (
-                          <Text style={styles.slideMeaningLangTag}>{meta.shortLabel}</Text>
-                        )}
-                        <Text
-                          style={[
-                            styles.slideMeaningText,
-                            meta?.isRTL && { textAlign: 'right', writingDirection: 'rtl' },
-                          ]}
-                        >
-                          {textValue}
-                        </Text>
-                      </View>
-                    ));
-                  })()}
-                </View>
-              </View>
-
-              <View style={styles.slideFooterRow}>
-                <View style={styles.slideActionBtn}>
-                  <Text style={styles.slideActionBtnText}>{slide.buttonText}</Text>
-                  <Ionicons name="arrow-forward" size={14} color="#1b6b3c" style={{ marginLeft: 4 }} />
-                </View>
-                <View style={styles.slideSurahMetaRow}>
-                  {(() => {
-                    const slideCalligraphy = getSurahCalligraphyProps(slide.surahNumber, surahFontStyle);
-                    return (
-                      <Text
-                        style={[styles.slideCalligraphyName, { fontFamily: slideCalligraphy.fontFamily }]}
-                        allowFontScaling={false}
-                      >
-                        {slideCalligraphy.text}
-                      </Text>
-                    );
-                  })()}
-                  <Text style={styles.slideSurahMeta}>
-                    {slide.surahName} ({slide.surahNumber}:{slide.ayahNumber || 1})
-                  </Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* Pagination Dots */}
-        <View style={styles.pagination}>
-          {slides.map((_, i) => (
-            <View
-              key={i}
-              style={[
-                styles.dot,
-                i === currentSlideIndex && styles.activeDot,
-              ]}
-            />
-          ))}
-        </View>
-      </View>
+      <DailyQuranSlider
+        slides={slides}
+        sliderWidth={sliderWidth}
+        onLayoutWidth={setSliderWidth}
+        selectedTranslations={selectedTranslations}
+        surahFontStyle={surahFontStyle}
+        onPressSlide={handleOpenSlideSurah}
+      />
 
       {/* Last Read Quick Jump Pill */}
       {!!(lastRead && lastRead.englishName) ? (
@@ -663,7 +701,7 @@ function QuranScreenComponent({ navigation }) {
           onPress={() => setShowMistakesModal(true)}
           activeOpacity={0.75}
         >
-          <Ionicons name="bookmark" size={13} color="#dc2626" />
+          <Ionicons name="alert-circle" size={14} color="#dc2626" />
           <Text style={styles.totalMistakesTipText}>
             {getTotalMistakeCount(mistakesState)} Hifz mistake{getTotalMistakeCount(mistakesState) === 1 ? '' : 's'} counted & saved (Tap to view)
           </Text>
@@ -682,6 +720,10 @@ function QuranScreenComponent({ navigation }) {
         ListHeaderComponent={renderHeader()}
         contentContainerStyle={[styles.listContent, audioStatus?.url ? { paddingBottom: 110 } : null]}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={true}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="search-outline" size={48} color="#ccc" />

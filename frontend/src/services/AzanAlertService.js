@@ -77,6 +77,10 @@ export async function setAzanAlertEnabled(enabled) {
       await stopAzanSound();
     }
     notifyListeners();
+    try {
+      const { scheduleAzanNotifications } = require('./NotificationService');
+      scheduleAzanNotifications(null, enabled, null).catch(() => {});
+    } catch (_) {}
     return enabled;
   } catch (e) {
     return false;
@@ -102,6 +106,10 @@ export async function setAzanAlertOffset(minutes) {
   try {
     await AsyncStorage.setItem(STORAGE_KEY_OFFSET, String(minutes));
     notifyListeners();
+    try {
+      const { scheduleAzanNotifications } = require('./NotificationService');
+      scheduleAzanNotifications(null, null, minutes).catch(() => {});
+    } catch (_) {}
     return minutes;
   } catch (e) {
     return 2;

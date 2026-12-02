@@ -8,6 +8,7 @@ import { useRefresh } from '../../context/RefreshContext';
 import { supabase } from '../../config/supabaseClient';
 import { API_URL } from '../../config/apiConfig';
 import Toast from 'react-native-toast-message';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
 import { getAzanAlertEnabled, getAzanAlertOffset } from '../../services/AzanAlertService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
@@ -50,6 +51,7 @@ export default function HomeScreen({ navigation }) {
   useEffect(() => {
     const slideCount = boardMembers.length + 1; // +1 for the Stay Updated slide
     const interval = setInterval(() => {
+      if (navigation?.isFocused && !navigation.isFocused()) return;
       setCurrentSlideIndex(prevIndex => {
         const nextIndex = (prevIndex + 1) % slideCount;
         if (scrollViewRef.current) {
@@ -60,13 +62,14 @@ export default function HomeScreen({ navigation }) {
         }
         return nextIndex;
       });
-    }, 4000); // 4 seconds delay
+    }, 5000);
     return () => clearInterval(interval);
-  }, [boardMembers.length]);
+  }, [boardMembers.length, navigation]);
 
   useEffect(() => {
     if (upcomingGroup.length <= 1) return;
     const interval = setInterval(() => {
+      if (navigation?.isFocused && !navigation.isFocused()) return;
       setCurrentUpcomingIndex(prevIndex => {
         const nextIndex = (prevIndex + 1) % upcomingGroup.length;
         if (upcomingScrollViewRef.current) {
@@ -77,9 +80,9 @@ export default function HomeScreen({ navigation }) {
         }
         return nextIndex;
       });
-    }, 4000);
+    }, 5000);
     return () => clearInterval(interval);
-  }, [upcomingGroup.length]);
+  }, [upcomingGroup.length, navigation]);
 
   useEffect(() => {
     const loadAzanConfig = async () => {
@@ -98,6 +101,7 @@ export default function HomeScreen({ navigation }) {
         if (!error && data && data.length > 0) {
           setMasjidsList(data);
           calculateEarliestPrayers(data);
+          AsyncStorage.setItem('cache_masjids_v1', JSON.stringify(data)).catch(() => {});
           scheduleAzanNotifications(data);
         }
       } catch (supaErr) {
@@ -113,6 +117,7 @@ export default function HomeScreen({ navigation }) {
           .order('created_at', { ascending: true });
         if (!error && data && data.length > 0) {
           setBoardMembers(data);
+          AsyncStorage.setItem('cache_board_members_v1', JSON.stringify(data)).catch(() => {});
         }
       } catch (supaErr) {
         console.warn('Error fetching board members:', supaErr?.message || supaErr);
@@ -179,12 +184,36 @@ export default function HomeScreen({ navigation }) {
     };
 
     const loadAll = async () => {
-      setIsLoadingData(true);
-      await Promise.all([
-        fetchMasjids(),
-        fetchBoardMembers()
-      ]);
-      setIsLoadingData(false);
+      let hasCachedData = false;
+      try {
+        const [cachedMasjidsRaw, cachedBoardRaw] = await Promise.all([
+          AsyncStorage.getItem('cache_masjids_v1'),
+          AsyncStorage.getItem('cache_board_members_v1'),
+        ]);
+        if (cachedMasjidsRaw) {
+          const cachedMasjids = JSON.parse(cachedMasjidsRaw);
+          if (Array.isArray(cachedMasjids) && cachedMasjids.length > 0) {
+            setMasjidsList(cachedMasjids);
+            calculateEarliestPrayers(cachedMasjids);
+            hasCachedData = true;
+          }
+        }
+        if (cachedBoardRaw) {
+          const cachedBoard = JSON.parse(cachedBoardRaw);
+          if (Array.isArray(cachedBoard) && cachedBoard.length > 0) {
+            setBoardMembers(cachedBoard);
+          }
+        }
+      } catch (_) {}
+
+      if (hasCachedData) {
+        setIsLoadingData(false);
+        Promise.all([fetchMasjids(), fetchBoardMembers()]).catch(() => {});
+      } else {
+        setIsLoadingData(true);
+        await Promise.all([fetchMasjids(), fetchBoardMembers()]);
+        setIsLoadingData(false);
+      }
       checkAdminAvailability(); // Non-blocking
     };
 

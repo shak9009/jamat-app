@@ -2,26 +2,35 @@
  * Sanitizes Quranic Arabic text for accurate rendering across mobile fonts.
  *
  * - Removes U+06ED (small low meem) and U+06E2 (small high meem isolated), which
- *   King-Fahd/Tanzil Uthmani and IndoPak datasets emit as tanween/iqlab codes
- *   and which render as stray letter "م" glyphs in standard Arabic/system fonts.
- * - Removes zero-width and directional control characters (U+200B, U+2002, U+200F, U+FEFF)
- *   that detach combining waqf signs from base Arabic letters.
- * - Optionally normalizes Indo-Pak sukun (U+06E1 -> U+0652) and strips PUA glyphs
- *   when using fonts that do not include Nastaleeq PUA/sukun codepoints.
+ *   King-Fahd/Tanzil datasets emit as iqlab markers and render as stray "م" in many fonts.
+ * - Unconditionally strips QPC/vendor PUA codepoints (U+E000..U+F8FF) that cause stray symbols.
+ * - Removes zero-width/directional control characters and re-attaches floating waqf signs
+ *   (e.g. U+0615, U+06D6..U+06DC) so they never appear as standalone symbols mid-line.
+ * - Normalizes missing codepoints cleanly depending on active font.
  */
 export function sanitizeQuranText(text, options = {}) {
   if (!text || typeof text !== 'string') return '';
-  const { normalizeSukun = false, stripPua = false } = options;
+  const { normalizeSukun = false, normalizeNastaleeq = true } = options;
 
   let out = text
+    .replace(/[\uE000-\uF8FF]/g, '')
     .replace(/[\u06E2\u06ED]/g, '')
-    .replace(/[\u200B\u2002\u200F\uFEFF]/g, '');
+    .replace(/[\u200B-\u200F\uFEFF]/g, '')
+    .replace(/[\u2002\u2003\u2009\u00A0]/g, ' ')
+    .replace(/\s+([\u0615\u06D6-\u06DC])/g, '$1');
+
+  if (normalizeNastaleeq) {
+    out = out
+      .replace(/\u08F0/g, '\u064B')
+      .replace(/\u08F1/g, '\u064C')
+      .replace(/\u08F2/g, '\u064D')
+      .replace(/\u065C/g, '');
+  }
 
   if (normalizeSukun) {
-    out = out.replace(/\u06E1/g, '\u0652');
-  }
-  if (stripPua) {
-    out = out.replace(/[\uE000-\uF8FF]/g, '');
+    out = out
+      .replace(/\u06E1/g, '\u0652')
+      .replace(/\u06AA/g, '\u0643');
   }
 
   return out.replace(/ {2,}/g, ' ').trim();

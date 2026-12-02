@@ -25,7 +25,7 @@ export const DEFAULT_QURAN_FONT = 'IndoPak-Nastaleeq';
 
 export const QURAN_SCRIPT_TYPES = [
   { id: 'indopak', name: 'Indo-Pak Script', defaultFont: 'IndoPak-Nastaleeq' },
-  { id: 'uthmani', name: 'Uthmani Script', defaultFont: 'IndoPak-Nastaleeq' },
+  { id: 'uthmani', name: 'Uthmani Script', defaultFont: 'Amiri-Regular' },
 ];
 
 export const DEFAULT_QURAN_SCRIPT = 'indopak';

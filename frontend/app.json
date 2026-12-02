@@ -2,6 +2,7 @@
   "expo": {
     "name": "JamaitApp",
     "slug": "JamaitApp",
+    "scheme": "jamaitapp",
     "version": "1.0.0",
     "icon": "./assets/JamatLogo.png",
     "plugins": [
@@ -10,6 +11,16 @@
       "@react-native-community/datetimepicker",
       "expo-sharing",
       "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/JamatLogo.png",
+          "color": "#1b6b3c",
+          "sounds": [
+            "./assets/azan.mp3"
+          ]
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -24,6 +35,11 @@
     ],
     "android": {
       "package": "com.shaik0509.JamaitApp",
+      "permissions": [
+        "SCHEDULE_EXACT_ALARM",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/JamatLogo.png",
         "backgroundColor": "#ffffff"

@@ -6,6 +6,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 
+import CompleteProfileScreen from '../screens/Auth/CompleteProfileScreen';
 import LoginScreen from '../screens/Auth/LoginScreen';
 import RegisterScreen from '../screens/Auth/RegisterScreen';
 import ForgotPasswordScreen from '../screens/Auth/ForgotPasswordScreen';
@@ -34,6 +35,11 @@ import DuaScreen from '../screens/Dua/DuaScreen';
 
 const Stack = createNativeStackNavigator();
 
+const sharedScreenOptions = {
+  header: ({ back }) => <CustomHeader back={back} />,
+  headerShown: true,
+};
+
 function AuthFlow() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
@@ -49,12 +55,7 @@ import UlamasAndBayansScreen from '../screens/Home/UlamasAndBayansScreen';
 
 function UserFlow() {
   return (
-    <Stack.Navigator 
-      screenOptions={{ 
-        header: ({ back }) => <CustomHeader back={back} />,
-        headerShown: true
-      }}
-    >
+    <Stack.Navigator screenOptions={sharedScreenOptions}>
       <Stack.Screen name="Home" component={HomeScreen} />
       <Stack.Screen name="Events" component={EventsScreen} />
       <Stack.Screen name="AskQuestions" component={AskQuestionsScreen} />
@@ -76,12 +77,7 @@ import ManageUlamasScreen from '../screens/Admin/ManageUlamasScreen';
 
 function AdminFlow() {
   return (
-    <Stack.Navigator 
-      screenOptions={{ 
-        header: ({ back }) => <CustomHeader back={back} />,
-        headerShown: true
-      }}
-    >
+    <Stack.Navigator screenOptions={sharedScreenOptions}>
       <Stack.Screen name="AdminDashboard" component={AdminDashboardScreen} />
       <Stack.Screen name="ManageMasjid" component={ManageMasjidScreen} />
       <Stack.Screen name="ManageUlamas" component={ManageUlamasScreen} />
@@ -101,12 +97,7 @@ function AdminFlow() {
 
 function MasterAdminFlow() {
   return (
-    <Stack.Navigator 
-      screenOptions={{ 
-        header: ({ back }) => <CustomHeader back={back} />,
-        headerShown: true
-      }}
-    >
+    <Stack.Navigator screenOptions={sharedScreenOptions}>
       <Stack.Screen name="MasterAdminDashboard" component={MasterAdminDashboardScreen} />
       <Stack.Screen name="CreateAdmin" component={CreateAdminScreen} />
       <Stack.Screen name="ManageUlamas" component={ManageUlamasScreen} />
@@ -142,7 +133,7 @@ const SkeletonScreen = () => (
 );
 
 export default function RootNavigator() {
-  const { user, initializing, role } = useAuth();
+  const { user, initializing, role, needsProfileCompletion } = useAuth();
   const { globalSettings } = useSettings();
 
   if (initializing) {
@@ -165,6 +156,11 @@ export default function RootNavigator() {
     <NavigationContainer>
       {!user ? <AuthFlow /> :
        !role ? <SkeletonScreen /> :
+       needsProfileCompletion ? (
+         <Stack.Navigator screenOptions={{ headerShown: false }}>
+           <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />
+         </Stack.Navigator>
+       ) :
        role === 'master_admin' ? <MasterAdminFlow /> :
        role === 'admin' ? <AdminFlow /> :
        <UserFlow />}

@@ -28,13 +28,46 @@ import Toast from 'react-native-toast-message';
 const { height } = Dimensions.get('window');
 
 export default function LoginScreen({ navigation, route }) {
-  const { silentLogin, finalizeLogin } = useAuth();
+  const { silentLogin, finalizeLogin, startGoogleSignIn } = useAuth();
   const { globalSettings } = useSettings();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [focusedInput, setFocusedInput] = useState(null);
+
+  const handleGoogleLogin = async () => {
+    setGoogleLoading(true);
+    try {
+      const result = await startGoogleSignIn();
+      if (result?.success) {
+        Toast.show({
+          type: 'success',
+          text1: 'Google Sign-In Successful',
+          text2: 'Welcome to Jamaat E Ahle Hadees!',
+          position: 'top',
+        });
+      } else if (result?.error) {
+        Toast.show({
+          type: 'error',
+          text1: 'Google Sign-In Failed',
+          text2: result.error,
+          position: 'top',
+        });
+      }
+    } catch (e) {
+      Toast.show({
+        type: 'error',
+        text1: 'Google Sign-In Error',
+        text2: e?.message || 'Could not start Google login. Ensure Google OAuth is enabled in Supabase.',
+        position: 'top',
+        visibilityTime: 4000,
+      });
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const logoAnim = useRef(new Animated.Value(0)).current;
   const formAnim = useRef(new Animated.Value(60)).current;
@@ -298,6 +331,18 @@ export default function LoginScreen({ navigation, route }) {
             <Text style={styles.dividerText}>or</Text>
             <View style={styles.dividerLine} />
           </View>
+
+          <TouchableOpacity
+            style={[styles.googleButton, googleLoading && styles.buttonDisabled]}
+            onPress={handleGoogleLogin}
+            disabled={loading || googleLoading}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="logo-google" size={20} color="#db4437" />
+            <Text style={styles.googleButtonText}>
+              {googleLoading ? 'Waiting for Google...' : 'Continue with Google'}
+            </Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.secondaryButton}

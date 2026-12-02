@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  ActivityIndicator,
   View,
   TextInput,
   Text,
@@ -25,7 +26,7 @@ import Toast from 'react-native-toast-message';
 const { height } = Dimensions.get('window');
 
 export default function RegisterScreen({ navigation }) {
-  const { silentLogin, finalizeLogin } = useAuth();
+  const { silentLogin, finalizeLogin, startGoogleSignIn } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -36,9 +37,42 @@ export default function RegisterScreen({ navigation }) {
   const [otp, setOtp] = useState('');
   const [showOtpScreen, setShowOtpScreen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [focusedInput, setFocusedInput] = useState(null);
   const [timer, setTimer] = useState(60);
   const [canResend, setCanResend] = useState(false);
+
+  const handleGoogleRegister = async () => {
+    setGoogleLoading(true);
+    try {
+      const result = await startGoogleSignIn();
+      if (result?.success) {
+        Toast.show({
+          type: 'success',
+          text1: 'Google Account Connected',
+          text2: 'Complete your mobile number and occupation next.',
+          position: 'top',
+        });
+      } else if (result?.error) {
+        Toast.show({
+          type: 'error',
+          text1: 'Google Sign-In Failed',
+          text2: result.error,
+          position: 'top',
+        });
+      }
+    } catch (e) {
+      Toast.show({
+        type: 'error',
+        text1: 'Google Sign-In Error',
+        text2: e?.message || 'Could not start Google registration. Ensure Google OAuth is enabled in Supabase.',
+        position: 'top',
+        visibilityTime: 4000,
+      });
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const logoAnim = useRef(new Animated.Value(0)).current;
   const formAnim = useRef(new Animated.Value(60)).current;
@@ -67,25 +101,27 @@ export default function RegisterScreen({ navigation }) {
   }, [showOtpScreen, timer]);
 
   const handleRegister = async () => {
-    if (!name || !email || !phone || !aadhaar || !password || !occupation || !occupation.trim()) {
+    if (!name || !phone || !aadhaar || !password || !occupation || !occupation.trim()) {
       Toast.show({ 
         type: 'error', 
         text1: 'Missing info', 
-        text2: 'Please fill in all mandatory fields including Occupation.',
+        text2: 'Name, Mobile Number, Aadhaar, Occupation, and Password are mandatory.',
         position: 'top',
       });
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email.trim())) {
+    const trimmedEmail = email.trim().toLowerCase();
+    if (trimmedEmail && !emailRegex.test(trimmedEmail)) {
       Toast.show({ 
         type: 'error', 
         text1: 'Invalid Email', 
-        text2: 'Please enter a valid email address.',
+        text2: 'Please enter a valid email address or leave it blank.',
         position: 'top',
       });
       return;
     }
+    const resolvedAuthEmail = trimmedEmail || `${phone.trim()}@phone.jamaitapp.local`;
     if (phone.length !== 10 || !/^\d{10}$/.test(phone)) {
       Toast.show({ 
         type: 'error', 
@@ -126,7 +162,7 @@ export default function RegisterScreen({ navigation }) {
           body: JSON.stringify({ 
             phone: phone.trim(),
             name: name.trim(),
-            email: email.trim().toLowerCase(),
+            email: resolvedAuthEmail,
             aadhaar: aadhaar.trim(),
             occupation: occupation.trim(),
             password
@@ -147,7 +183,7 @@ export default function RegisterScreen({ navigation }) {
       // 2. Direct Supabase Fallback if backend endpoint is unavailable
       if (!registered) {
         const { data: authData, error: authError } = await supabase.auth.signUp({
-          email: email.trim().toLowerCase(),
+          email: resolvedAuthEmail,
           password,
           options: {
             data: {
@@ -162,7 +198,7 @@ export default function RegisterScreen({ navigation }) {
 
         if (authError) {
           if (authError.message.includes('already registered')) {
-            throw new Error('This email address is already registered. Please login.');
+            throw new Error('This email or phone is already registered. Please login.');
           }
           throw authError;
         }
@@ -172,7 +208,7 @@ export default function RegisterScreen({ navigation }) {
             await supabase.from('users').upsert({
               id: authData.user.id,
               name: name.trim(),
-              email: email.trim().toLowerCase(),
+              email: resolvedAuthEmail,
               phone: phone.trim(),
               aadhaar: aadhaar.trim(),
               occupation: occupation.trim(),
@@ -208,7 +244,7 @@ export default function RegisterScreen({ navigation }) {
 
       // Auto-login user
       try {
-        await silentLogin(email.trim().toLowerCase(), password);
+        await silentLogin(resolvedAuthEmail, password);
       } catch (loginErr) {
         navigation.navigate('Login');
       }
@@ -279,7 +315,7 @@ export default function RegisterScreen({ navigation }) {
             <Text style={styles.inputIcon}>📧</Text>
             <TextInput
               style={styles.input}
-              placeholder="Email Address"
+              placeholder="Email Address (Optional)"
               placeholderTextColor="#aaa"
               keyboardType="email-address"
               autoCapitalize="none"
@@ -367,6 +403,22 @@ export default function RegisterScreen({ navigation }) {
             <Text style={styles.dividerText}>or</Text>
             <View style={styles.dividerLine} />
           </View>
+
+          <TouchableOpacity
+            style={[styles.googleButton, (loading || googleLoading) && styles.buttonDisabled]}
+            onPress={handleGoogleRegister}
+            disabled={loading || googleLoading}
+            activeOpacity={0.85}
+          >
+            {googleLoading ? (
+              <ActivityIndicator size="small" color="#0a3d1f" />
+            ) : (
+              <>
+                <Ionicons name="logo-google" size={18} color="#DB4437" />
+                <Text style={styles.googleButtonText}>Continue with Google</Text>
+              </>
+            )}
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.secondaryButton}

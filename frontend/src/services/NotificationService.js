@@ -1,6 +1,14 @@
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  getAzanAlertEnabled,
+  getAzanAlertOffset,
+  parseTimeToMinutes,
+} from './AzanAlertService';
 
 let Notifications = null;
+const CHANNEL_ID = 'azan_alerts';
+const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
 
 async function getNotifications() {
   if (Notifications !== null) return Notifications;
@@ -10,6 +18,8 @@ async function getNotifications() {
       Notifications.setNotificationHandler({
         handleNotification: async () => ({
           shouldShowAlert: true,
+          shouldShowBanner: true,
+          shouldShowList: true,
           shouldPlaySound: true,
           shouldSetBadge: false,
         }),
@@ -46,13 +56,15 @@ export const setupNotificationChannel = async () => {
       const notif = await getNotifications();
       if (!notif || !notif.setNotificationChannelAsync) return;
 
-      await notif.setNotificationChannelAsync('azan_alerts', {
-        name: 'Prayer & Azan Alerts',
+      await notif.setNotificationChannelAsync(CHANNEL_ID, {
+        name: 'Prayer & Azan Alerts (2 Min Before)',
         importance: notif.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
+        vibrationPattern: [0, 300, 200, 300],
         lightColor: '#0a3d1f',
         sound: 'default',
         enableVibrate: true,
+        bypassDnd: true,
+        lockscreenVisibility: notif.AndroidNotificationVisibility?.PUBLIC ?? 1,
       });
     } catch (err) {
       console.warn('[NotificationService] channel error:', err?.message);
@@ -65,20 +77,53 @@ export const initializeNotifications = async () => {
   await requestPermissions();
 };
 
-export const scheduleAzanNotifications = async (masjidsList = []) => {
+/**
+ * Schedules daily background/closed-app local notifications `offsetMinutes` (default: 2 min)
+ * before the earliest Masjid's Azan time for every daily Salah, so Android delivers alerts
+ * even when the app is completely closed or in background.
+ */
+export const scheduleAzanNotifications = async (
+  masjidsListInput = null,
+  overrideEnabled = null,
+  overrideOffset = null
+) => {
   try {
     const notif = await getNotifications();
     if (!notif || !notif.scheduleNotificationAsync) return false;
+
+    let masjidsList = Array.isArray(masjidsListInput) && masjidsListInput.length > 0
+      ? masjidsListInput
+      : null;
+
+    if (masjidsList) {
+      try {
+        await AsyncStorage.setItem(CACHED_MASJIDS_KEY, JSON.stringify(masjidsList));
+      } catch (_) {}
+    } else {
+      try {
+        const cachedRaw = await AsyncStorage.getItem(CACHED_MASJIDS_KEY);
+        if (cachedRaw) masjidsList = JSON.parse(cachedRaw);
+      } catch (_) {}
+    }
+
+    const enabled =
+      overrideEnabled !== null ? Boolean(overrideEnabled) : await getAzanAlertEnabled();
+
+    if (notif.cancelAllScheduledNotificationsAsync) {
+      await notif.cancelAllScheduledNotificationsAsync();
+    }
+
+    if (!enabled || !Array.isArray(masjidsList) || masjidsList.length === 0) {
+      return false;
+    }
 
     const hasPermission = await requestPermissions();
     if (!hasPermission) return false;
 
     await setupNotificationChannel();
 
-    // Cancel existing scheduled prayer alerts to prevent duplicate stacking
-    if (notif.cancelAllScheduledNotificationsAsync) {
-      await notif.cancelAllScheduledNotificationsAsync();
-    }
+    const offsetMinutes =
+      overrideOffset !== null ? Number(overrideOffset) : await getAzanAlertOffset();
 
     const prayers = [
       { name: 'Fajr', key: 'fajr' },
@@ -88,49 +133,79 @@ export const scheduleAzanNotifications = async (masjidsList = []) => {
       { name: 'Isha', key: 'isha' },
     ];
 
-    const now = new Date();
-    const currentMins = now.getHours() * 60 + now.getMinutes();
+    const dailyType = notif.SchedulableTriggerInputTypes?.DAILY || 'daily';
 
-    for (const masjid of masjidsList) {
-      const timings = masjid.timings_json;
-      if (!timings) continue;
+    // Pick the earliest Masjid's Azan time for each of the 5 daily prayers
+    for (const p of prayers) {
+      let earliest = null;
 
-      for (const p of prayers) {
+      for (const masjid of masjidsList) {
+        const timings = masjid?.timings_json;
+        if (!timings) continue;
+
         let timeObj = timings[p.key];
-        if (typeof timeObj === 'string') timeObj = { jamat: timeObj, azaan: '' };
+        if (typeof timeObj === 'string') {
+          timeObj = { jamat: timeObj, azaan: '' };
+        }
         if (!timeObj) continue;
 
-        const timeStr = timeObj.azaan || timeObj.jamat;
-        if (!timeStr) continue;
+        const targetTimeStr = timeObj.azaan || timeObj.jamat;
+        const targetMins = parseTimeToMinutes(targetTimeStr);
+        if (targetMins === null) continue;
 
-        const [timePart, modifier] = timeStr.trim().split(/\s+/);
-        if (!timePart) continue;
-        let [hours, minutes] = timePart.split(':').map(Number);
-        if (isNaN(hours) || isNaN(minutes)) continue;
-
-        if (modifier && modifier.toUpperCase() === 'PM' && hours < 12) hours += 12;
-        if (modifier && modifier.toUpperCase() === 'AM' && hours === 12) hours = 0;
-
-        const prayerMins = hours * 60 + minutes;
-        const diffSeconds = (prayerMins - currentMins) * 60;
-
-        // Schedule only upcoming prayers for today
-        if (diffSeconds > 60) {
-          const triggerDate = new Date();
-          triggerDate.setHours(hours, minutes, 0, 0);
-
-          await notif.scheduleNotificationAsync({
-            content: {
-              title: `🕌 ${p.name} Prayer Time`,
-              body: `It is time for ${p.name} Azan at ${masjid.name || 'Masjid'} (${timeStr}).`,
-              sound: 'default',
-              channelId: 'azan_alerts',
-            },
-            trigger: triggerDate,
-          });
+        if (!earliest || targetMins < earliest.targetMins) {
+          earliest = {
+            targetMins,
+            timeStr: targetTimeStr,
+            masjidName: masjid.name || 'Masjid',
+          };
         }
       }
-      break; // Primary masjid
+
+      if (!earliest) continue;
+
+      // Subtract configured offset (default 2 minutes BEFORE Azan)
+      const alertTotalMins = ((earliest.targetMins - offsetMinutes) % 1440 + 1440) % 1440;
+      const alertHour = Math.floor(alertTotalMins / 60);
+      const alertMinute = alertTotalMins % 60;
+
+      const content = {
+        title:
+          offsetMinutes > 0
+            ? `🕌 ${p.name} Azan in ${offsetMinutes} min`
+            : `🕌 ${p.name} Azan Time`,
+        body:
+          offsetMinutes > 0
+            ? `${p.name} Azan at ${earliest.masjidName} (${earliest.timeStr}) in ${offsetMinutes} minutes.`
+            : `It is time for ${p.name} Azan at ${earliest.masjidName} (${earliest.timeStr}).`,
+        sound: 'default',
+        priority: notif.AndroidNotificationPriority?.MAX || 'max',
+        channelId: CHANNEL_ID,
+      };
+
+      try {
+        await notif.scheduleNotificationAsync({
+          content,
+          trigger: {
+            type: dailyType,
+            hour: alertHour,
+            minute: alertMinute,
+            delivery: 'alarmClock',
+            channelId: CHANNEL_ID,
+          },
+        });
+      } catch (_) {
+        // Fallback cleanly if exact alarmClock permission isn't granted on Android 13+
+        await notif.scheduleNotificationAsync({
+          content,
+          trigger: {
+            type: dailyType,
+            hour: alertHour,
+            minute: alertMinute,
+            channelId: CHANNEL_ID,
+          },
+        });
+      }
     }
 
     return true;

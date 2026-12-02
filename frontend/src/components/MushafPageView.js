@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.39, gapFactor: 0.42, endBaseFactor: 0.44 };
+    return { charFactor: 0.36, gapFactor: 0.25, endBaseFactor: 0.39 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.43, gapFactor: 0.42, endBaseFactor: 0.45 };
+    return { charFactor: 0.42, gapFactor: 0.28, endBaseFactor: 0.43 };
   }
-  return { charFactor: 0.46, gapFactor: 0.44, endBaseFactor: 0.47 };
+  return { charFactor: 0.45, gapFactor: 0.29, endBaseFactor: 0.45 };
 }
 
 function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_QURAN_FONT) {
@@ -31,8 +31,12 @@ function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_
     scriptType === 'uthmani'
       ? token.textUthmani || token.textIndopak || token.text || ''
       : token.textIndopak || token.text || '';
-  const baseLen = raw.replace(
-    /[\u064B-\u065F\u0670\u06D6-\u06ED\u0615\uE000-\uF8FF\u200B\u2002\u200F\uFEFF]/g,
+  const clean = sanitizeQuranText(raw, {
+    normalizeSukun: fontFamily !== 'IndoPak-Nastaleeq',
+    normalizeNastaleeq: fontFamily === 'IndoPak-Nastaleeq',
+  });
+  const baseLen = clean.replace(
+    /[\u064B-\u065F\u0670\u06D6-\u06ED\u0615]/g,
     ''
   ).length;
   return token.isEndMarker
@@ -69,11 +73,9 @@ function packTokensEndToEnd(tokens, budgetUnits, scriptType, fontFamily) {
 }
 
 /**
- * Renders an authentic 15-Line or 13-Line Mushaf page card with:
- * - Traditional bordered Quran frame + Para/Surah/Page header badges
- * - End-to-end greedy line packing so every line completes from right edge to left edge before wrapping
- * - Auto-fit safeguard so lines never clip or leave oversized word gaps
- * - Hifz word/ayah tap-to-mark red underline & Sajdah highlights
+ * Renders an authentic 15-Line or 13-Line Mushaf page card.
+ * Each line renders inside a single unified <Text> node with nested word spans so
+ * cursive Arabic glyphs never clip at individual box edges and spaces stay natural.
  */
 export default function MushafPageView({
   mode = '15', // '15' | '13'
@@ -96,16 +98,16 @@ export default function MushafPageView({
   const [linesWidth, setLinesWidth] = useState(0);
   const [lineFitSizes, setLineFitSizes] = useState({});
 
-  const availableWidth = linesWidth > 0 ? linesWidth : Math.max(250, windowWidth - 46);
-  const effectiveFont = selectedFont || DEFAULT_QURAN_FONT;
+  const availableWidth = linesWidth > 0 ? linesWidth : Math.max(240, windowWidth - 48);
+  const effectiveFont =
+    selectedFont || (scriptType === 'uthmani' ? 'Amiri-Regular' : DEFAULT_QURAN_FONT);
   const pageNumber = pageData?.pageNumber || 1;
 
-  // Reset per-line overflow measurements when page/font/script/zoom/width changes
+  // Reset per-line fit adjustments whenever page/font/script/zoom/width changes
   useEffect(() => {
     setLineFitSizes({});
   }, [pageNumber, effectiveFont, scriptType, availableWidth, arabicFontSize, mode]);
 
-  // Build ordered blocks (Surah banners, Bismillah, continuous token blocks) & count original text lines
   const { segments, originalTextLineCount, pageSurahMeta } = useMemo(() => {
     if (!pageData) {
       return { segments: [], originalTextLineCount: 15, pageSurahMeta: null };
@@ -168,17 +170,17 @@ export default function MushafPageView({
     };
   }, [mode, pageData]);
 
-  // Solve optimal base font size so page tokens pack end-to-end cleanly into ~15 / ~13 lines
+  // Solve base font size so page tokens pack end-to-end into ~15 / ~13 clean lines
   const pageFitFontSize = useMemo(() => {
     const textBlocks = segments.filter((s) => s.type === 'textBlock');
     if (!textBlocks.length) return mode === '13' ? 21 : 19;
 
-    const maxTry = mode === '13' ? 21 : 19;
-    const minTry = 12;
+    const maxTry = mode === '13' ? 22 : 19;
+    const minTry = 13;
     const maxAllowedLines = Math.max(originalTextLineCount, mode === '13' ? 12 : 14);
 
     for (let trySize = maxTry; trySize >= minTry; trySize--) {
-      const budget = (availableWidth - 12) / trySize;
+      const budget = (availableWidth - 10) / trySize;
       let totalLines = 0;
       for (const blk of textBlocks) {
         totalLines += packTokensEndToEnd(blk.tokens, budget, scriptType, effectiveFont).length;
@@ -201,9 +203,8 @@ export default function MushafPageView({
     return pageFitFontSize;
   }, [arabicFontSize, isZoomedIn, pageFitFontSize]);
 
-  // Pack all text blocks end-to-end using the active font size and screen width
   const packedSegments = useMemo(() => {
-    const lineBudget = (availableWidth - 12) / effectiveBaseFontSize;
+    const lineBudget = (availableWidth - 10) / effectiveBaseFontSize;
     return segments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
       return {
@@ -215,8 +216,8 @@ export default function MushafPageView({
 
   if (!pageData) return null;
 
-  const needsFallbackGlyphCleanup =
-    effectiveFont === 'IndoPak-DigitalKhatt' || effectiveFont === 'Amiri-Regular';
+  const needsFallbackGlyphCleanup = effectiveFont !== 'IndoPak-Nastaleeq';
+  const isNastaleeq = effectiveFont === 'IndoPak-Nastaleeq';
   const pageMistakeCount = getPageMistakeCount(mistakesState, pageNumber);
   const canFillPageHeight = !isZoomedIn && !showRomanEnglish && minPageHeight > 0;
 
@@ -248,38 +249,29 @@ export default function MushafPageView({
           {
             fontFamily: effectiveFont,
             fontSize: Math.min(26, effectiveBaseFontSize + 1),
-            lineHeight:
-              effectiveFont === 'IndoPak-Nastaleeq'
-                ? undefined
-                : Math.round(Math.min(26, effectiveBaseFontSize + 1) * 2.2),
+            lineHeight: isNastaleeq
+              ? undefined
+              : Math.round(Math.min(26, effectiveBaseFontSize + 1) * 2.2),
           },
         ]}
+        allowFontScaling={false}
       >
         بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
       </Text>
     </View>
   );
 
-  const renderPackedLine = (packedLine, lineKey, isLastLineInBlock) => {
-    const { tokens, units } = packedLine;
+  const renderPackedLine = (packedLine, lineKey) => {
+    const { tokens } = packedLine;
     const measuredFont = lineFitSizes[lineKey];
     const effectiveLineFontSize = measuredFont
       ? Math.min(effectiveBaseFontSize, measuredFont)
       : effectiveBaseFontSize;
 
-    // Avoid forcing a tight explicit lineHeight for IndoPak-Nastaleeq on Android so tall/low
-    // calligraphic harakat and descenders are never cropped by CustomLineHeightSpan.
-    const isNastaleeq = effectiveFont === 'IndoPak-Nastaleeq';
+    // Omit explicit lineHeight on IndoPak-Nastaleeq so Android CustomLineHeightSpan never clips diacritics
     const effectiveLineHeight = isNastaleeq
       ? undefined
-      : Math.round(effectiveLineFontSize * (mode === '13' ? 2.25 : 2.15));
-    const minWordGap = Math.max(2, Math.round(effectiveLineFontSize * 0.12));
-
-    // Only center the final ending line of a block when it is noticeably shorter than a full line;
-    // every preceding line completed full end-to-end width and justifies edge-to-edge cleanly.
-    const expectedLineWidth = units * effectiveLineFontSize;
-    const isShortEndingLine =
-      isLastLineInBlock && expectedLineWidth < availableWidth * 0.72;
+      : Math.round(effectiveLineFontSize * (mode === '13' ? 2.22 : 2.12));
 
     const romanLine = showRomanEnglish
       ? tokens
@@ -289,132 +281,114 @@ export default function MushafPageView({
           .trim()
       : '';
 
-    const renderedTokens = tokens.map((token, idx) => {
-      const ayahKey = makeAyahMistakeKey(token.surahNumber, token.ayahNumber);
-      const isAyahMarked = Boolean(mistakesState?.ayahs?.[ayahKey]);
-      const wordKey = makeWordMistakeKey(
-        token.surahNumber,
-        token.ayahNumber,
-        token.wordIndex
-      );
-      const isWordMarked =
-        !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
-      const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
-      const isAyahActive = activeAyahKey === ayahKey;
-      const isSajdah = isSajdahAyah(token.surahNumber, token.ayahNumber);
-      const rawDisplayWord =
-        scriptType === 'uthmani'
-          ? token.textUthmani || token.textIndopak || token.text
-          : token.textIndopak || token.text;
-      const displayWord = sanitizeQuranText(rawDisplayWord, {
-        normalizeSukun: needsFallbackGlyphCleanup,
-        stripPua: needsFallbackGlyphCleanup,
-      }).trim();
-
-      const handleTokenPress = () => {
-        if (hifzMode) {
-          if (token.isEndMarker) {
-            onToggleAyahMistake?.({
-              surahNumber: token.surahNumber,
-              ayahNumber: token.ayahNumber,
-              pageNumber,
-            });
-          } else {
-            onToggleWordMistake?.({
-              surahNumber: token.surahNumber,
-              ayahNumber: token.ayahNumber,
-              wordIndex: token.wordIndex,
-              wordText: displayWord,
-              pageNumber,
-            });
-          }
-        } else {
-          onPressAyah?.(token.surahNumber, token.ayahNumber);
-        }
-      };
-
-      if (token.isEndMarker) {
-        return (
-          <Text
-            key={`${lineKey}-t-${idx}`}
-            allowFontScaling={false}
-            onPress={handleTokenPress}
-            style={[
-              styles.ayahEndMarker,
-              {
-                fontFamily: effectiveFont,
-                fontSize: Math.max(11, Math.round(effectiveLineFontSize * 0.88)),
-                lineHeight: effectiveLineHeight,
-              },
-              isSajdah && !isAyahMarked && styles.ayahEndSajdah,
-              isAyahMarked && styles.ayahEndMarked,
-            ]}
-          >
-            ۝{displayWord}
-            {isSajdah ? ' ۩' : ''}
-          </Text>
+    const handleSingleLineCheck = (e) => {
+      const wrappedLineCount = e.nativeEvent?.lines?.length || 1;
+      if (wrappedLineCount > 1 && effectiveLineFontSize > 11) {
+        const nextSize = Math.max(11, effectiveLineFontSize - 1);
+        setLineFitSizes((prev) =>
+          prev[lineKey] === nextSize ? prev : { ...prev, [lineKey]: nextSize }
         );
-      }
-
-      return (
-        <Text
-          key={`${lineKey}-t-${idx}`}
-          allowFontScaling={false}
-          onPress={handleTokenPress}
-          style={[
-            styles.wordSpan,
-            {
-              fontFamily: effectiveFont,
-              fontSize: effectiveLineFontSize,
-              lineHeight: effectiveLineHeight,
-            },
-            isSajdah && !isAyahActive && !isMarked && styles.wordSpanSajdah,
-            isAyahActive && styles.wordSpanActive,
-            isMarked && styles.wordSpanMistake,
-          ]}
-        >
-          {displayWord}
-        </Text>
-      );
-    });
-
-    const handleRowOverflowCheck = (e) => {
-      const measuredWidth = e.nativeEvent?.layout?.width || 0;
-      if (measuredWidth > availableWidth) {
-        const proportional = Math.floor(
-          effectiveLineFontSize * (availableWidth / measuredWidth) * 0.95
-        );
-        const scaled = Math.max(10, Math.min(effectiveLineFontSize - 1, proportional));
-        if (scaled < effectiveLineFontSize) {
-          setLineFitSizes((prev) =>
-            prev[lineKey] === scaled ? prev : { ...prev, [lineKey]: scaled }
-          );
-        }
       }
     };
 
     return (
       <View key={lineKey} style={styles.mushafLineRow}>
-        <View
+        <Text
+          allowFontScaling={false}
+          onTextLayout={handleSingleLineCheck}
           style={[
-            styles.lineMeasureOuter,
-            { width: Math.max(600, availableWidth * 3) },
+            styles.unifiedLineText,
+            {
+              fontFamily: effectiveFont,
+              fontSize: effectiveLineFontSize,
+              lineHeight: effectiveLineHeight,
+            },
           ]}
         >
-          <View
-            onLayout={handleRowOverflowCheck}
-            style={
-              isShortEndingLine
-                ? styles.lineFlexCentered
-                : [
-                    styles.lineFlexJustified,
-                    { minWidth: availableWidth, columnGap: minWordGap },
-                  ]
+          {tokens.map((token, idx) => {
+            const ayahKey = makeAyahMistakeKey(token.surahNumber, token.ayahNumber);
+            const isAyahMarked = Boolean(mistakesState?.ayahs?.[ayahKey]);
+            const wordKey = makeWordMistakeKey(
+              token.surahNumber,
+              token.ayahNumber,
+              token.wordIndex
+            );
+            const isWordMarked =
+              !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
+            const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
+            const isAyahActive = activeAyahKey === ayahKey;
+            const isSajdah = isSajdahAyah(token.surahNumber, token.ayahNumber);
+
+            const rawDisplayWord =
+              scriptType === 'uthmani'
+                ? token.textUthmani || token.textIndopak || token.text
+                : token.textIndopak || token.text;
+
+            const displayWord = sanitizeQuranText(rawDisplayWord, {
+              normalizeSukun: needsFallbackGlyphCleanup,
+              normalizeNastaleeq: isNastaleeq,
+            });
+
+            const handleTokenPress = () => {
+              if (hifzMode) {
+                if (token.isEndMarker) {
+                  onToggleAyahMistake?.({
+                    surahNumber: token.surahNumber,
+                    ayahNumber: token.ayahNumber,
+                    pageNumber,
+                  });
+                } else {
+                  onToggleWordMistake?.({
+                    surahNumber: token.surahNumber,
+                    ayahNumber: token.ayahNumber,
+                    wordIndex: token.wordIndex,
+                    wordText: displayWord,
+                    pageNumber,
+                  });
+                }
+              } else {
+                onPressAyah?.(token.surahNumber, token.ayahNumber);
+              }
+            };
+
+            const trailingSpace = idx < tokens.length - 1 ? ' ' : '';
+
+            if (token.isEndMarker) {
+              return (
+                <Text
+                  key={`${lineKey}-t-${idx}`}
+                  onPress={handleTokenPress}
+                  style={[
+                    styles.ayahEndMarker,
+                    { fontSize: Math.max(11, Math.round(effectiveLineFontSize * 0.88)) },
+                    isSajdah && !isAyahMarked && styles.ayahEndSajdah,
+                    isAyahMarked && styles.ayahEndMarked,
+                  ]}
+                >
+                  {'\u00A0'}۝{displayWord}
+                  {isSajdah ? '\u00A0۩' : ''}
+                  {trailingSpace}
+                </Text>
+              );
             }
-          >
-            {renderedTokens}
-          </View>
-        </View>
+
+            return (
+              <Text
+                key={`${lineKey}-t-${idx}`}
+                onPress={handleTokenPress}
+                style={[
+                  styles.wordSpan,
+                  isSajdah && !isAyahActive && !isMarked && styles.wordSpanSajdah,
+                  isAyahActive && styles.wordSpanActive,
+                  isMarked && styles.wordSpanMistake,
+                ]}
+              >
+                {displayWord}
+                {trailingSpace}
+              </Text>
+            );
+          })}
+        </Text>
         {!!romanLine && <Text style={styles.romanLineText}>{romanLine}</Text>}
       </View>
     );
@@ -430,9 +404,9 @@ export default function MushafPageView({
         return renderBismillahRow(seg.surahNumber, segIdx);
       }
       const blkLines = seg.lines || [];
-      return blkLines.map((lineObj, idx) => {
+      return blkLines.map((lineObj) => {
         const key = `m-${mode}-p${pageNumber}-s${segIdx}-l${globalLineIdx++}`;
-        return renderPackedLine(lineObj, key, idx === blkLines.length - 1);
+        return renderPackedLine(lineObj, key);
       });
     });
   };
@@ -488,12 +462,12 @@ export default function MushafPageView({
           </View>
         </View>
 
-        {/* Ruled Full-Width Mushaf Lines */}
+        {/* Unified Full-Width Mushaf Lines */}
         <View
           style={styles.linesBox}
           onLayout={(e) => {
             const w = e.nativeEvent?.layout?.width;
-            const innerW = w ? Math.max(220, w - 16) : 0;
+            const innerW = w ? Math.max(220, w - 18) : 0;
             if (innerW && Math.abs(innerW - linesWidth) > 2) {
               setLinesWidth(innerW);
             }

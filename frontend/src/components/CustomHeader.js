@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { memo, useRef } from 'react';
 import { View, Text, TouchableOpacity, Image, Alert, Animated } from 'react-native';
 import styles from '../styles/CustomHeader.styles';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,19 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useRefresh } from '../context/RefreshContext';
 import { useNavigation } from '@react-navigation/native';
-import { useFonts, Amiri_400Regular, Amiri_700Bold } from '@expo-google-fonts/amiri';
 
-export default function CustomHeader({ back }) {
+function CustomHeader({ back }) {
   const { logout, user } = useAuth();
   const { refreshApp, isRefreshing } = useRefresh();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const spinValue = useRef(new Animated.Value(0)).current;
-
-  let [fontsLoaded] = useFonts({
-    Amiri_400Regular,
-    Amiri_700Bold,
-  });
 
   const handleRefresh = () => {
     spinValue.setValue(0);
@@ -43,11 +37,14 @@ export default function CustomHeader({ back }) {
     ]);
   };
 
+  const isMaster = user?.role === 'master_admin' || user?.user_metadata?.role === 'master_admin';
+  const isAdmin = user?.role === 'admin' || user?.user_metadata?.role === 'admin';
+
   return (
     <View style={[styles.headerContainer, { paddingTop: insets.top }]}>
-      {/* Bismillah Top Bar */}
+      {/* Bismillah Top Bar (Amiri_700Bold is already preloaded in App.js) */}
       <View style={styles.bismillahContainer}>
-        <Text style={[styles.bismillahText, fontsLoaded && { fontFamily: 'Amiri_700Bold' }]}>
+        <Text style={[styles.bismillahText, { fontFamily: 'Amiri_700Bold' }]}>
           بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
         </Text>
       </View>
@@ -70,9 +67,9 @@ export default function CustomHeader({ back }) {
         <View style={styles.headerTextContainer}>
           <Text style={styles.headerTitle}>Jamaat E Ahle Hadees</Text>
           <Text style={styles.headerSubtitle}>Kurnool Andhra Pradesh</Text>
-          {(user?.role === 'admin' || user?.role === 'master_admin' || user?.user_metadata?.role === 'admin' || user?.user_metadata?.role === 'master_admin') && (
-            <Text style={{ fontSize: 10, color: '#1b6b3c', fontWeight: 'bold', marginTop: 2, textAlign: 'center' }}>
-              {(user?.role === 'master_admin' || user?.user_metadata?.role === 'master_admin') ? 'Master Admin Dashboard' : 'Admin Dashboard'}
+          {(isMaster || isAdmin) && (
+            <Text style={{ fontSize: 11, color: '#1b6b3c', fontWeight: '700', marginTop: 2, textAlign: 'center' }}>
+              {isMaster ? 'Master Admin Dashboard' : 'Admin Dashboard'}
               {user?.user_metadata?.name ? ` • ${user.user_metadata.name}` : user?.name ? ` • ${user.name}` : ''}
             </Text>
           )}
@@ -104,3 +101,5 @@ export default function CustomHeader({ back }) {
     </View>
   );
 }
+
+export default memo(CustomHeader);

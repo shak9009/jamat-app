@@ -6,6 +6,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useRefresh } from '../../context/RefreshContext';
 import { supabase } from '../../config/supabaseClient';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { openMasjidLocation } from '../../utils/mapLinking';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -46,6 +48,7 @@ export default function AdminDashboardScreen({ navigation }) {
   useEffect(() => {
     const slideCount = boardMembers.length + 1; // +1 for the Stay Updated slide
     const interval = setInterval(() => {
+      if (navigation?.isFocused && !navigation.isFocused()) return;
       setCurrentSlideIndex(prevIndex => {
         const nextIndex = (prevIndex + 1) % slideCount;
         if (scrollViewRef.current) {
@@ -56,13 +59,14 @@ export default function AdminDashboardScreen({ navigation }) {
         }
         return nextIndex;
       });
-    }, 4000); // 4 seconds delay
+    }, 5000);
     return () => clearInterval(interval);
-  }, [boardMembers.length]);
+  }, [boardMembers.length, navigation]);
 
   useEffect(() => {
     if (upcomingGroup.length <= 1) return;
     const interval = setInterval(() => {
+      if (navigation?.isFocused && !navigation.isFocused()) return;
       setCurrentUpcomingIndex(prevIndex => {
         const nextIndex = (prevIndex + 1) % upcomingGroup.length;
         if (upcomingScrollViewRef.current) {
@@ -73,9 +77,9 @@ export default function AdminDashboardScreen({ navigation }) {
         }
         return nextIndex;
       });
-    }, 4000);
+    }, 5000);
     return () => clearInterval(interval);
-  }, [upcomingGroup.length]);
+  }, [upcomingGroup.length, navigation]);
 
   useEffect(() => {
     const fetchMasjids = async () => {
@@ -84,6 +88,8 @@ export default function AdminDashboardScreen({ navigation }) {
         if (!error && data && data.length > 0) {
           setMasjidsList(data);
           calculateEarliestPrayers(data);
+          AsyncStorage.setItem('cache_masjids_v1', JSON.stringify(data)).catch(() => {});
+          scheduleAzanNotifications(data);
         }
       } catch (e) {
         console.warn('Error fetching masjids from Supabase:', e);
@@ -95,6 +101,7 @@ export default function AdminDashboardScreen({ navigation }) {
         const { data, error } = await supabase.from('board_members').select('*').order('created_at', { ascending: true });
         if (!error && data && data.length > 0) {
           setBoardMembers(data);
+          AsyncStorage.setItem('cache_board_members_v1', JSON.stringify(data)).catch(() => {});
         }
       } catch (e) {
         console.warn('Error fetching board members from Supabase:', e);
@@ -102,12 +109,36 @@ export default function AdminDashboardScreen({ navigation }) {
     };
 
     const loadAll = async () => {
-      setIsLoadingData(true);
-      await Promise.all([
-        fetchMasjids(),
-        fetchBoardMembers()
-      ]);
-      setIsLoadingData(false);
+      let hasCachedData = false;
+      try {
+        const [cachedMasjidsRaw, cachedBoardRaw] = await Promise.all([
+          AsyncStorage.getItem('cache_masjids_v1'),
+          AsyncStorage.getItem('cache_board_members_v1'),
+        ]);
+        if (cachedMasjidsRaw) {
+          const cachedMasjids = JSON.parse(cachedMasjidsRaw);
+          if (Array.isArray(cachedMasjids) && cachedMasjids.length > 0) {
+            setMasjidsList(cachedMasjids);
+            calculateEarliestPrayers(cachedMasjids);
+            hasCachedData = true;
+          }
+        }
+        if (cachedBoardRaw) {
+          const cachedBoard = JSON.parse(cachedBoardRaw);
+          if (Array.isArray(cachedBoard) && cachedBoard.length > 0) {
+            setBoardMembers(cachedBoard);
+          }
+        }
+      } catch (_) {}
+
+      if (hasCachedData) {
+        setIsLoadingData(false);
+        Promise.all([fetchMasjids(), fetchBoardMembers()]).catch(() => {});
+      } else {
+        setIsLoadingData(true);
+        await Promise.all([fetchMasjids(), fetchBoardMembers()]);
+        setIsLoadingData(false);
+      }
     };
 
     loadAll();

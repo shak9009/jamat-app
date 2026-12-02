@@ -150,8 +150,11 @@ function MushafScreenComponent({ route, navigation }) {
 
   const updateScriptType = async (nextScript) => {
     setScriptType(nextScript);
+    const nextFont = nextScript === 'uthmani' ? 'Amiri-Regular' : 'IndoPak-Nastaleeq';
+    setSelectedFont(nextFont);
     try {
       await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, nextScript);
+      await AsyncStorage.setItem('quran_arabic_font_family', nextFont);
     } catch (_) {}
   };
 

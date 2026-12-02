@@ -1,0 +1,115 @@
+import { StyleSheet } from 'react-native';
+
+export default StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0a3d1f',
+  },
+  topBanner: {
+    paddingTop: 52,
+    paddingBottom: 24,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+  },
+  iconBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#d4af37',
+    marginBottom: 12,
+  },
+  bannerTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#ffffff',
+    textAlign: 'center',
+  },
+  bannerSub: {
+    fontSize: 13,
+    color: '#d8eedd',
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 19,
+  },
+  cardSheet: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+  },
+  cardContent: {
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    paddingBottom: 36,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0a3d1f',
+    marginBottom: 6,
+    marginLeft: 2,
+  },
+  requiredStar: {
+    color: '#dc2626',
+  },
+  optionalTag: {
+    color: '#6b7280',
+    fontWeight: '600',
+  },
+  inputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#e0e0e0',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    marginBottom: 16,
+    backgroundColor: '#fafafa',
+  },
+  inputFocused: {
+    borderColor: '#1b6b3c',
+    backgroundColor: '#f0faf4',
+  },
+  input: {
+    flex: 1,
+    height: 48,
+    fontSize: 15,
+    color: '#222',
+    marginLeft: 10,
+  },
+  saveBtn: {
+    backgroundColor: '#1b6b3c',
+    borderRadius: 14,
+    height: 52,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 6,
+    shadowColor: '#1b6b3c',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  saveBtnDisabled: {
+    opacity: 0.65,
+  },
+  saveBtnText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  logoutLink: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    marginTop: 8,
+  },
+  logoutLinkText: {
+    color: '#dc2626',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+});

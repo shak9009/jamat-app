@@ -11,6 +11,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import AdminAnalyticsChart from '../../components/AdminAnalyticsChart';
 import { downloadUsersExcelFile } from '../../services/excelExportService';
+import { scheduleAzanNotifications } from '../../services/NotificationService';
 
 export default function MasterAdminDashboardScreen({ navigation }) {
   const { logout, user } = useAuth();
@@ -34,47 +35,54 @@ export default function MasterAdminDashboardScreen({ navigation }) {
 
   const fetchDashboardData = async () => {
     try {
-      // Fetch stats
-      const { count: usersCount } = await supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'user');
-      const { count: adminsCount } = await supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'admin');
-      const { count: masterAdminsCount } = await supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'master_admin');
-      // Fetch Q&A unread chats
-      let unreadQA = 0;
-      let pendingQA = [];
-      try {
-        const qaRes = await fetch(`${API_URL}/api/qa/chats`);
-        const qaJson = await qaRes.json();
-        if (qaRes.ok && qaJson.success && Array.isArray(qaJson.chats)) {
-          pendingQA = qaJson.chats.filter(c => c.unreadCount > 0);
-          unreadQA = pendingQA.length;
+      const qaFetchPromise = (async () => {
+        try {
+          const qaRes = await fetch(`${API_URL}/api/qa/chats`);
+          const qaJson = await qaRes.json();
+          if (qaRes.ok && qaJson.success && Array.isArray(qaJson.chats)) {
+            return qaJson.chats.filter(c => c.unreadCount > 0);
+          }
+        } catch (qaErr) {
+          console.warn('QA chats fetch warning:', qaErr?.message);
         }
-      } catch (qaErr) {
-        console.warn('QA chats fetch warning:', qaErr?.message);
-      }
+        return [];
+      })();
 
-      setStats({ 
-        users: usersCount || 0, 
-        admins: adminsCount || 0, 
-        masterAdmins: masterAdminsCount || 0, 
-        unansweredQuestions: unreadQA,
-        loading: false 
+      const [
+        { count: usersCount },
+        { count: adminsCount },
+        { count: masterAdminsCount },
+        pendingQA,
+        { data: requestsData },
+        { data: usersData },
+        { data: masjidsData },
+      ] = await Promise.all([
+        supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'user'),
+        supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'admin'),
+        supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'master_admin'),
+        qaFetchPromise,
+        supabase
+          .from('admin_password_requests')
+          .select('*')
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false }),
+        supabase.from('users').select('created_at, role'),
+        supabase.from('masjids').select('*'),
+      ]);
+
+      setStats({
+        users: usersCount || 0,
+        admins: adminsCount || 0,
+        masterAdmins: masterAdminsCount || 0,
+        unansweredQuestions: pendingQA.length,
+        loading: false,
       });
-
-      // Fetch pending password requests for the Mailbox
-      const { data: requestsData, error: reqError } = await supabase
-        .from('admin_password_requests')
-        .select('*')
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
-        
       setPendingRequests(requestsData || []);
       setPendingQuestions(pendingQA);
-
-      // Fetch user registration dates for analytics graphs
-      const { data: usersData } = await supabase
-        .from('users')
-        .select('created_at, role');
       if (usersData) setUsersList(usersData);
+      if (masjidsData && masjidsData.length > 0) {
+        scheduleAzanNotifications(masjidsData).catch(() => {});
+      }
     } catch (err) {
       console.error(err);
       setStats(prev => ({ ...prev, loading: false }));

@@ -113,6 +113,23 @@ const styles = StyleSheet.create({
 
   secondaryButton: { alignItems: 'center', paddingVertical: 10 },
   secondaryButtonText: { color: '#1b6b3c', fontWeight: '600', fontSize: 14 },
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#d1d5db',
+    borderRadius: 14,
+    height: 50,
+    marginBottom: 6,
+  },
+  googleButtonText: {
+    color: '#1f2937',
+    fontSize: 15,
+    fontWeight: '700',
+  },
 });
 
 export default styles;
