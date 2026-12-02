@@ -87,9 +87,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'com.shaik0509.JamaitApp'
+    namespace 'com.jamaitapp.app'
     defaultConfig {
-        applicationId 'com.shaik0509.JamaitApp'
+        applicationId 'com.jamaitapp.app'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

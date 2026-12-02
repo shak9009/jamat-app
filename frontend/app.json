@@ -34,7 +34,7 @@
       "android"
     ],
     "android": {
-      "package": "com.shaik0509.JamaitApp",
+      "package": "com.jamaitapp.app",
       "permissions": [
         "SCHEDULE_EXACT_ALARM",
         "RECEIVE_BOOT_COMPLETED",

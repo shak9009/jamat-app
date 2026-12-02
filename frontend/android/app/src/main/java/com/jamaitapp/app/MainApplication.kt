@@ -1,4 +1,4 @@
-package com.shaik0509.JamaitApp
+package com.jamaitapp.app
 
 import android.app.Application
 import android.content.res.Configuration

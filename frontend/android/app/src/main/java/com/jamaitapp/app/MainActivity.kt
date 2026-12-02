@@ -1,4 +1,4 @@
-package com.shaik0509.JamaitApp
+package com.jamaitapp.app
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build
