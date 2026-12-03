@@ -99,18 +99,36 @@ function MushafScreenComponent({ route, navigation }) {
   // Selected Ayah quick sheet (when tapping an Ayah outside Hifz mode)
   const [tafseerTarget, setTafseerTarget] = useState(null);
   const [activeAyahKey, setActiveAyahKey] = useState(null);
+  const [selectedAyahAction, setSelectedAyahAction] = useState(null);
+  const [mushafAudioStatus, setMushafAudioStatus] = useState({
+    url: null,
+    isPlaying: false,
+    isBuffering: false,
+    metadata: null,
+  });
 
   useEffect(() => {
     loadPreferences();
     loadHifzMistakes().then(setMistakesState);
 
-    const unsubscribe = navigation?.addListener?.('focus', () => {
+    const unsubscribeFocus = navigation?.addListener?.('focus', () => {
       loadPreferences();
       loadHifzMistakes().then(setMistakesState);
     });
 
+    const unsubscribeAudio = quranAudioService.subscribeStatus((status) => {
+      if (!status || typeof status !== 'object') return;
+      if (status.metadata?.type === 'tafseer') return;
+      setMushafAudioStatus(status);
+      if (status.isEnded) {
+        setActiveAyahKey(null);
+      }
+    });
+
     return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
+      if (typeof unsubscribeFocus === 'function') unsubscribeFocus();
+      if (typeof unsubscribeAudio === 'function') unsubscribeAudio();
+      quranAudioService.stop();
     };
   }, []);
 
@@ -228,44 +246,47 @@ function MushafScreenComponent({ route, navigation }) {
     const audioUrl = getAyahAudioUrlForReciter(surahNum, ayahNum, selectedReciter);
     const key = `${surahNum}:${ayahNum}`;
 
-    Alert.alert(
-      `Surah ${surahMeta?.englishName || surahNum} (${key})`,
-      `Reciter: ${reciter.shortName}`,
-      [
-        {
-          text: 'Play Ayah',
-          onPress: () => {
-            setActiveAyahKey(key);
-            quranAudioService.play(audioUrl, {
-              surahNumber: surahNum,
-              surahName: surahMeta?.englishName || `Surah ${surahNum}`,
-              ayahNumber: ayahNum,
-              reciter: reciter.shortName,
-            });
-          },
-        },
-        {
-          text: 'Tafseer Ibn Kathir',
-          onPress: () => {
-            setTafseerTarget({
-              surahNumber: surahNum,
-              surahName: surahMeta?.englishName || `Surah ${surahNum}`,
-              ayah: { numberInSurah: ayahNum, text: '' },
-            });
-          },
-        },
-        {
-          text: mistakesState?.ayahs?.[key] ? 'Unmark Ayah' : 'Mark Hifz Mistake',
-          onPress: () =>
-            handleToggleAyah({
-              surahNumber: surahNum,
-              ayahNumber: ayahNum,
-              pageNumber: mushafMode === '15' ? page15 : juz13PageIndex + 1,
-            }),
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
+    setSelectedAyahAction({
+      surahNum: Number(surahNum),
+      ayahNum: Number(ayahNum),
+      surahName: surahMeta?.englishName || `Surah ${surahNum}`,
+      reciterName: reciter.shortName,
+      audioUrl,
+      key,
+    });
+  };
+
+  const handlePlaySelectedAyah = () => {
+    if (!selectedAyahAction) return;
+    const { key, audioUrl, surahNum, surahName, ayahNum, reciterName } = selectedAyahAction;
+    setSelectedAyahAction(null);
+    setActiveAyahKey(key);
+    quranAudioService.play(audioUrl, {
+      surahNumber: surahNum,
+      surahName,
+      ayahNumber: ayahNum,
+      reciter: reciterName,
+    });
+  };
+
+  const handleToggleMushafAudio = async () => {
+    if (mushafAudioStatus.isPlaying) {
+      await quranAudioService.pause();
+    } else if (mushafAudioStatus.url) {
+      await quranAudioService.resume();
+    }
+  };
+
+  const handleStopMushafAudio = async () => {
+    await quranAudioService.stop();
+    setActiveAyahKey(null);
+    setMushafAudioStatus((prev) => ({
+      ...prev,
+      url: null,
+      isPlaying: false,
+      isBuffering: false,
+      metadata: null,
+    }));
   };
 
   const handleJumpToSurah = (surah) => {
@@ -573,6 +594,51 @@ function MushafScreenComponent({ route, navigation }) {
         )}
       </View>
 
+      {/* Active Ayah Audio Mini-Player with Close Button */}
+      {(activeAyahKey || mushafAudioStatus.isPlaying) && (
+        <View style={styles.audioPlayerStrip}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.audioPlayerTitle} numberOfLines={1}>
+              {mushafAudioStatus?.metadata?.surahName
+                ? `${mushafAudioStatus.metadata.surahName} • Ayah ${mushafAudioStatus.metadata.ayahNumber || ''}`
+                : `Ayah ${activeAyahKey || ''} Playing`}
+            </Text>
+            <Text style={styles.audioPlayerSub} numberOfLines={1}>
+              {mushafAudioStatus.isBuffering
+                ? 'Loading audio...'
+                : mushafAudioStatus.isPlaying
+                ? `Reciting • ${mushafAudioStatus?.metadata?.reciter || 'Quran'}`
+                : 'Paused'}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            onPress={handleToggleMushafAudio}
+            style={styles.audioStripBtn}
+            activeOpacity={0.8}
+          >
+            {mushafAudioStatus.isBuffering ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Ionicons
+                name={mushafAudioStatus.isPlaying ? 'pause' : 'play'}
+                size={16}
+                color="#ffffff"
+              />
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleStopMushafAudio}
+            style={styles.audioCloseBtn}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="close" size={16} color="#ffffff" />
+            <Text style={styles.audioCloseBtnText}>Close</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Bottom Page Navigation Bar */}
       <View style={styles.pagerBar}>
         <TouchableOpacity
@@ -607,6 +673,101 @@ function MushafScreenComponent({ route, navigation }) {
           <Ionicons name="chevron-forward" size={18} color={canGoNext ? '#1b6b3c' : '#9ca3af'} />
         </TouchableOpacity>
       </View>
+
+      {/* Dismissible Ayah Tap Action Modal (with explicit Close buttons) */}
+      <Modal
+        visible={Boolean(selectedAyahAction)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedAyahAction(null)}
+      >
+        <TouchableOpacity
+          style={styles.actionOverlay}
+          activeOpacity={1}
+          onPress={() => setSelectedAyahAction(null)}
+        >
+          <TouchableOpacity
+            style={styles.actionSheet}
+            activeOpacity={1}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.actionHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.actionTitle}>
+                  Surah {selectedAyahAction?.surahName} ({selectedAyahAction?.key})
+                </Text>
+                <Text style={styles.actionSub}>
+                  Reciter: {selectedAyahAction?.reciterName}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setSelectedAyahAction(null)}
+                style={styles.modalCloseBtn}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="close" size={20} color="#333" />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.actionBtnPrimary]}
+              onPress={handlePlaySelectedAyah}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="play-circle-outline" size={20} color="#ffffff" />
+              <Text style={styles.actionBtnPrimaryText}>Play Ayah</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={() => {
+                if (!selectedAyahAction) return;
+                const { surahNum, surahName, ayahNum } = selectedAyahAction;
+                setSelectedAyahAction(null);
+                setTafseerTarget({
+                  surahNumber: surahNum,
+                  surahName,
+                  ayah: { numberInSurah: ayahNum, text: '' },
+                });
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="book-outline" size={19} color="#0a3d1f" />
+              <Text style={styles.actionBtnText}>Tafseer Ibn Kathir</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={() => {
+                if (!selectedAyahAction) return;
+                const { surahNum, ayahNum } = selectedAyahAction;
+                setSelectedAyahAction(null);
+                handleToggleAyah({
+                  surahNumber: surahNum,
+                  ayahNumber: ayahNum,
+                  pageNumber: mushafMode === '15' ? page15 : juz13PageIndex + 1,
+                });
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="alert-circle-outline" size={19} color="#dc2626" />
+              <Text style={[styles.actionBtnText, { color: '#b91c1c' }]}>
+                {selectedAyahAction && mistakesState?.ayahs?.[selectedAyahAction.key]
+                  ? 'Unmark Hifz Mistake'
+                  : 'Mark Hifz Mistake'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionCancelBtn}
+              onPress={() => setSelectedAyahAction(null)}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.actionCancelBtnText}>Close</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Surah & Para Index Jump Modal */}
       <Modal

@@ -620,6 +620,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
     };
   }, [surahNumber]);
 
+  const handleStopAudio = async () => {
+    await quranAudioService.stop();
+    setPlayingAyahNumber(null);
+    playingAyahNumberRef.current = null;
+  };
+
   const handleToggleFullSurahAudio = async () => {
     if (isFullSurahPlaying) {
       await quranAudioService.pause();
@@ -1086,6 +1092,15 @@ function SurahDetailScreenComponent({ route, navigation }) {
               <Text style={styles.ayahNavBtnText}>Next</Text>
               <Ionicons name="play-skip-forward" size={12} color="#1b6b3c" />
             </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleStopAudio}
+              style={[styles.ayahNavBtn, { borderColor: '#fecaca', backgroundColor: '#fef2f2' }]}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="close" size={12} color="#b91c1c" />
+              <Text style={[styles.ayahNavBtnText, { color: '#b91c1c' }]}>Close</Text>
+            </TouchableOpacity>
           </View>
           </View>
     )
@@ -1323,6 +1338,16 @@ return (
               color="#ffffff"
             />
           </TouchableOpacity>
+
+          {(playingAyahNumber !== null || isFullSurahPlaying || audioStatus.isPlaying) && (
+            <TouchableOpacity
+              onPress={handleStopAudio}
+              style={styles.stopAudioBtn}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="close" size={16} color="#ffffff" />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 

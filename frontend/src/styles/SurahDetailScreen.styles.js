@@ -39,6 +39,14 @@ export default StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  stopAudioBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#b91c1c',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   mainPlayBtn: {
     width: 38,
     height: 38,
