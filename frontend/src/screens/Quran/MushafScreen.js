@@ -88,6 +88,7 @@ function MushafScreenComponent({ route, navigation }) {
   const [isPinching, setIsPinching] = useState(false);
   const [stageHeight, setStageHeight] = useState(0);
   const jumpToLast13PageRef = useRef(false);
+  const swipePageRef = useRef(null);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
   const [scriptType, setScriptType] = useState(DEFAULT_QURAN_SCRIPT);
   const [showRomanEnglish, setShowRomanEnglish] = useState(false);
@@ -546,10 +547,12 @@ function MushafScreenComponent({ route, navigation }) {
             }}
           >
             <SwipePageView
+              ref={swipePageRef}
               canGoPrev={canGoPrev}
               canGoNext={canGoNext}
               onPrevPage={goPrevPage}
               onNextPage={goNextPage}
+              rtl
               prevLabel={
                 mushafMode === '15'
                   ? `Page ${Math.max(1, page15 - 1)}`
@@ -642,7 +645,9 @@ function MushafScreenComponent({ route, navigation }) {
       {/* Bottom Page Navigation Bar */}
       <View style={styles.pagerBar}>
         <TouchableOpacity
-          onPress={goPrevPage}
+          onPress={() =>
+            swipePageRef.current ? swipePageRef.current.turnPrev() : goPrevPage()
+          }
           disabled={!canGoPrev}
           style={[styles.pagerBtn, !canGoPrev && styles.pagerBtnDisabled]}
           activeOpacity={0.75}
@@ -664,7 +669,9 @@ function MushafScreenComponent({ route, navigation }) {
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={goNextPage}
+          onPress={() =>
+            swipePageRef.current ? swipePageRef.current.turnNext() : goNextPage()
+          }
           disabled={!canGoNext}
           style={[styles.pagerBtn, !canGoNext && styles.pagerBtnDisabled]}
           activeOpacity={0.75}

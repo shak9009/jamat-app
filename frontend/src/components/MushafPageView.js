@@ -606,8 +606,8 @@ export default function MushafPageView({
         <View style={styles.pageFooter}>
           <Text style={styles.pageFooterText} numberOfLines={1}>
             {hifzMode
-              ? 'Tap word (or ۝ Ayah) to mark • Swipe left/right for pages'
-              : 'Swipe page left/right • Pinch to zoom • Tap Ayah for audio/tafseer'}
+              ? 'Tap word (or ۝ Ayah) to mark • Drag right → to flip page'
+              : 'Drag right → to turn page • Pinch to zoom • Tap Ayah'}
           </Text>
           <View style={styles.bottomPagePill}>
             <Text style={styles.bottomPagePillText}>

@@ -1,6 +1,13 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Animated,
+  Easing,
   PanResponder,
   Text,
   View,
@@ -9,24 +16,31 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import styles from '../styles/SwipePageView.styles';
 
+const PAPER_GUIDE_ROWS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
 /**
- * Wraps a Mushaf page view so a single-finger horizontal drag smoothly
- * slides and turns to the previous or next page without blocking taps,
- * vertical scrolling, or two-finger pinch-to-zoom.
+ * 3D Book Page-Turn wrapper for Mushaf pages.
+ * Defaults to authentic RTL Quran direction:
+ * - Dragging toward the right (dx > 0) turns to Next Page like flipping a physical Quran page.
+ * - Dragging toward the left (dx < 0) flips back to Previous Page.
  */
-export default function SwipePageView({
-  canGoPrev = false,
-  canGoNext = false,
-  onPrevPage,
-  onNextPage,
-  prevLabel = 'Prev Page',
-  nextLabel = 'Next Page',
-  disabled = false,
-  style,
-  children,
-}) {
+const SwipePageView = forwardRef(function SwipePageView(
+  {
+    canGoPrev = false,
+    canGoNext = false,
+    onPrevPage,
+    onNextPage,
+    prevLabel = 'Prev Page',
+    nextLabel = 'Next Page',
+    rtl = true,
+    disabled = false,
+    style,
+    children,
+  },
+  ref
+) {
   const { width: windowWidth } = useWindowDimensions();
-  const translateX = useRef(new Animated.Value(0)).current;
+  const dragAnim = useRef(new Animated.Value(0)).current;
   const isAnimatingRef = useRef(false);
   const [dragDirection, setDragDirection] = useState(null); // 'prev' | 'next' | null
 
@@ -35,6 +49,7 @@ export default function SwipePageView({
     canGoNext,
     onPrevPage,
     onNextPage,
+    rtl,
     disabled,
     windowWidth,
   });
@@ -43,32 +58,60 @@ export default function SwipePageView({
     canGoNext,
     onPrevPage,
     onNextPage,
+    rtl,
     disabled,
     windowWidth,
   };
 
   const resetPosition = () => {
     setDragDirection(null);
-    Animated.spring(translateX, {
+    Animated.spring(dragAnim, {
       toValue: 0,
       useNativeDriver: true,
-      tension: 120,
-      friction: 14,
+      tension: 125,
+      friction: 15,
     }).start();
   };
 
   const triggerTurn = (direction) => {
-    const { onPrevPage: prevCb, onNextPage: nextCb, windowWidth: w } = stateRef.current;
+    const {
+      onPrevPage: prevCb,
+      onNextPage: nextCb,
+      canGoPrev: hasPrev,
+      canGoNext: hasNext,
+      rtl: isRtl,
+      windowWidth: w,
+    } = stateRef.current;
+    if (isAnimatingRef.current) return;
+    if (direction === 'next' && !hasNext) {
+      resetPosition();
+      return;
+    }
+    if (direction === 'prev' && !hasPrev) {
+      resetPosition();
+      return;
+    }
+
     const width = Math.max(280, w);
     isAnimatingRef.current = true;
     setDragDirection(null);
 
-    const exitTo = direction === 'next' ? -width * 0.42 : width * 0.42;
-    const enterFrom = direction === 'next' ? width * 0.28 : -width * 0.28;
+    // Physical sign of motion across the screen
+    const sign = isRtl
+      ? direction === 'next'
+        ? 1
+        : -1
+      : direction === 'next'
+      ? -1
+      : 1;
 
-    Animated.timing(translateX, {
+    const exitTo = sign * width * 0.92;
+    const enterFrom = -sign * width * 0.24;
+
+    Animated.timing(dragAnim, {
       toValue: exitTo,
-      duration: 110,
+      duration: 185,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start(() => {
       if (direction === 'next') {
@@ -76,17 +119,22 @@ export default function SwipePageView({
       } else {
         prevCb?.();
       }
-      translateX.setValue(enterFrom);
-      Animated.spring(translateX, {
+      dragAnim.setValue(enterFrom);
+      Animated.timing(dragAnim, {
         toValue: 0,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
-        tension: 110,
-        friction: 14,
       }).start(() => {
         isAnimatingRef.current = false;
       });
     });
   };
+
+  useImperativeHandle(ref, () => ({
+    turnNext: () => triggerTurn('next'),
+    turnPrev: () => triggerTurn('prev'),
+  }));
 
   const panResponder = useMemo(
     () =>
@@ -104,33 +152,58 @@ export default function SwipePageView({
           return absDx > 14 && absDx > absDy * 1.25;
         },
         onPanResponderGrant: () => {
-          translateX.stopAnimation();
+          dragAnim.stopAnimation();
         },
         onPanResponderMove: (evt, gestureState) => {
-          const { canGoPrev: hasPrev, canGoNext: hasNext } = stateRef.current;
+          const { canGoPrev: hasPrev, canGoNext: hasNext, rtl: isRtl } = stateRef.current;
           const touchCount = evt.nativeEvent?.touches?.length || 1;
           if (touchCount >= 2) {
             resetPosition();
             return;
           }
           const dx = gestureState.dx;
-          if (dx < 0) {
-            translateX.setValue(hasNext ? dx : dx * 0.24);
-            if (dx < -22) setDragDirection('next');
+          const intent = isRtl
+            ? dx >= 0
+              ? 'next'
+              : 'prev'
+            : dx <= 0
+            ? 'next'
+            : 'prev';
+          const allowed = intent === 'next' ? hasNext : hasPrev;
+          dragAnim.setValue(allowed ? dx : dx * 0.22);
+
+          if (Math.abs(dx) > 22) {
+            setDragDirection(intent);
           } else {
-            translateX.setValue(hasPrev ? dx : dx * 0.24);
-            if (dx > 22) setDragDirection('prev');
+            setDragDirection(null);
           }
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_, gestureState) => {
-          const { canGoPrev: hasPrev, canGoNext: hasNext, windowWidth: w } = stateRef.current;
-          const threshold = Math.min(72, Math.max(46, w * 0.16));
+          const {
+            canGoPrev: hasPrev,
+            canGoNext: hasNext,
+            rtl: isRtl,
+            windowWidth: w,
+          } = stateRef.current;
+          const threshold = Math.min(72, Math.max(44, w * 0.15));
           const { dx, vx } = gestureState;
 
-          if ((dx < -threshold || (dx < -24 && vx < -0.35)) && hasNext) {
+          const intent = isRtl
+            ? dx >= 0
+              ? 'next'
+              : 'prev'
+            : dx <= 0
+            ? 'next'
+            : 'prev';
+
+          const movedEnough =
+            Math.abs(dx) > threshold ||
+            (Math.abs(dx) > 22 && Math.abs(vx) > 0.35 && Math.sign(dx) === Math.sign(vx));
+
+          if (movedEnough && intent === 'next' && hasNext) {
             triggerTurn('next');
-          } else if ((dx > threshold || (dx > 24 && vx > 0.35)) && hasPrev) {
+          } else if (movedEnough && intent === 'prev' && hasPrev) {
             triggerTurn('prev');
           } else {
             resetPosition();
@@ -140,52 +213,125 @@ export default function SwipePageView({
           resetPosition();
         },
       }),
-    [translateX]
+    [dragAnim]
   );
 
-  const pageOpacity = translateX.interpolate({
-    inputRange: [-windowWidth * 0.5, 0, windowWidth * 0.5],
-    outputRange: [0.65, 1, 0.65],
+  const w = Math.max(280, windowWidth);
+
+  const pageOpacity = dragAnim.interpolate({
+    inputRange: [-w, -w * 0.65, 0, w * 0.65, w],
+    outputRange: [0.18, 0.86, 1, 0.86, 0.18],
     extrapolate: 'clamp',
   });
 
+  const rotateY = dragAnim.interpolate({
+    inputRange: [-w, -w * 0.45, 0, w * 0.45, w],
+    outputRange: ['-52deg', '-22deg', '0deg', '22deg', '52deg'],
+    extrapolate: 'clamp',
+  });
+
+  const pageScale = dragAnim.interpolate({
+    inputRange: [-w, 0, w],
+    outputRange: [0.91, 1, 0.91],
+    extrapolate: 'clamp',
+  });
+
+  const translatePageX = dragAnim.interpolate({
+    inputRange: [-w, 0, w],
+    outputRange: [-w * 0.85, 0, w * 0.85],
+    extrapolate: 'clamp',
+  });
+
+  const underPageOpacity = dragAnim.interpolate({
+    inputRange: [-w, -6, 0, 6, w],
+    outputRange: [1, 0.85, 0, 0.85, 1],
+    extrapolate: 'clamp',
+  });
+
+  const foldShadowOpacity = dragAnim.interpolate({
+    inputRange: [-w, -w * 0.35, 0, w * 0.35, w],
+    outputRange: [0.16, 0.1, 0, 0.1, 0.16],
+    extrapolate: 'clamp',
+  });
+
+  const spineShadowOpacity = dragAnim.interpolate({
+    inputRange: [-w, 0, w],
+    outputRange: [0.05, 0.25, 0.05],
+    extrapolate: 'clamp',
+  });
+
+  const showRightSideCue =
+    (rtl && dragDirection === 'next') || (!rtl && dragDirection === 'prev');
+
   return (
     <View style={[styles.container, style]} {...panResponder.panHandlers}>
+      {/* Under-page paper layer revealed as top page lifts and flips */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.underPageBackdrop, { opacity: underPageOpacity }]}
+      >
+        <View style={styles.underPageInnerBorder}>
+          {PAPER_GUIDE_ROWS.map((row) => (
+            <View key={row} style={styles.underPageRule} />
+          ))}
+        </View>
+        <Animated.View
+          style={[styles.spineFoldShadow, { opacity: spineShadowOpacity }]}
+        />
+      </Animated.View>
+
+      {/* Active 3D Book Sheet */}
       <Animated.View
         style={[
           styles.animatedPage,
           {
             opacity: pageOpacity,
-            transform: [{ translateX }],
+            transform: [
+              { perspective: 1150 },
+              { translateX: translatePageX },
+              { rotateY },
+              { scale: pageScale },
+            ],
           },
         ]}
       >
         {children}
+
+        {/* Tactile book spine edge & fold shading during drag */}
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.curlShadowOverlay, { opacity: foldShadowOpacity }]}
+        />
+        <View pointerEvents="none" style={styles.bookSpineEdge} />
       </Animated.View>
 
-      {dragDirection === 'prev' && (
+      {dragDirection && (
         <View
           pointerEvents="none"
-          style={[styles.dragCuePill, styles.dragCueLeft]}
+          style={[
+            styles.dragCuePill,
+            showRightSideCue ? styles.dragCueLeft : styles.dragCueRight,
+          ]}
         >
-          <Ionicons name="chevron-back" size={14} color="#ffd700" />
+          {dragDirection === 'prev' && (
+            <Ionicons name="chevron-back" size={14} color="#ffd700" />
+          )}
           <Text style={styles.dragCueText}>
-            {canGoPrev ? prevLabel : 'First Page'}
+            {dragDirection === 'next'
+              ? canGoNext
+                ? nextLabel
+                : 'Last Page'
+              : canGoPrev
+              ? prevLabel
+              : 'First Page'}
           </Text>
-        </View>
-      )}
-
-      {dragDirection === 'next' && (
-        <View
-          pointerEvents="none"
-          style={[styles.dragCuePill, styles.dragCueRight]}
-        >
-          <Text style={styles.dragCueText}>
-            {canGoNext ? nextLabel : 'Last Page'}
-          </Text>
-          <Ionicons name="chevron-forward" size={14} color="#ffd700" />
+          {dragDirection === 'next' && (
+            <Ionicons name="chevron-forward" size={14} color="#ffd700" />
+          )}
         </View>
       )}
     </View>
   );
-}
+});
+
+export default SwipePageView;

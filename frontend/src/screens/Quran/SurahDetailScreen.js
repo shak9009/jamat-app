@@ -1491,6 +1491,7 @@ return (
                     canGoNext={canNextMushaf}
                     onPrevPage={() => setMushafPageIndex((i) => Math.max(0, i - 1))}
                     onNextPage={() => setMushafPageIndex((i) => Math.min(totalMushafPages - 1, i + 1))}
+                    rtl
                     prevLabel={`Page ${safeIndex}`}
                     nextLabel={`Page ${safeIndex + 2}`}
                     disabled={isPinching || loadingMushaf}
