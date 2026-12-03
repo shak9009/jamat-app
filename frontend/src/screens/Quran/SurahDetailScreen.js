@@ -6,6 +6,7 @@ import {
   FlatList,
   ScrollView,
   ActivityIndicator,
+  Modal,
   Share,
 } from 'react-native';
 import styles from '../../styles/SurahDetailScreen.styles';
@@ -99,6 +100,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
+  const [showMushafPagePicker, setShowMushafPagePicker] = useState(false);
   const [tafseerTarget, setTafseerTarget] = useState(null);
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
@@ -995,7 +997,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 }
                 style={[
                   styles.ayahEndSymbol,
-                  { fontFamily: selectedFont, fontSize: arabicFontSize * 0.85 },
+                  {
+                    fontFamily: selectedFont === 'IndoPak-Nastaleeq' ? 'Amiri-Regular' : selectedFont,
+                    fontWeight: 'normal',
+                    fontSize: arabicFontSize * 0.9,
+                  },
                   isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                   isAyahMarked && styles.wordTextMistake,
                 ]}
@@ -1520,6 +1526,9 @@ return (
                           if (target) handlePlayAyahAudio(target);
                         }}
                         onPressMistakeBadge={() => setShowMistakesModal(true)}
+                        onPressHeaderPage={() => setShowMushafPagePicker(true)}
+                        onPressHeaderSurah={() => navigation.navigate('Quran')}
+                        onPressHeaderJuz={() => setShowMushafPagePicker(true)}
                         activeAyahKey={
                           playingAyahNumber ? makeAyahMistakeKey(surahNumber, playingAyahNumber) : null
                         }
@@ -1542,9 +1551,14 @@ return (
                     <Text style={[styles.mushafCompactPagerBtnText, !canPrevMushaf && { color: '#9ca3af' }]}>Prev</Text>
                   </TouchableOpacity>
 
-                  <Text style={styles.mushafCompactPagerPill}>
-                    Page {safeIndex + 1} / {totalMushafPages}
-                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowMushafPagePicker(true)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.mushafCompactPagerPill}>
+                      Page {safeIndex + 1} / {totalMushafPages} ▾
+                    </Text>
+                  </TouchableOpacity>
 
                   <TouchableOpacity
                     onPress={() => canNextMushaf && setMushafPageIndex((i) => i + 1)}
@@ -1721,7 +1735,11 @@ return (
                   <Text
                     style={[
                       styles.ayahEndSymbol,
-                      { fontFamily: selectedFont, fontSize: (arabicFontSize + 2) * 0.85 },
+                      {
+                        fontFamily: selectedFont === 'IndoPak-Nastaleeq' ? 'Amiri-Regular' : selectedFont,
+                        fontWeight: 'normal',
+                        fontSize: (arabicFontSize + 2) * 0.9,
+                      },
                       isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                       isAyahActive && { color: '#0a3d1f' },
                       isAyahMarked && styles.wordTextMistake,
@@ -1929,6 +1947,59 @@ return (
       }}
       arabicFontFamily={selectedFont}
     />
+
+    {/* Mushaf Surah Page Jump Modal */}
+    <Modal
+      visible={showMushafPagePicker}
+      transparent
+      animationType="slide"
+      onRequestClose={() => setShowMushafPagePicker(false)}
+    >
+      <View style={styles.pagePickerOverlay}>
+        <View style={styles.pagePickerSheet}>
+          <View style={styles.pagePickerHeader}>
+            <Text style={styles.pagePickerTitle}>
+              {surahName} • Select Page
+            </Text>
+            <TouchableOpacity
+              onPress={() => setShowMushafPagePicker(false)}
+              style={styles.pagePickerCloseBtn}
+            >
+              <Ionicons name="close" size={20} color="#333" />
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            data={viewMode === '15line' ? mushaf15Pages : mushaf13Pages}
+            keyExtractor={(item, idx) => `sp-${item?.pageNumber || idx}`}
+            numColumns={3}
+            columnWrapperStyle={{ gap: 8, marginBottom: 8 }}
+            renderItem={({ item, index }) => {
+              const isCurrent = index === mushafPageIndex;
+              return (
+                <TouchableOpacity
+                  style={[styles.pagePickerChip, isCurrent && styles.pagePickerChipActive]}
+                  onPress={() => {
+                    setMushafPageIndex(index);
+                    setShowMushafPagePicker(false);
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.pagePickerChipText,
+                      isCurrent && styles.pagePickerChipTextActive,
+                    ]}
+                  >
+                    Page {index + 1}
+                    {item?.pageNumber && viewMode === '15line' ? ` (p.${item.pageNumber})` : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }}
+          />
+        </View>
+      </View>
+    </Modal>
 
     {/* Hifz Mistake Counter Modal */}
     <HifzMistakesModal

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useMemo } from 'react';
-import { AppState, Linking } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../config/supabaseClient';
 import { API_URL } from '../config/apiConfig';
@@ -7,7 +7,7 @@ import Toast from 'react-native-toast-message';
 
 const AuthContext = createContext(null);
 
-function extractOAuthTokensFromUrl(url) {
+function extractOAuthPayloadFromUrl(url) {
   if (!url || typeof url !== 'string') return null;
   try {
     const hashPart = url.includes('#') ? url.split('#')[1] : '';
@@ -25,8 +25,12 @@ function extractOAuthTokensFromUrl(url) {
     const qp = parseParams(queryPart);
     const access_token = hp.access_token || qp.access_token;
     const refresh_token = hp.refresh_token || qp.refresh_token;
+    const code = qp.code || hp.code;
     if (access_token && refresh_token) {
       return { access_token, refresh_token };
+    }
+    if (code) {
+      return { code };
     }
   } catch (_) {}
   return null;
@@ -86,9 +90,34 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let subscription = null;
+    let urlSubscription = null;
+
+    const handleDeepLinkUrl = async (incomingUrl) => {
+      const payload = extractOAuthPayloadFromUrl(incomingUrl);
+      if (!payload) return;
+      try {
+        if (payload.access_token && payload.refresh_token) {
+          await supabase.auth.setSession({
+            access_token: payload.access_token,
+            refresh_token: payload.refresh_token,
+          });
+          await refreshUserProfile();
+        } else if (payload.code) {
+          await supabase.auth.exchangeCodeForSession(payload.code);
+          await refreshUserProfile();
+        }
+      } catch (err) {
+        console.warn('OAuth deep-link error:', err?.message);
+      }
+    };
 
     const bootstrap = async () => {
       try {
+        const initialUrl = await Linking.getInitialURL().catch(() => null);
+        if (initialUrl) {
+          await handleDeepLinkUrl(initialUrl);
+        }
+
         // Hydrate cached user immediately so navigation does not stall on boot
         const [cachedRaw, { data: { session } }] = await Promise.all([
           AsyncStorage.getItem('user_info').catch(() => null),
@@ -114,6 +143,10 @@ export const AuthProvider = ({ children }) => {
         setInitializing(false);
       }
 
+      urlSubscription = Linking.addEventListener('url', (evt) => {
+        handleDeepLinkUrl(evt?.url);
+      });
+
       const authListener = supabase.auth.onAuthStateChange(async (event, newSession) => {
         // Skip redundant INITIAL_SESSION fired immediately after getSession()
         if (event === 'INITIAL_SESSION' && initialBootstrapDoneRef.current) {
@@ -129,6 +162,9 @@ export const AuthProvider = ({ children }) => {
     return () => {
       if (subscription && typeof subscription.unsubscribe === 'function') {
         subscription.unsubscribe();
+      }
+      if (urlSubscription && typeof urlSubscription.remove === 'function') {
+        urlSubscription.remove();
       }
     };
   }, []);
@@ -147,7 +183,14 @@ export const AuthProvider = ({ children }) => {
     const oauthState = `g_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     pendingOAuthStateRef.current = oauthState;
 
-    const redirectTo = `${API_URL}/api/google-callback?state=${oauthState}`;
+    // Redirect directly back to the app custom scheme so no Render web page stays open
+    const redirectTo =
+      Platform.OS === 'web'
+        ? (typeof window !== 'undefined' && window.location?.origin
+            ? window.location.origin
+            : API_URL)
+        : 'jamaitapp://auth/callback';
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -171,34 +214,42 @@ export const AuthProvider = ({ children }) => {
 
     await Linking.openURL(data.url);
 
-    // Wait for deep link callback OR backend HTTPS relay when user returns to app
+    // Wait for direct app scheme redirect (`jamaitapp://auth/callback`) or auth session
     return new Promise((resolve) => {
       let settled = false;
-      let pollTimer = null;
       let timeoutTimer = null;
       let appSub = null;
       let linkSub = null;
+      let authSub = null;
 
       const cleanup = () => {
-        if (pollTimer) clearInterval(pollTimer);
         if (timeoutTimer) clearTimeout(timeoutTimer);
         if (appSub && typeof appSub.remove === 'function') appSub.remove();
         if (linkSub && typeof linkSub.remove === 'function') linkSub.remove();
+        if (authSub && typeof authSub.unsubscribe === 'function') authSub.unsubscribe();
         pendingOAuthStateRef.current = null;
       };
 
-      const completeWithTokens = async (tokens) => {
-        if (settled || !tokens?.access_token || !tokens?.refresh_token) return;
+      const completeWithPayload = async (payload) => {
+        if (settled || !payload) return;
         settled = true;
         cleanup();
         try {
-          const { error: setErr } = await supabase.auth.setSession({
-            access_token: tokens.access_token,
-            refresh_token: tokens.refresh_token,
-          });
-          if (setErr) {
-            resolve({ success: false, error: setErr.message });
-            return;
+          if (payload.access_token && payload.refresh_token) {
+            const { error: setErr } = await supabase.auth.setSession({
+              access_token: payload.access_token,
+              refresh_token: payload.refresh_token,
+            });
+            if (setErr) {
+              resolve({ success: false, error: setErr.message });
+              return;
+            }
+          } else if (payload.code) {
+            const { error: exErr } = await supabase.auth.exchangeCodeForSession(payload.code);
+            if (exErr) {
+              resolve({ success: false, error: exErr.message });
+              return;
+            }
           }
           await refreshUserProfile();
           resolve({ success: true });
@@ -207,32 +258,34 @@ export const AuthProvider = ({ children }) => {
         }
       };
 
-      const checkRelayStatus = async () => {
-        if (settled) return;
-        try {
-          const resp = await fetch(`${API_URL}/api/google-status?state=${encodeURIComponent(oauthState)}`);
-          if (!resp.ok) return;
-          const json = await resp.json();
-          if (json?.ready && json.access_token && json.refresh_token) {
-            await completeWithTokens(json);
-          }
-        } catch (_) {}
-      };
-
       linkSub = Linking.addEventListener('url', (event) => {
-        const tokens = extractOAuthTokensFromUrl(event?.url);
-        if (tokens) {
-          completeWithTokens(tokens);
+        const payload = extractOAuthPayloadFromUrl(event?.url);
+        if (payload) {
+          completeWithPayload(payload);
         }
       });
 
-      appSub = AppState.addEventListener('change', (nextState) => {
-        if (nextState === 'active') {
-          checkRelayStatus();
+      const listenerRes = supabase.auth.onAuthStateChange((_evt, sess) => {
+        if (sess?.user && !settled) {
+          settled = true;
+          cleanup();
+          resolve({ success: true });
+        }
+      });
+      authSub = listenerRes?.data?.subscription || null;
+
+      appSub = AppState.addEventListener('change', async (nextState) => {
+        if (nextState === 'active' && !settled) {
+          const { data: sessData } = await supabase.auth.getSession().catch(() => ({ data: null }));
+          if (sessData?.session?.user && !settled) {
+            settled = true;
+            cleanup();
+            await applyProfileFromSession(sessData.session);
+            resolve({ success: true });
+          }
         }
       });
 
-      pollTimer = setInterval(checkRelayStatus, 1800);
       timeoutTimer = setTimeout(() => {
         if (!settled) {
           settled = true;

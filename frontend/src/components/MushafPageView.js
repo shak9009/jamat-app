@@ -172,6 +172,9 @@ export default function MushafPageView({
   onToggleAyahMistake,
   onPressAyah,
   onPressMistakeBadge,
+  onPressHeaderPage,
+  onPressHeaderSurah,
+  onPressHeaderJuz,
   activeAyahKey = null,
 }) {
   const { width: windowWidth } = useWindowDimensions();
@@ -484,18 +487,23 @@ export default function MushafPageView({
             }
 
             if (token.isEndMarker) {
+              const ayahDigits = displayWord || toArabicDigits(token.ayahNumber);
               return (
                 <Text
                   key={`${lineKey}-t-${idx}`}
                   onPress={handleTokenPress}
                   style={[
                     styles.ayahEndMarker,
-                    { fontSize: Math.max(11, Math.round(effectiveLineFontSize * 0.88)) },
+                    {
+                      fontFamily: isNastaleeq ? 'Amiri-Regular' : effectiveFont,
+                      fontWeight: 'normal',
+                      fontSize: Math.max(11, Math.round(effectiveLineFontSize * 0.92)),
+                    },
                     isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                     isAyahMarked && styles.ayahEndMarked,
                   ]}
                 >
-                  {'\u00A0'}۝{displayWord}
+                  {'\u00A0'}۝{ayahDigits}
                   {isSajdah ? '\u00A0۩' : ''}
                   {trailingSpace}
                 </Text>
@@ -554,15 +562,20 @@ export default function MushafPageView({
           canFillPageHeight && { minHeight: Math.max(380, minPageHeight - 10) },
         ]}
       >
-        {/* Top Mushaf Ornament Bar (Surah | Page | Para) */}
+        {/* Top Mushaf Ornament Bar (Clickable Surah | Page | Para) */}
         <View style={styles.pageHeader}>
-          <View style={styles.headerPill}>
+          <TouchableOpacity
+            onPress={() => onPressHeaderSurah?.()}
+            disabled={!onPressHeaderSurah}
+            style={styles.headerPill}
+            activeOpacity={0.75}
+          >
             <Text style={styles.headerPillText} numberOfLines={1}>
               {pageSurahMeta
                 ? `${pageSurahMeta.name} • ${pageSurahMeta.englishName}`
                 : `${mode}-Line Mushaf`}
             </Text>
-          </View>
+          </TouchableOpacity>
 
           <View style={styles.pageHeaderCenter}>
             {(pageMistakeCount > 0 || hifzMode) && (
@@ -576,20 +589,30 @@ export default function MushafPageView({
                 </Text>
               </TouchableOpacity>
             )}
-            <View style={styles.pageBadge}>
+            <TouchableOpacity
+              onPress={() => onPressHeaderPage?.()}
+              disabled={!onPressHeaderPage}
+              style={styles.pageBadge}
+              activeOpacity={0.75}
+            >
               <Text style={styles.pageBadgeText}>
                 {toArabicDigits(pageNumber)} • p.{pageNumber}
               </Text>
-            </View>
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.headerPill}>
+          <TouchableOpacity
+            onPress={() => onPressHeaderJuz?.()}
+            disabled={!onPressHeaderJuz}
+            style={styles.headerPill}
+            activeOpacity={0.75}
+          >
             <Text style={styles.headerPillText} numberOfLines={1}>
               {pageData.juzNumber
                 ? `الجزء ${toArabicDigits(pageData.juzNumber)} • Para ${pageData.juzNumber}`
                 : `${mode}-Line`}
             </Text>
-          </View>
+          </TouchableOpacity>
         </View>
 
         {/* Unified Full-Width Mushaf Lines */}

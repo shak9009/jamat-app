@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
@@ -79,7 +80,8 @@ function MushafScreenComponent({ route, navigation }) {
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
   const [showJumpModal, setShowJumpModal] = useState(false);
-  const [jumpTab, setJumpTab] = useState('surah'); // 'surah' | 'juz'
+  const [jumpTab, setJumpTab] = useState('surah'); // 'surah' | 'juz' | 'page'
+  const [pageInputText, setPageInputText] = useState('');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
 
@@ -375,6 +377,29 @@ function MushafScreenComponent({ route, navigation }) {
     }
   };
 
+  const openJumpModal = (tab = 'surah') => {
+    setPageInputText(String(mushafMode === '15' ? page15 : juz13PageIndex + 1));
+    setJumpTab(tab);
+    setShowJumpModal(true);
+  };
+
+  const handleJumpToPageNumber = (rawNum) => {
+    const num = parseInt(String(rawNum || pageInputText), 10);
+    if (isNaN(num) || num < 1) {
+      Toast.show({ type: 'error', text1: 'Enter a valid page number' });
+      return;
+    }
+    if (mushafMode === '15') {
+      const clamped = Math.max(1, Math.min(TOTAL_15LINE_PAGES, num));
+      setPage15(clamped);
+    } else {
+      const max13 = Math.max(1, juz13Pages.length);
+      const clamped = Math.max(1, Math.min(max13, num));
+      setJuz13PageIndex(clamped - 1);
+    }
+    setShowJumpModal(false);
+  };
+
   const totalMistakes = getTotalMistakeCount(mistakesState);
 
   return (
@@ -420,10 +445,10 @@ function MushafScreenComponent({ route, navigation }) {
             </Text>
           </TouchableOpacity>
 
-          {/* Surah / Para Index Jump */}
+          {/* Surah / Para / Page Index Jump */}
           <TouchableOpacity
             style={styles.toolBtn}
-            onPress={() => setShowJumpModal(true)}
+            onPress={() => openJumpModal('surah')}
             activeOpacity={0.8}
           >
             <Ionicons name="list-outline" size={16} color="#0a3d1f" />
@@ -589,6 +614,9 @@ function MushafScreenComponent({ route, navigation }) {
                   onToggleAyahMistake={handleToggleAyah}
                   onPressAyah={handlePressAyah}
                   onPressMistakeBadge={() => setShowMistakesModal(true)}
+                  onPressHeaderPage={() => openJumpModal('page')}
+                  onPressHeaderSurah={() => openJumpModal('surah')}
+                  onPressHeaderJuz={() => openJumpModal('juz')}
                   activeAyahKey={activeAyahKey}
                 />
               </ScrollView>
@@ -657,7 +685,7 @@ function MushafScreenComponent({ route, navigation }) {
         </TouchableOpacity>
 
         <TouchableOpacity
-          onPress={() => setShowJumpModal(true)}
+          onPress={() => openJumpModal('page')}
           style={styles.pagerCenterPill}
           activeOpacity={0.75}
         >
@@ -786,7 +814,7 @@ function MushafScreenComponent({ route, navigation }) {
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Jump to Para / Surah</Text>
+              <Text style={styles.modalTitle}>Jump to Page / Surah / Para</Text>
               <TouchableOpacity
                 onPress={() => setShowJumpModal(false)}
                 style={styles.modalCloseBtn}
@@ -796,6 +824,14 @@ function MushafScreenComponent({ route, navigation }) {
             </View>
 
             <View style={styles.jumpTabs}>
+              <TouchableOpacity
+                style={[styles.jumpTab, jumpTab === 'page' && styles.jumpTabActive]}
+                onPress={() => setJumpTab('page')}
+              >
+                <Text style={[styles.jumpTabText, jumpTab === 'page' && styles.jumpTabTextActive]}>
+                  Page No.
+                </Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.jumpTab, jumpTab === 'surah' && styles.jumpTabActive]}
                 onPress={() => setJumpTab('surah')}
@@ -809,12 +845,78 @@ function MushafScreenComponent({ route, navigation }) {
                 onPress={() => setJumpTab('juz')}
               >
                 <Text style={[styles.jumpTabText, jumpTab === 'juz' && styles.jumpTabTextActive]}>
-                  Para / Juz (30)
+                  Para (30)
                 </Text>
               </TouchableOpacity>
             </View>
 
-            {jumpTab === 'surah' ? (
+            {jumpTab === 'page' ? (
+              <View style={{ flex: 1 }}>
+                <View style={styles.pageJumpInputRow}>
+                  <TextInput
+                    style={styles.pageJumpInput}
+                    value={pageInputText}
+                    onChangeText={setPageInputText}
+                    keyboardType="number-pad"
+                    placeholder={
+                      mushafMode === '15'
+                        ? `Enter Page (1 - ${TOTAL_15LINE_PAGES})`
+                        : `Enter Page (1 - ${juz13Pages.length || 1})`
+                    }
+                    placeholderTextColor="#888"
+                    returnKeyType="go"
+                    onSubmitEditing={() => handleJumpToPageNumber()}
+                  />
+                  <TouchableOpacity
+                    style={styles.pageJumpGoBtn}
+                    onPress={() => handleJumpToPageNumber()}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.pageJumpGoBtnText}>Open</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <FlatList
+                  data={Array.from(
+                    {
+                      length:
+                        mushafMode === '15'
+                          ? TOTAL_15LINE_PAGES
+                          : Math.max(1, juz13Pages.length),
+                    },
+                    (_, i) => i + 1
+                  )}
+                  keyExtractor={(p) => `pg-${p}`}
+                  numColumns={4}
+                  columnWrapperStyle={{ gap: 8, marginBottom: 8 }}
+                  renderItem={({ item: pNum }) => {
+                    const isCurrent =
+                      mushafMode === '15'
+                        ? page15 === pNum
+                        : juz13PageIndex + 1 === pNum;
+                    return (
+                      <TouchableOpacity
+                        style={[
+                          styles.pageGridChip,
+                          isCurrent && styles.pageGridChipActive,
+                        ]}
+                        onPress={() => handleJumpToPageNumber(pNum)}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[
+                            styles.pageGridChipText,
+                            isCurrent && styles.pageGridChipTextActive,
+                          ]}
+                        >
+                          p.{pNum}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  }}
+                />
+              </View>
+            ) : jumpTab === 'surah' ? (
               <FlatList
                 data={SURAHS_LIST}
                 keyExtractor={(item) => String(item.number)}
