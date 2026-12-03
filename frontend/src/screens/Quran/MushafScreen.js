@@ -9,6 +9,8 @@ import {
   Modal,
   FlatList,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import styles from '../../styles/MushafScreen.styles';
 import { Ionicons } from '@expo/vector-icons';
@@ -811,7 +813,10 @@ function MushafScreenComponent({ route, navigation }) {
         transparent
         onRequestClose={() => setShowJumpModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Jump to Page / Surah / Para</Text>
@@ -877,6 +882,10 @@ function MushafScreenComponent({ route, navigation }) {
                 </View>
 
                 <FlatList
+                  style={{ flex: 1 }}
+                  keyboardShouldPersistTaps="handled"
+                  initialNumToRender={40}
+                  maxToRenderPerBatch={40}
                   data={Array.from(
                     {
                       length:
@@ -972,7 +981,7 @@ function MushafScreenComponent({ route, navigation }) {
               />
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Unified Settings Modal */}

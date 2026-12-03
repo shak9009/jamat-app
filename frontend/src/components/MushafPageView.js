@@ -593,10 +593,11 @@ export default function MushafPageView({
               onPress={() => onPressHeaderPage?.()}
               disabled={!onPressHeaderPage}
               style={styles.pageBadge}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               activeOpacity={0.75}
             >
               <Text style={styles.pageBadgeText}>
-                {toArabicDigits(pageNumber)} • p.{pageNumber}
+                {toArabicDigits(pageNumber)} • p.{pageNumber} ▾
               </Text>
             </TouchableOpacity>
           </View>
