@@ -359,12 +359,12 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 7. Tafseer Ibn Kathir Language */}
+            {/* 7. Tafseer Edition & Language */}
             {typeof onUpdateTafseerEdition === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
                   <Ionicons name="book-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Tafseer Ibn Kathir Language</Text>
+                  <Text style={styles.sectionTitle}>Tafseer Book & Language</Text>
                 </View>
                 <View style={styles.chipsWrap}>
                   {TAFSEER_EDITIONS.map((ed) => {

@@ -740,7 +740,7 @@ function MushafScreenComponent({ route, navigation }) {
               activeOpacity={0.8}
             >
               <Ionicons name="book-outline" size={19} color="#0a3d1f" />
-              <Text style={styles.actionBtnText}>Tafseer Ibn Kathir</Text>
+              <Text style={styles.actionBtnText}>Read Tafseer</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
