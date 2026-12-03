@@ -20,3 +20,25 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     detectSessionInUrl: false,
   },
 });
+
+/**
+ * Upserts a row into public.users and retries without `occupation`
+ * when an older database schema has not migrated that column yet.
+ */
+export async function upsertUserProfileRow(row) {
+  const { error } = await supabase.from('users').upsert(row);
+  if (!error) return null;
+
+  const isMissingOccupationCol =
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    /occupation/i.test(error.message || '');
+
+  if (isMissingOccupationCol && Object.prototype.hasOwnProperty.call(row, 'occupation')) {
+    const { occupation: _omitted, ...fallbackRow } = row;
+    const { error: retryErr } = await supabase.from('users').upsert(fallbackRow);
+    return retryErr || null;
+  }
+
+  return error;
+}

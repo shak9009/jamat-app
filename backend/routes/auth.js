@@ -17,6 +17,22 @@ function pruneOAuthStates() {
 module.exports = function() {
   const router = express.Router();
 
+  // Retry users upsert without `occupation` if live schema hasn't added that column yet
+  async function upsertUserWithFallback(row) {
+    const { error } = await supabase.from('users').upsert(row);
+    if (!error) return null;
+    const isMissingOccupation =
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      /occupation/i.test(error.message || '');
+    if (isMissingOccupation && Object.prototype.hasOwnProperty.call(row, 'occupation')) {
+      const { occupation: _omitted, ...fallbackRow } = row;
+      const { error: retryErr } = await supabase.from('users').upsert(fallbackRow);
+      return retryErr || null;
+    }
+    return error;
+  }
+
   // ------------------------------------------------------------------
   // API: Google OAuth Callback Relay (works over HTTPS in existing APK + deep link)
   // ------------------------------------------------------------------
@@ -166,7 +182,7 @@ module.exports = function() {
         userData.user.email ||
         `${cleanPhone}@phone.jamaitapp.local`;
 
-      const { error: upsertErr } = await supabase.from('users').upsert({
+      const upsertErr = await upsertUserWithFallback({
         id: uid,
         name: cleanName,
         phone: cleanPhone,
@@ -429,7 +445,7 @@ module.exports = function() {
 
       // Sync into public.users table
       try {
-        await supabase.from('users').upsert({
+        const syncErr = await upsertUserWithFallback({
           id: authData.user.id,
           name: name.trim(),
           email: cleanEmail,
@@ -438,19 +454,9 @@ module.exports = function() {
           occupation: occupation.trim(),
           role: 'user'
         });
+        if (syncErr) console.warn('public.users sync error:', syncErr.message);
       } catch (upsertErr) {
-        try {
-          await supabase.from('users').upsert({
-            id: authData.user.id,
-            name: name.trim(),
-            email: cleanEmail,
-            phone: phone.trim(),
-            aadhaar: aadhaar.trim(),
-            role: 'user'
-          });
-        } catch (fallbackErr) {
-          console.warn('public.users fallback upsert error:', fallbackErr.message);
-        }
+        console.warn('public.users upsert error:', upsertErr.message);
       }
 
       res.json({ success: true, message: 'Registration successful' });
@@ -500,7 +506,7 @@ module.exports = function() {
 
       // Sync into public.users table (try with occupation first, fallback if schema cache hasn't refreshed)
       try {
-        await supabase.from('users').upsert({
+        const syncErr = await upsertUserWithFallback({
           id: authData.user.id,
           name: name.trim(),
           email: email.toLowerCase().trim(),
@@ -509,19 +515,9 @@ module.exports = function() {
           occupation: occupation.trim(),
           role: 'user'
         });
+        if (syncErr) console.warn('public.users sync error:', syncErr.message);
       } catch (upsertErr) {
-        try {
-          await supabase.from('users').upsert({
-            id: authData.user.id,
-            name: name.trim(),
-            email: email.toLowerCase().trim(),
-            phone: phone.trim(),
-            aadhaar: aadhaar.trim(),
-            role: 'user'
-          });
-        } catch (fallbackErr) {
-          console.warn('public.users fallback upsert error:', fallbackErr.message);
-        }
+        console.warn('public.users upsert error:', upsertErr.message);
       }
 
       // Clear OTP from DB

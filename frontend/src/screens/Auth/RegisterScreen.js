@@ -20,7 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useAuth } from '../../context/AuthContext';
 import { API_URL } from '../../config/apiConfig';
-import { supabase } from '../../config/supabaseClient';
+import { supabase, upsertUserProfileRow } from '../../config/supabaseClient';
 import Toast from 'react-native-toast-message';
 
 const { height } = Dimensions.get('window');
@@ -205,7 +205,7 @@ export default function RegisterScreen({ navigation }) {
 
         if (authData?.user) {
           try {
-            await supabase.from('users').upsert({
+            const dbErr = await upsertUserProfileRow({
               id: authData.user.id,
               name: name.trim(),
               email: resolvedAuthEmail,
@@ -214,6 +214,7 @@ export default function RegisterScreen({ navigation }) {
               occupation: occupation.trim(),
               role: 'user',
             });
+            if (dbErr) console.warn('DB upsert warning:', dbErr);
           } catch (dbErr) {
             console.warn('DB upsert warning:', dbErr);
           }

@@ -13,7 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useAuth } from '../../context/AuthContext';
-import { supabase } from '../../config/supabaseClient';
+import { supabase, upsertUserProfileRow } from '../../config/supabaseClient';
 import { API_URL } from '../../config/apiConfig';
 import styles from '../../styles/CompleteProfileScreen.styles';
 
@@ -114,7 +114,7 @@ export default function CompleteProfileScreen() {
       if (!savedViaApi && user?.id) {
         const finalEmail =
           cleanEmail || user?.email || `${cleanPhone}@phone.jamaitapp.local`;
-        const { error: upsertErr } = await supabase.from('users').upsert({
+        const upsertErr = await upsertUserProfileRow({
           id: user.id,
           name: cleanName,
           phone: cleanPhone,
@@ -123,15 +123,16 @@ export default function CompleteProfileScreen() {
           role: user.role || 'user',
         });
         if (upsertErr) throw upsertErr;
-
-        await supabase.auth.updateUser({
-          data: {
-            name: cleanName,
-            phone: cleanPhone,
-            occupation: cleanOccupation,
-          },
-        }).catch(() => {});
       }
+
+      // Keep auth user_metadata synced so profile loads even before schema migration
+      await supabase.auth.updateUser({
+        data: {
+          name: cleanName,
+          phone: cleanPhone,
+          occupation: cleanOccupation,
+        },
+      }).catch(() => {});
 
       await refreshUserProfile();
       Toast.show({

@@ -58,7 +58,13 @@ export const AuthProvider = ({ children }) => {
 
       const profile =
         !error && userDoc
-          ? { id: session.user.id, email: session.user.email, ...userDoc }
+          ? {
+              id: session.user.id,
+              email: session.user.email,
+              ...userDoc,
+              phone: userDoc.phone || meta.phone || '',
+              occupation: userDoc.occupation || meta.occupation || '',
+            }
           : {
               id: session.user.id,
               email: session.user.email,
@@ -128,8 +134,13 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const refreshUserProfile = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    return applyProfileFromSession(session);
+    const [{ data: { session } }, userRes] = await Promise.all([
+      supabase.auth.getSession(),
+      supabase.auth.getUser().catch(() => ({ data: null })),
+    ]);
+    const latestUser = userRes?.data?.user || session?.user;
+    if (!latestUser) return applyProfileFromSession(null);
+    return applyProfileFromSession({ ...(session || {}), user: latestUser });
   };
 
   const startGoogleSignIn = async () => {

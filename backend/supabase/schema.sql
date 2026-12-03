@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS public.users (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+-- Ensure occupation column exists on tables created before occupation was added
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS occupation TEXT;
+
 -- Row Level Security (RLS)
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 
