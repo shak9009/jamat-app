@@ -32,6 +32,7 @@ import {
   DEFAULT_SURAH_CALLIGRAPHY_FONT,
   SURAH_CALLIGRAPHY_STORAGE_KEY,
   getSurahCalligraphyProps,
+  URDU_FONT_FAMILY,
 } from '../../constants/fonts';
 import {
   DEFAULT_RECITER_ID,
@@ -210,7 +211,15 @@ const DailyQuranSlider = memo(function DailyQuranSlider({
                       <Text
                         style={[
                           styles.slideMeaningText,
-                          meta?.isRTL && { textAlign: 'right', writingDirection: 'rtl' },
+                          meta?.isRTL && {
+                            textAlign: 'right',
+                            writingDirection: 'rtl',
+                            fontFamily: URDU_FONT_FAMILY,
+                            fontWeight: 'normal',
+                            fontSize: 16.5,
+                            lineHeight: 31,
+                            includeFontPadding: true,
+                          },
                         ]}
                       >
                         {textValue}

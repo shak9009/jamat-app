@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { URDU_FONT_FAMILY } from '../constants/fonts';
 
 const styles = StyleSheet.create({
   overlay: {
@@ -114,6 +115,13 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     textAlign: 'right',
     writingDirection: 'rtl',
+  },
+  tafseerBodyUrdu: {
+    fontFamily: URDU_FONT_FAMILY,
+    fontWeight: 'normal',
+    fontSize: 18,
+    lineHeight: 35,
+    includeFontPadding: true,
   },
 });
 

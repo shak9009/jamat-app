@@ -22,6 +22,7 @@ export const QURAN_FONTS = [
 ];
 
 export const DEFAULT_QURAN_FONT = 'IndoPak-Nastaleeq';
+export const URDU_FONT_FAMILY = 'JameelNooriNastaleeq';
 
 export const QURAN_SCRIPT_TYPES = [
   { id: 'indopak', name: 'Indo-Pak Script', defaultFont: 'IndoPak-Nastaleeq' },

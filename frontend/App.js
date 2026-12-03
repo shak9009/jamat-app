@@ -37,6 +37,7 @@ export default function App() {
     'ArabQuranIslamic140-K7n4W': require('./assets/fonts/ArabQuranIslamic140-K7n4W.ttf'),
     'ArabQuranIslamic140-vnmnZ': require('./assets/fonts/ArabQuranIslamic140-vnmnZ.ttf'),
     'ArabQuranIslamic': require('./assets/fonts/ArabQuranIslamic140-K7n4W.ttf'),
+    'JameelNooriNastaleeq': require('./assets/fonts/JameelNooriNastaleeq.ttf'),
   });
 
   useEffect(() => {

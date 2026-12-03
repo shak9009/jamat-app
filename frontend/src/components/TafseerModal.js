@@ -142,6 +142,11 @@ export default function TafseerModal({
                 style={[
                   styles.tafseerBody,
                   activeEdition.isRTL && styles.tafseerBodyRTL,
+                  activeEdition.isUrdu && styles.tafseerBodyUrdu,
+                  activeEdition.isArabic && {
+                    fontFamily: arabicFontFamily || 'Amiri-Regular',
+                    fontWeight: 'normal',
+                  },
                 ]}
               >
                 {content}

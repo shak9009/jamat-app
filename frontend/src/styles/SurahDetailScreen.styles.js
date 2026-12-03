@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { DEFAULT_QURAN_FONT } from '../constants/fonts';
+import { DEFAULT_QURAN_FONT, URDU_FONT_FAMILY } from '../constants/fonts';
 
 export default StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f4f7f4' },
@@ -542,8 +542,11 @@ export default StyleSheet.create({
   translationTextRTL: {
     textAlign: 'right',
     writingDirection: 'rtl',
-    fontSize: 16,
-    lineHeight: 28,
+    fontFamily: URDU_FONT_FAMILY,
+    fontWeight: 'normal',
+    fontSize: 18,
+    lineHeight: 35,
+    includeFontPadding: true,
     color: '#1f2937',
   },
   translationTextTranslit: {

@@ -8,6 +8,7 @@ export const TAFSEER_EDITIONS = [
     title: 'Tafseer Taiseer-ur-Rahman (Urdu)',
     headerTitle: 'Tafseer Taiseer-ur-Rahman',
     isRTL: true,
+    isUrdu: true,
   },
   {
     id: 'roman-tafsir-taiseer-ur-rahman',
@@ -39,6 +40,7 @@ export const TAFSEER_EDITIONS = [
     title: 'تفسیر ابن کثیر (Urdu)',
     headerTitle: 'Tafseer Ibn Kathir',
     isRTL: true,
+    isUrdu: true,
   },
   {
     id: 'ar-tafsir-ibn-kathir',
@@ -47,6 +49,7 @@ export const TAFSEER_EDITIONS = [
     headerTitle: 'Tafseer Ibn Kathir',
     quranComId: 14,
     isRTL: true,
+    isArabic: true,
   },
 ];
 
