@@ -479,6 +479,10 @@ export default function MushafPageView({
 
             const trailingSpace = idx < tokens.length - 1 ? ' ' : '';
 
+            if (!token.isEndMarker && !displayWord) {
+              return null;
+            }
+
             if (token.isEndMarker) {
               return (
                 <Text

@@ -1,8 +1,8 @@
 /**
  * Sanitizes Quranic Arabic text for accurate rendering across mobile fonts.
  *
- * - Removes U+06ED (small low meem) and U+06E2 (small high meem isolated), which
- *   King-Fahd/Tanzil datasets emit as iqlab markers and render as stray "م" in many fonts.
+ * - Removes U+06ED (small low meem), U+06E2 (small high meem isolated), and
+ *   U+06DE (Rub El Hizb star mark) that otherwise show as intrusive mid-line symbols.
  * - Unconditionally strips QPC/vendor PUA codepoints (U+E000..U+F8FF) that cause stray symbols.
  * - Removes zero-width/directional control characters and re-attaches floating waqf signs
  *   (e.g. U+0615, U+06D6..U+06DC) so they never appear as standalone symbols mid-line.
@@ -14,7 +14,7 @@ export function sanitizeQuranText(text, options = {}) {
 
   let out = text
     .replace(/[\uE000-\uF8FF]/g, '')
-    .replace(/[\u06E2\u06ED]/g, '')
+    .replace(/[\u06DE\u06E2\u06ED]/g, '')
     .replace(/[\u200B-\u200F\uFEFF]/g, '')
     .replace(/[\u2002\u2003\u2009\u00A0]/g, ' ')
     .replace(/\s+([\u0615\u06D6-\u06DC])/g, '$1');

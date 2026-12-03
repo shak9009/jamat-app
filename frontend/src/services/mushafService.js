@@ -89,6 +89,7 @@ function normalizePageVersesTo15Lines(verses, onlySurahNumber = null) {
         normalizeSukun: true,
         stripPua: true,
       });
+      if (!isEnd && !textIndopak && !textUthmani) continue;
       const token = {
         surahNumber,
         ayahNumber,
@@ -304,6 +305,7 @@ export function build13LinePagesFromVerses(verses) {
         normalizeSukun: true,
         stripPua: true,
       });
+      if (!isEnd && !textIndopak && !textUthmani) continue;
       const tokenLen = Math.max(2, stripDiacriticsLength(textIndopak) + 1);
 
       const token = {
