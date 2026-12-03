@@ -271,7 +271,7 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
  * Packs tokens into balanced horizontal lines (max 13 lines per page, reserving clean lines for Surah headers).
  */
 export function build13LinePagesFromVerses(verses) {
-  const MAX_LINE_CHARS = 38;
+  const MAX_LINE_CHARS = 48;
   const LINES_PER_PAGE = 13;
 
   const flatRows = [];
@@ -329,20 +329,26 @@ export function build13LinePagesFromVerses(verses) {
 
   const pages = [];
   let currentPageRows = [];
+  let currentWeight = 0;
 
   for (const row of flatRows) {
-    // Keep Surah header with at least 1 line after it
+    const rowWeight = row.type === 'surahHeader' ? 2 : 1;
+    // Keep Surah header + at least Bismillah / 1 ayah line together on the page
+    const neededForHeaderBlock = row.type === 'surahHeader' ? 3 : rowWeight;
     if (
-      row.type === 'surahHeader' &&
-      currentPageRows.length >= LINES_PER_PAGE - 1
+      currentPageRows.length > 0 &&
+      currentWeight + neededForHeaderBlock > LINES_PER_PAGE
     ) {
       pages.push(currentPageRows);
       currentPageRows = [];
+      currentWeight = 0;
     }
     currentPageRows.push(row);
-    if (currentPageRows.length >= LINES_PER_PAGE) {
+    currentWeight += rowWeight;
+    if (currentWeight >= LINES_PER_PAGE) {
       pages.push(currentPageRows);
       currentPageRows = [];
+      currentWeight = 0;
     }
   }
   if (currentPageRows.length > 0) {

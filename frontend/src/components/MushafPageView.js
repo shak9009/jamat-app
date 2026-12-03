@@ -45,24 +45,22 @@ function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_
 }
 
 /**
- * Greedily packs a continuous block of Quran tokens into full end-to-end lines.
- * Only advances to the next line once adding the next token would cross the line margin.
+ * Greedily packs a continuous block of Quran tokens under a given unit budget.
  */
-function packTokensEndToEnd(tokens, budgetUnits, scriptType, fontFamily) {
-  if (!tokens?.length) return [];
-  const safeBudget = Math.max(6, budgetUnits);
+function packTokensByBudget(tokens, budgetUnits, tokenUnits) {
+  const safeBudget = Math.max(4, budgetUnits);
   const lines = [];
   let curTokens = [];
   let curUnits = 0;
 
-  for (const token of tokens) {
-    const u = estimateTokenUnits(token, scriptType, fontFamily);
+  for (let i = 0; i < tokens.length; i++) {
+    const u = tokenUnits[i];
     if (curTokens.length > 0 && curUnits + u > safeBudget) {
       lines.push({ tokens: curTokens, units: curUnits });
-      curTokens = [token];
+      curTokens = [tokens[i]];
       curUnits = u;
     } else {
-      curTokens.push(token);
+      curTokens.push(tokens[i]);
       curUnits += u;
     }
   }
@@ -70,6 +68,88 @@ function packTokensEndToEnd(tokens, budgetUnits, scriptType, fontFamily) {
     lines.push({ tokens: curTokens, units: curUnits });
   }
   return lines;
+}
+
+/**
+ * Splits a block of tokens into an exact balanced target number of full-width lines
+ * (15 lines on a full 15-Line page, 13 lines on a full 13-Line page).
+ */
+function packTokensIntoTargetLines(tokens, targetLines, scriptType, fontFamily) {
+  if (!tokens?.length) return [];
+  const goalLines = Math.max(1, Math.min(targetLines || 1, tokens.length));
+  const tokenUnits = tokens.map((t) => estimateTokenUnits(t, scriptType, fontFamily));
+  const totalUnits = tokenUnits.reduce((acc, u) => acc + u, 0);
+
+  if (goalLines === 1) {
+    return [{ tokens, units: totalUnits }];
+  }
+
+  // Binary search greedy budget for balanced lines hitting exact goalLines
+  let lo = (totalUnits / goalLines) * 0.72;
+  let hi = (totalUnits / goalLines) * 1.48;
+  let best = null;
+
+  for (let iter = 0; iter < 18; iter++) {
+    const mid = (lo + hi) / 2;
+    const candidate = packTokensByBudget(tokens, mid, tokenUnits);
+    if (candidate.length === goalLines) {
+      const unitsArr = candidate.map((l) => l.units);
+      const spread = Math.max(...unitsArr) - Math.min(...unitsArr);
+      if (!best || spread < best.spread) {
+        best = { lines: candidate, spread };
+      }
+      // Tighten slightly to keep last line equally full
+      hi = mid;
+    } else if (candidate.length > goalLines) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+
+  // Prefer balanced greedy split only when its shortest line fills >= 70% of widest line
+  if (best) {
+    const unitsArr = best.lines.map((l) => l.units);
+    const maxU = Math.max(...unitsArr);
+    const minU = Math.min(...unitsArr);
+    if (maxU > 0 && minU / maxU >= 0.7) {
+      return best.lines;
+    }
+  }
+
+  // Fallback: cumulative proportional cut so every line stays evenly filled end-to-end
+  const cum = [];
+  let acc = 0;
+  for (let i = 0; i < tokenUnits.length; i++) {
+    acc += tokenUnits[i];
+    cum.push(acc);
+  }
+
+  const balancedLines = [];
+  let start = 0;
+  for (let li = 1; li <= goalLines; li++) {
+    if (li === goalLines) {
+      const slice = tokens.slice(start);
+      const uSum = acc - (start > 0 ? cum[start - 1] : 0);
+      balancedLines.push({ tokens: slice, units: uSum });
+      break;
+    }
+    const targetAcc = (totalUnits * li) / goalLines;
+    const maxEnd = tokens.length - (goalLines - li);
+    let end = start + 1;
+    while (
+      end < maxEnd &&
+      Math.abs(cum[end] - targetAcc) <= Math.abs(cum[end - 1] - targetAcc)
+    ) {
+      end++;
+    }
+    const slice = tokens.slice(start, end);
+    const uSum = cum[end - 1] - (start > 0 ? cum[start - 1] : 0);
+    balancedLines.push({ tokens: slice, units: uSum });
+    start = end;
+  }
+
+  return balancedLines;
 }
 
 /**
@@ -108,19 +188,32 @@ export default function MushafPageView({
     setLineFitSizes({});
   }, [pageNumber, effectiveFont, scriptType, availableWidth, arabicFontSize, mode]);
 
-  const { segments, originalTextLineCount, pageSurahMeta } = useMemo(() => {
+  const { segments, originalTextLineCount, bannerCounts, pageSurahMeta } = useMemo(() => {
     if (!pageData) {
-      return { segments: [], originalTextLineCount: 15, pageSurahMeta: null };
+      return {
+        segments: [],
+        originalTextLineCount: mode === '13' ? 13 : 15,
+        bannerCounts: { headers: 0, bismillahs: 0 },
+        pageSurahMeta: null,
+      };
     }
 
     const segs = [];
     let currentTokens = [];
+    let currentBlockLines = 0;
     let origTextLines = 0;
+    let headerCount = 0;
+    let bismillahCount = 0;
 
     const flushTokens = () => {
       if (currentTokens.length > 0) {
-        segs.push({ type: 'textBlock', tokens: currentTokens });
+        segs.push({
+          type: 'textBlock',
+          tokens: currentTokens,
+          targetLines: Math.max(1, currentBlockLines),
+        });
         currentTokens = [];
+        currentBlockLines = 0;
       }
     };
 
@@ -129,8 +222,11 @@ export default function MushafPageView({
         if (row.type === 'surahHeader' || row.type === 'bismillah') {
           flushTokens();
           segs.push(row);
+          if (row.type === 'surahHeader') headerCount += 1;
+          else bismillahCount += 1;
         } else {
           origTextLines += 1;
+          currentBlockLines += 1;
           currentTokens.push(...(row.tokens || []));
         }
       }
@@ -146,11 +242,14 @@ export default function MushafPageView({
           flushTokens();
           for (const s of startingHere) {
             segs.push({ type: 'surahHeader', surahNumber: s.surahNumber });
+            headerCount += 1;
             if (s.surahNumber !== 1 && s.surahNumber !== 9) {
               segs.push({ type: 'bismillah', surahNumber: s.surahNumber });
+              bismillahCount += 1;
             }
           }
         }
+        currentBlockLines += 1;
         currentTokens.push(...(line.tokens || []));
       }
       flushTokens();
@@ -166,31 +265,69 @@ export default function MushafPageView({
     return {
       segments: segs,
       originalTextLineCount: Math.max(1, origTextLines),
+      bannerCounts: { headers: headerCount, bismillahs: bismillahCount },
       pageSurahMeta: surahMeta,
     };
   }, [mode, pageData]);
 
-  // Solve base font size so page tokens pack end-to-end into ~15 / ~13 clean lines
+  // Pre-pack every textBlock into its authentic exact line count (15 lines / 13 lines)
+  const packedSegments = useMemo(() => {
+    return segments.map((seg) => {
+      if (seg.type !== 'textBlock') return seg;
+      return {
+        type: 'textBlock',
+        lines: packTokensIntoTargetLines(
+          seg.tokens,
+          seg.targetLines,
+          scriptType,
+          effectiveFont
+        ),
+      };
+    });
+  }, [effectiveFont, scriptType, segments]);
+
+  // Solve font size so all packed lines fit both edge-to-edge horizontally AND 15/13 lines vertically on 1 screen
   const pageFitFontSize = useMemo(() => {
-    const textBlocks = segments.filter((s) => s.type === 'textBlock');
-    if (!textBlocks.length) return mode === '13' ? 21 : 19;
-
-    const maxTry = mode === '13' ? 22 : 19;
-    const minTry = 13;
-    const maxAllowedLines = Math.max(originalTextLineCount, mode === '13' ? 12 : 14);
-
-    for (let trySize = maxTry; trySize >= minTry; trySize--) {
-      const budget = (availableWidth - 10) / trySize;
-      let totalLines = 0;
-      for (const blk of textBlocks) {
-        totalLines += packTokensEndToEnd(blk.tokens, budget, scriptType, effectiveFont).length;
-      }
-      if (totalLines <= maxAllowedLines) {
-        return trySize;
+    let maxUnits = 10;
+    let totalVisualLines = 0;
+    for (const seg of packedSegments) {
+      if (seg.type !== 'textBlock') continue;
+      for (const ln of seg.lines || []) {
+        totalVisualLines += 1;
+        if (ln.units > maxUnits) maxUnits = ln.units;
       }
     }
-    return minTry;
-  }, [availableWidth, effectiveFont, mode, originalTextLineCount, scriptType, segments]);
+    const lineCount = Math.max(1, totalVisualLines || originalTextLineCount);
+    const widthFitFont = Math.floor((availableWidth - 8) / Math.max(6, maxUnits));
+    const preferredMax = mode === '13' ? 22 : 19;
+
+    let heightFitFont = preferredMax;
+    if (!showRomanEnglish && minPageHeight > 0) {
+      // Reserve space for card frame, header bar, footer bar, and any Surah banners
+      const chromeHeight =
+        68 + bannerCounts.headers * 64 + bannerCounts.bismillahs * 28;
+      const linesBudgetHeight = Math.max(220, minPageHeight - chromeHeight);
+      const perLineHeight = linesBudgetHeight / lineCount;
+      const fontHeightRatio =
+        effectiveFont === 'IndoPak-Nastaleeq' ? 2.11 : 1.85;
+      heightFitFont = Math.floor((perLineHeight - 1.5) / fontHeightRatio);
+    }
+
+    return Math.max(
+      12,
+      Math.min(preferredMax, widthFitFont, Math.max(13, heightFitFont))
+    );
+  }, [
+    availableWidth,
+    bannerCounts.bismillahs,
+    bannerCounts.headers,
+    effectiveFont,
+    minPageHeight,
+    mode,
+    originalTextLineCount,
+    packedSegments,
+    showRomanEnglish,
+  ]);
 
   const isZoomedIn = arabicFontSize > 24;
   const effectiveBaseFontSize = useMemo(() => {
@@ -202,17 +339,6 @@ export default function MushafPageView({
     }
     return pageFitFontSize;
   }, [arabicFontSize, isZoomedIn, pageFitFontSize]);
-
-  const packedSegments = useMemo(() => {
-    const lineBudget = (availableWidth - 10) / effectiveBaseFontSize;
-    return segments.map((seg) => {
-      if (seg.type !== 'textBlock') return seg;
-      return {
-        type: 'textBlock',
-        lines: packTokensEndToEnd(seg.tokens, lineBudget, scriptType, effectiveFont),
-      };
-    });
-  }, [availableWidth, effectiveBaseFontSize, effectiveFont, scriptType, segments]);
 
   if (!pageData) return null;
 
@@ -271,7 +397,7 @@ export default function MushafPageView({
     // Omit explicit lineHeight on IndoPak-Nastaleeq so Android CustomLineHeightSpan never clips diacritics
     const effectiveLineHeight = isNastaleeq
       ? undefined
-      : Math.round(effectiveLineFontSize * (mode === '13' ? 2.22 : 2.12));
+      : Math.round(effectiveLineFontSize * (mode === '13' ? 1.88 : 1.78));
 
     const romanLine = showRomanEnglish
       ? tokens
