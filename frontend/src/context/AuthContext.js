@@ -3,6 +3,7 @@ import { AppState, Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../config/supabaseClient';
 import { API_URL } from '../config/apiConfig';
+import { purgeHeavyAsyncStorageCaches } from '../services/fileCacheService';
 import Toast from 'react-native-toast-message';
 
 const AuthContext = createContext(null);
@@ -122,6 +123,7 @@ export const AuthProvider = ({ children }) => {
         return;
       }
       try {
+        await purgeHeavyAsyncStorageCaches().catch(() => {});
         const initialUrl = await Linking.getInitialURL().catch(() => null);
         if (initialUrl) {
           await handleDeepLinkUrl(initialUrl);

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getFileCacheItem, setFileCacheItem } from '../services/fileCacheService';
 import {
   DEFAULT_RECITER_ID,
   getSurahAudioUrlForReciter,
@@ -262,7 +262,7 @@ export async function fetchSurahTranslations(surahNumber, editionIds = DEFAULT_T
     if (result[edId]) continue;
     const cacheKey = `quran_surah_${surahNumber}_ed_${edId}_v1`;
     try {
-      const cached = await AsyncStorage.getItem(cacheKey);
+      const cached = await getFileCacheItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -292,7 +292,7 @@ export async function fetchSurahTranslations(surahNumber, editionIds = DEFAULT_T
         const texts = edObj.ayahs.map((a) => a.text || '');
         result[edId] = texts;
         try {
-          await AsyncStorage.setItem(`quran_surah_${surahNumber}_ed_${edId}_v1`, JSON.stringify(texts));
+          await setFileCacheItem(`quran_surah_${surahNumber}_ed_${edId}_v1`, JSON.stringify(texts));
         } catch (_) {}
       }
     } catch (err) {
@@ -314,7 +314,7 @@ export async function fetchAyahTranslations(surahNumber, ayahNumber, editionIds 
   for (const edId of uniqueIds) {
     const cacheKey = `quran_ayah_${surahNumber}_${ayahNumber}_ed_${edId}_v1`;
     try {
-      const cached = await AsyncStorage.getItem(cacheKey);
+      const cached = await getFileCacheItem(cacheKey);
       if (cached) {
         result[edId] = cached;
         continue;
@@ -340,7 +340,7 @@ export async function fetchAyahTranslations(surahNumber, ayahNumber, editionIds 
         if (!edId || !edObj.text) continue;
         result[edId] = edObj.text.trim();
         try {
-          await AsyncStorage.setItem(
+          await setFileCacheItem(
             `quran_ayah_${surahNumber}_${ayahNumber}_ed_${edId}_v1`,
             edObj.text.trim()
           );
@@ -369,7 +369,7 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
   } else {
     const cacheKey = `quran_surah_${surahNumber}_v3`;
     try {
-      const cached = await AsyncStorage.getItem(cacheKey);
+      const cached = await getFileCacheItem(cacheKey);
       if (cached) {
         baseSurah = JSON.parse(cached);
       }
@@ -409,7 +409,7 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
           };
 
           try {
-            await AsyncStorage.setItem(cacheKey, JSON.stringify(baseSurah));
+            await setFileCacheItem(cacheKey, JSON.stringify(baseSurah));
           } catch (_) {}
         } else {
           throw new Error('Primary Surah API returned invalid payload');
@@ -450,7 +450,7 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
           };
 
           try {
-            await AsyncStorage.setItem(cacheKey, JSON.stringify(baseSurah));
+            await setFileCacheItem(cacheKey, JSON.stringify(baseSurah));
           } catch (_) {}
         } catch (err) {
           console.error(`Error loading Surah ${surahNumber}:`, err);
@@ -827,7 +827,7 @@ export async function fetchDailyAyah(date = new Date()) {
   const cacheKey = `quran_daily_ayah_${dateKey}_v1`;
 
   try {
-    const cached = await AsyncStorage.getItem(cacheKey);
+    const cached = await getFileCacheItem(cacheKey);
     if (cached) {
       const parsed = JSON.parse(cached);
       if (parsed?.arabicText) parsed.arabicText = sanitizeQuranText(parsed.arabicText);
@@ -872,7 +872,7 @@ export async function fetchDailyAyah(date = new Date()) {
         };
 
         try {
-          await AsyncStorage.setItem(cacheKey, JSON.stringify(liveDaily));
+          await setFileCacheItem(cacheKey, JSON.stringify(liveDaily));
         } catch (_) {}
 
         return liveDaily;

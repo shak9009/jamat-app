@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getFileCacheItem, setFileCacheItem } from './fileCacheService';
 import { transliterateUrduToRoman } from '../utils/romanTransliterator';
 
 export const TAFSEER_EDITIONS = [
@@ -94,7 +94,7 @@ export async function fetchAyahTafseer(
   const cacheKey = `quran_tafseer_${slug}_${s}_${a}_v1`;
 
   try {
-    const cached = await AsyncStorage.getItem(cacheKey);
+    const cached = await getFileCacheItem(cacheKey);
     if (cached) {
       return cached;
     }
@@ -106,7 +106,7 @@ export async function fetchAyahTafseer(
     const romanText = transliterateUrduToRoman(urduText);
     if (romanText) {
       try {
-        await AsyncStorage.setItem(cacheKey, romanText);
+        await setFileCacheItem(cacheKey, romanText);
       } catch (_) {}
     }
     return romanText;
@@ -120,7 +120,7 @@ export async function fetchAyahTafseer(
       const cleaned = formatTafseerText(json?.text || '');
       if (cleaned) {
         try {
-          await AsyncStorage.setItem(cacheKey, cleaned);
+          await setFileCacheItem(cacheKey, cleaned);
         } catch (_) {}
         return cleaned;
       }
@@ -138,7 +138,7 @@ export async function fetchAyahTafseer(
         const cleaned = formatTafseerText(fbJson?.tafsir?.text || '');
         if (cleaned) {
           try {
-            await AsyncStorage.setItem(cacheKey, cleaned);
+            await setFileCacheItem(cacheKey, cleaned);
           } catch (_) {}
           return cleaned;
         }

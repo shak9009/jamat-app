@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getFileCacheItem, setFileCacheItem } from './fileCacheService';
 import { sanitizeQuranText } from '../utils/quranText';
 
 /**
@@ -151,7 +151,7 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
   let rawVerses = MEMORY_15_RAW_CACHE.get(page) || null;
   if (!rawVerses) {
     try {
-      const cached = await AsyncStorage.getItem(cacheKey);
+      const cached = await getFileCacheItem(cacheKey);
       if (cached) {
         rawVerses = JSON.parse(cached);
       }
@@ -163,7 +163,7 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
     const json = await fetchJsonWithTimeout(url);
     rawVerses = json?.verses || [];
     try {
-      await AsyncStorage.setItem(cacheKey, JSON.stringify(rawVerses));
+      await setFileCacheItem(cacheKey, JSON.stringify(rawVerses));
     } catch (_) {}
   }
 
@@ -204,7 +204,7 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
 
   let allVerses = null;
   try {
-    const cached = await AsyncStorage.getItem(cacheKey);
+    const cached = await getFileCacheItem(cacheKey);
     if (cached) allVerses = JSON.parse(cached);
   } catch (_) {}
 
@@ -222,7 +222,7 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
     }
     allVerses = collected;
     try {
-      await AsyncStorage.setItem(cacheKey, JSON.stringify(allVerses));
+      await setFileCacheItem(cacheKey, JSON.stringify(allVerses));
     } catch (_) {}
   }
 
@@ -242,7 +242,7 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
 
   let allVerses = null;
   try {
-    const cached = await AsyncStorage.getItem(cacheKey);
+    const cached = await getFileCacheItem(cacheKey);
     if (cached) allVerses = JSON.parse(cached);
   } catch (_) {}
 
@@ -260,7 +260,7 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
     }
     allVerses = collected;
     try {
-      await AsyncStorage.setItem(cacheKey, JSON.stringify(allVerses));
+      await setFileCacheItem(cacheKey, JSON.stringify(allVerses));
     } catch (_) {}
   }
 
