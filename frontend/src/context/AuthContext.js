@@ -116,6 +116,11 @@ export const AuthProvider = ({ children }) => {
     };
 
     const bootstrap = async () => {
+      if (!supabase) {
+        initialBootstrapDoneRef.current = true;
+        setInitializing(false);
+        return;
+      }
       try {
         const initialUrl = await Linking.getInitialURL().catch(() => null);
         if (initialUrl) {
@@ -151,14 +156,18 @@ export const AuthProvider = ({ children }) => {
         handleDeepLinkUrl(evt?.url);
       });
 
-      const authListener = supabase.auth.onAuthStateChange(async (event, newSession) => {
-        // Skip redundant INITIAL_SESSION fired immediately after getSession()
-        if (event === 'INITIAL_SESSION' && initialBootstrapDoneRef.current) {
-          return;
-        }
-        await applyProfileFromSession(newSession);
-      });
-      subscription = authListener?.data?.subscription || null;
+      try {
+        const authListener = supabase.auth.onAuthStateChange(async (event, newSession) => {
+          // Skip redundant INITIAL_SESSION fired immediately after getSession()
+          if (event === 'INITIAL_SESSION' && initialBootstrapDoneRef.current) {
+            return;
+          }
+          await applyProfileFromSession(newSession);
+        });
+        subscription = authListener?.data?.subscription || null;
+      } catch (listenErr) {
+        console.warn('Auth listener warning:', listenErr?.message);
+      }
     };
 
     bootstrap();

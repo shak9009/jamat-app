@@ -30,6 +30,8 @@ function AppContent() {
 }
 
 export default function App() {
+  const [activeAzanAlert, setActiveAzanAlert] = useState(null);
+
   const [fontsLoaded, fontError] = useFonts({
     Amiri_400Regular,
     Amiri_700Bold,
@@ -65,16 +67,6 @@ export default function App() {
     };
   }, []);
 
-  if (!fontsLoaded && !fontError) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#ffffff', justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#1b6b3c" />
-      </View>
-    );
-  }
-
-  const [activeAzanAlert, setActiveAzanAlert] = useState(null);
-
   useEffect(() => {
     const unsubscribe = subscribeAzanNotificationEvents((alertData) => {
       if (alertData) {
@@ -83,6 +75,14 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  if (!fontsLoaded && !fontError) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#ffffff', justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color="#1b6b3c" />
+      </View>
+    );
+  }
 
   return (
     <ErrorBoundary title="Application Error">

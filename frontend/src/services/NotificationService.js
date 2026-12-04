@@ -316,58 +316,62 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
   let responseSub = null;
 
   (async () => {
-    const notif = await getNotifications();
-    if (!active || !notif) return;
+    try {
+      const notif = await getNotifications();
+      if (!active || !notif) return;
 
-    const extractAlert = (notification) => {
-      const data = notification?.request?.content?.data;
-      if (data?.type !== 'azan_alert') return null;
-      return {
-        notificationId: notification?.request?.identifier || null,
-        prayerName: data.prayerName || 'Prayer',
-        masjidName: data.masjidName || 'Masjid',
-        timeStr: data.timeStr || '',
-        offsetMinutes: typeof data.offsetMinutes === 'number' ? data.offsetMinutes : 0,
-        isExactTime: Boolean(data.isExactTime),
+      const extractAlert = (notification) => {
+        const data = notification?.request?.content?.data;
+        if (data?.type !== 'azan_alert') return null;
+        return {
+          notificationId: notification?.request?.identifier || null,
+          prayerName: data.prayerName || 'Prayer',
+          masjidName: data.masjidName || 'Masjid',
+          timeStr: data.timeStr || '',
+          offsetMinutes: typeof data.offsetMinutes === 'number' ? data.offsetMinutes : 0,
+          isExactTime: Boolean(data.isExactTime),
+        };
       };
-    };
 
-    if (typeof notif.addNotificationReceivedListener === 'function') {
-      receivedSub = notif.addNotificationReceivedListener((notification) => {
-        const alertData = extractAlert(notification);
-        if (alertData && typeof onAlertTriggered === 'function') {
-          onAlertTriggered(alertData, 'received');
-        }
-      });
-    }
+      if (typeof notif.addNotificationReceivedListener === 'function') {
+        receivedSub = notif.addNotificationReceivedListener((notification) => {
+          const alertData = extractAlert(notification);
+          if (alertData && typeof onAlertTriggered === 'function') {
+            onAlertTriggered(alertData, 'received');
+          }
+        });
+      }
 
-    if (typeof notif.addNotificationResponseReceivedListener === 'function') {
-      responseSub = notif.addNotificationResponseReceivedListener((response) => {
-        const alertData = extractAlert(response?.notification);
-        if (alertData) {
-          if (alertData.notificationId) {
-            dismissAzanNotifications(alertData.notificationId);
+      if (typeof notif.addNotificationResponseReceivedListener === 'function') {
+        responseSub = notif.addNotificationResponseReceivedListener((response) => {
+          const alertData = extractAlert(response?.notification);
+          if (alertData) {
+            if (alertData.notificationId) {
+              dismissAzanNotifications(alertData.notificationId);
+            }
+            if (typeof onAlertTriggered === 'function') {
+              onAlertTriggered(alertData, 'response');
+            }
           }
-          if (typeof onAlertTriggered === 'function') {
-            onAlertTriggered(alertData, 'response');
-          }
-        }
-      });
-    }
+        });
+      }
 
-    if (typeof notif.getLastNotificationResponseAsync === 'function') {
-      try {
-        const lastResponse = await notif.getLastNotificationResponseAsync();
-        const alertData = extractAlert(lastResponse?.notification);
-        if (active && alertData) {
-          if (alertData.notificationId) {
-            dismissAzanNotifications(alertData.notificationId);
+      if (typeof notif.getLastNotificationResponseAsync === 'function') {
+        try {
+          const lastResponse = await notif.getLastNotificationResponseAsync();
+          const alertData = extractAlert(lastResponse?.notification);
+          if (active && alertData) {
+            if (alertData.notificationId) {
+              dismissAzanNotifications(alertData.notificationId);
+            }
+            if (typeof onAlertTriggered === 'function') {
+              onAlertTriggered(alertData, 'response');
+            }
           }
-          if (typeof onAlertTriggered === 'function') {
-            onAlertTriggered(alertData, 'response');
-          }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+    } catch (subErr) {
+      console.warn('[NotificationService] subscribe error:', subErr?.message);
     }
   })();
 

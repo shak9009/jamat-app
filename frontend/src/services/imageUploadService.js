@@ -1,7 +1,6 @@
 import { supabase } from '../config/supabaseClient';
 import { API_URL } from '../config/apiConfig';
 import { decode } from 'base64-arraybuffer';
-import { File } from 'expo-file-system';
 import * as FileSystemLegacy from 'expo-file-system/legacy';
 
 function inferExtensionAndMime({ fileName, mimeType, fallbackExt = 'jpg', fallbackMime = 'image/jpeg' }) {
@@ -49,8 +48,13 @@ async function readUriAsBase64(uriOrBase64) {
   let data = uriOrBase64;
   if (data.startsWith('file://') || data.startsWith('content://')) {
     try {
-      const pickedFile = new File(data);
-      data = await pickedFile.base64();
+      const { File: ModernFile } = require('expo-file-system');
+      if (ModernFile) {
+        const pickedFile = new ModernFile(data);
+        data = await pickedFile.base64();
+      } else {
+        throw new Error('Modern File API unavailable');
+      }
     } catch (modernErr) {
       if (data.startsWith('file://')) {
         data = await FileSystemLegacy.readAsStringAsync(data, {

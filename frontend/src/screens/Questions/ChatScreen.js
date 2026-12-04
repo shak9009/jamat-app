@@ -19,7 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../config/supabaseClient';
 import { useAuth } from '../../context/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
-import { File, Paths } from 'expo-file-system';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import {
   useAudioRecorder,
@@ -264,8 +264,12 @@ export default function ChatScreen({ route, navigation }) {
   const pickAudioOrDocument = async (kind) => {
     setShowAttachMenu(false);
     try {
+      const { File: ModernFile } = require('expo-file-system');
+      if (!ModernFile || typeof ModernFile.pickFileAsync !== 'function') {
+        throw new Error('File picker is not available in this build.');
+      }
       const mimeTypes = kind === 'audio' ? ['audio/*'] : ['*/*'];
-      const picked = await File.pickFileAsync({ mimeTypes, multipleFiles: false });
+      const picked = await ModernFile.pickFileAsync({ mimeTypes, multipleFiles: false });
       if (picked.canceled || !picked.result) return;
 
       const pickedFile = picked.result;
@@ -718,12 +722,12 @@ export default function ChatScreen({ route, navigation }) {
     setOpeningFileId(msgId);
     try {
       const safeName = (attachment.name || `document-${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
-      const targetFile = new File(Paths.cache, safeName);
-      const downloaded = await File.downloadFileAsync(attachment.url, targetFile, { idempotent: true });
+      const localUri = `${FileSystemLegacy.cacheDirectory}${safeName}`;
+      const downloadRes = await FileSystemLegacy.downloadAsync(attachment.url, localUri);
 
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
-        await Sharing.shareAsync(downloaded.uri, {
+        await Sharing.shareAsync(downloadRes.uri, {
           mimeType: attachment.mimeType || 'application/octet-stream',
           dialogTitle: attachment.name || 'Open Document',
         });
