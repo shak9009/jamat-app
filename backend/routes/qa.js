@@ -116,11 +116,15 @@ module.exports = function() {
         text: m.text ? decryptText(m.text) : ''
       }));
 
-      // If isAdmin query param is passed, mark unread messages from this user as read
-      if (req.query.isAdmin === 'true' && data && data.length > 0) {
+      // Mark incoming unread messages as read when the recipient actively opens the chat
+      if (req.query.markRead !== 'false' && data && data.length > 0) {
         const unreadIds = data
-          .filter(m => m.sender_id === userId && !m.is_read)
-          .map(m => m.id);
+          .filter((m) =>
+            req.query.isAdmin === 'true'
+              ? m.sender_id === userId && !m.is_read
+              : m.receiver_id === userId && m.sender_id !== userId && !m.is_read
+          )
+          .map((m) => m.id);
 
         if (unreadIds.length > 0) {
           await supabase

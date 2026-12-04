@@ -51,6 +51,8 @@ const styles = StyleSheet.create({
   timeText: { fontSize: 10 },
   timeTextRight: { color: '#667781' },
   timeTextLeft: { color: '#667781' },
+  receiptWrap: { flexDirection: 'row', alignItems: 'center' },
+  seenLabel: { fontSize: 10, fontWeight: '700', color: '#0284c7', marginLeft: 3 },
 
   messageImage: { width: 220, height: 220, borderRadius: 10, marginBottom: 6, resizeMode: 'cover' },
 

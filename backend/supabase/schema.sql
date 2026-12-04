@@ -580,9 +580,10 @@ CREATE POLICY "Allow users to send messages" ON public.support_messages
     auth.uid()::text = sender_id::text
   );
 
--- Admins can update messages (to mark as read)
+-- Admins and recipients can update messages (to mark as read / seen)
 CREATE POLICY "Allow admins to update messages" ON public.support_messages
   FOR UPDATE USING (
+    auth.uid()::text = receiver_id::text OR
     EXISTS (SELECT 1 FROM public.users WHERE id::text = auth.uid()::text AND (role = 'admin' OR role = 'master_admin'))
   );
 
