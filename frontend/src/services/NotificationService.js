@@ -5,10 +5,16 @@ import {
   getAzanAlertOffset,
   parseTimeToMinutes,
 } from './AzanAlertService';
+import { supabase } from '../config/supabaseClient';
 
 let Notifications = null;
-const CHANNEL_ID = 'azan_alerts';
+// Android 8+ caches NotificationChannel sound permanently by ID; bump channel ID from legacy 'azan_alerts'
+const LEGACY_CHANNEL_ID = 'azan_alerts';
+const CHANNEL_ID = 'azan_alerts_v2';
+const AZAN_SOUND_FILE = 'azan.mp3';
 const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
+
+let scheduleQueue = Promise.resolve(false);
 
 async function getNotifications() {
   if (Notifications !== null) return Notifications;
@@ -31,6 +37,17 @@ async function getNotifications() {
   }
   return Notifications;
 }
+
+export const getNotificationPermissionStatus = async () => {
+  try {
+    const notif = await getNotifications();
+    if (!notif || typeof notif.getPermissionsAsync !== 'function') return 'unavailable';
+    const { status } = await notif.getPermissionsAsync();
+    return status;
+  } catch (_) {
+    return 'unknown';
+  }
+};
 
 export const requestPermissions = async () => {
   try {
@@ -56,12 +73,22 @@ export const setupNotificationChannel = async () => {
       const notif = await getNotifications();
       if (!notif || !notif.setNotificationChannelAsync) return;
 
+      // Clean up old channel locked to 'default' system beep
+      if (typeof notif.deleteNotificationChannelAsync === 'function') {
+        await notif.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID).catch(() => {});
+      }
+
       await notif.setNotificationChannelAsync(CHANNEL_ID, {
-        name: 'Prayer & Azan Alerts (2 Min Before)',
-        importance: notif.AndroidImportance.MAX,
+        name: 'Prayer & Azan Voice Alerts',
+        description: 'Plays Azan voice alert at configured prayer times even when the app is closed.',
+        importance: notif.AndroidImportance?.MAX ?? 7,
         vibrationPattern: [0, 300, 200, 300],
         lightColor: '#0a3d1f',
-        sound: 'default',
+        sound: AZAN_SOUND_FILE,
+        audioAttributes: {
+          usage: notif.AndroidAudioUsage?.ALARM ?? 4,
+          contentType: notif.AndroidAudioContentType?.SONIFICATION ?? 4,
+        },
         enableVibrate: true,
         bypassDnd: true,
         lockscreenVisibility: notif.AndroidNotificationVisibility?.PUBLIC ?? 1,
@@ -77,16 +104,33 @@ export const initializeNotifications = async () => {
   await requestPermissions();
 };
 
-/**
- * Schedules daily background/closed-app local notifications `offsetMinutes` (default: 2 min)
- * before the earliest Masjid's Azan time for every daily Salah, so Android delivers alerts
- * even when the app is completely closed or in background.
- */
-export const scheduleAzanNotifications = async (
+export const dismissAzanNotifications = async (specificIdentifier = null) => {
+  try {
+    const notif = await getNotifications();
+    if (!notif) return;
+
+    if (specificIdentifier && typeof notif.dismissNotificationAsync === 'function') {
+      await notif.dismissNotificationAsync(specificIdentifier).catch(() => {});
+      return;
+    }
+
+    if (typeof notif.getPresentedNotificationsAsync === 'function' && typeof notif.dismissNotificationAsync === 'function') {
+      const presented = await notif.getPresentedNotificationsAsync();
+      const azanNotifs = (presented || []).filter(
+        (item) => item?.request?.content?.data?.type === 'azan_alert'
+      );
+      await Promise.all(
+        azanNotifs.map((item) => notif.dismissNotificationAsync(item.request.identifier).catch(() => {}))
+      );
+    }
+  } catch (_) {}
+};
+
+async function runScheduleAzanNotifications(
   masjidsListInput = null,
   overrideEnabled = null,
   overrideOffset = null
-) => {
+) {
   try {
     const notif = await getNotifications();
     if (!notif || !notif.scheduleNotificationAsync) return false;
@@ -103,6 +147,17 @@ export const scheduleAzanNotifications = async (
       try {
         const cachedRaw = await AsyncStorage.getItem(CACHED_MASJIDS_KEY);
         if (cachedRaw) masjidsList = JSON.parse(cachedRaw);
+      } catch (_) {}
+    }
+
+    // Fallback fetch so background notifications still schedule even before visiting HomeScreen
+    if (!Array.isArray(masjidsList) || masjidsList.length === 0) {
+      try {
+        const { data, error } = await supabase.from('masjids').select('*');
+        if (!error && Array.isArray(data) && data.length > 0) {
+          masjidsList = data;
+          await AsyncStorage.setItem(CACHED_MASJIDS_KEY, JSON.stringify(data)).catch(() => {});
+        }
       } catch (_) {}
     }
 
@@ -127,7 +182,7 @@ export const scheduleAzanNotifications = async (
 
     const prayers = [
       { name: 'Fajr', key: 'fajr' },
-      { name: 'Dhuhr', key: 'dhuhr' },
+      { name: 'Dhuhr', key: 'dhuhr', fallbackKey: 'jumuah' },
       { name: 'Asr', key: 'asr' },
       { name: 'Maghrib', key: 'maghrib' },
       { name: 'Isha', key: 'isha' },
@@ -137,74 +192,98 @@ export const scheduleAzanNotifications = async (
 
     // Pick the earliest Masjid's Azan time for each of the 5 daily prayers
     for (const p of prayers) {
-      let earliest = null;
-
-      for (const masjid of masjidsList) {
-        const timings = masjid?.timings_json;
-        if (!timings) continue;
-
-        let timeObj = timings[p.key];
-        if (typeof timeObj === 'string') {
-          timeObj = { jamat: timeObj, azaan: '' };
-        }
-        if (!timeObj) continue;
-
-        const targetTimeStr = timeObj.azaan || timeObj.jamat;
-        const targetMins = parseTimeToMinutes(targetTimeStr);
-        if (targetMins === null) continue;
-
-        if (!earliest || targetMins < earliest.targetMins) {
-          earliest = {
-            targetMins,
-            timeStr: targetTimeStr,
-            masjidName: masjid.name || 'Masjid',
-          };
-        }
-      }
-
-      if (!earliest) continue;
-
-      // Subtract configured offset (default 2 minutes BEFORE Azan)
-      const alertTotalMins = ((earliest.targetMins - offsetMinutes) % 1440 + 1440) % 1440;
-      const alertHour = Math.floor(alertTotalMins / 60);
-      const alertMinute = alertTotalMins % 60;
-
-      const content = {
-        title:
-          offsetMinutes > 0
-            ? `🕌 ${p.name} Azan in ${offsetMinutes} min`
-            : `🕌 ${p.name} Azan Time`,
-        body:
-          offsetMinutes > 0
-            ? `${p.name} Azan at ${earliest.masjidName} (${earliest.timeStr}) in ${offsetMinutes} minutes.`
-            : `It is time for ${p.name} Azan at ${earliest.masjidName} (${earliest.timeStr}).`,
-        sound: 'default',
-        priority: notif.AndroidNotificationPriority?.MAX || 'max',
-        channelId: CHANNEL_ID,
-      };
-
       try {
-        await notif.scheduleNotificationAsync({
-          content,
-          trigger: {
-            type: dailyType,
-            hour: alertHour,
-            minute: alertMinute,
-            delivery: 'alarmClock',
-            channelId: CHANNEL_ID,
+        let earliest = null;
+
+        for (const masjid of masjidsList) {
+          const timings = masjid?.timings_json;
+          if (!timings) continue;
+
+          let timeObj = timings[p.key] || (p.fallbackKey ? timings[p.fallbackKey] : null);
+          if (typeof timeObj === 'string') {
+            timeObj = { jamat: timeObj, azaan: '' };
+          }
+          if (!timeObj) continue;
+
+          const targetTimeStr = timeObj.azaan || timeObj.jamat;
+          const targetMins = parseTimeToMinutes(targetTimeStr);
+          if (targetMins === null) continue;
+
+          if (!earliest || targetMins < earliest.targetMins) {
+            earliest = {
+              targetMins,
+              timeStr: targetTimeStr,
+              masjidName: masjid.name || 'Masjid',
+            };
+          }
+        }
+
+        if (!earliest) continue;
+
+        // Subtract configured offset (default 2 minutes BEFORE Azan)
+        const alertTotalMins = ((earliest.targetMins - offsetMinutes) % 1440 + 1440) % 1440;
+        const alertHour = Math.floor(alertTotalMins / 60);
+        const alertMinute = alertTotalMins % 60;
+
+        if (
+          Number.isNaN(alertHour) ||
+          Number.isNaN(alertMinute) ||
+          alertHour < 0 ||
+          alertHour > 23 ||
+          alertMinute < 0 ||
+          alertMinute > 59
+        ) {
+          continue;
+        }
+
+        const content = {
+          title:
+            offsetMinutes > 0
+              ? `🕌 ${p.name} Azan in ${offsetMinutes} min`
+              : `🕌 ${p.name} Azan Time`,
+          body:
+            offsetMinutes > 0
+              ? `${p.name} Azan at ${earliest.masjidName} (${earliest.timeStr}) in ${offsetMinutes} minutes.`
+              : `It is time for ${p.name} Azan at ${earliest.masjidName} (${earliest.timeStr}).`,
+          sound: AZAN_SOUND_FILE,
+          priority: notif.AndroidNotificationPriority?.MAX || 'max',
+          autoDismiss: true,
+          vibrate: [0, 300, 200, 300],
+          data: {
+            type: 'azan_alert',
+            prayerName: p.name,
+            masjidName: earliest.masjidName,
+            timeStr: earliest.timeStr,
+            offsetMinutes,
+            isExactTime: offsetMinutes === 0,
           },
-        });
-      } catch (_) {
-        // Fallback cleanly if exact alarmClock permission isn't granted on Android 13+
-        await notif.scheduleNotificationAsync({
-          content,
-          trigger: {
-            type: dailyType,
-            hour: alertHour,
-            minute: alertMinute,
-            channelId: CHANNEL_ID,
-          },
-        });
+        };
+
+        try {
+          await notif.scheduleNotificationAsync({
+            content,
+            trigger: {
+              type: dailyType,
+              hour: alertHour,
+              minute: alertMinute,
+              delivery: 'alarmClock',
+              channelId: CHANNEL_ID,
+            },
+          });
+        } catch (_) {
+          // Fallback cleanly if exact alarmClock permission isn't granted on Android 13+
+          await notif.scheduleNotificationAsync({
+            content,
+            trigger: {
+              type: dailyType,
+              hour: alertHour,
+              minute: alertMinute,
+              channelId: CHANNEL_ID,
+            },
+          });
+        }
+      } catch (prayerErr) {
+        console.warn(`[NotificationService] Failed to schedule ${p.name}:`, prayerErr?.message);
       }
     }
 
@@ -213,4 +292,92 @@ export const scheduleAzanNotifications = async (
     console.warn('[NotificationService] schedule error:', err?.message);
     return false;
   }
+}
+
+/**
+ * Serialized wrapper around daily background/closed-app local Azan notification scheduling
+ * so concurrent callers at startup never cancel each other's notifications.
+ */
+export const scheduleAzanNotifications = (
+  masjidsListInput = null,
+  overrideEnabled = null,
+  overrideOffset = null
+) => {
+  const run = scheduleQueue.then(() =>
+    runScheduleAzanNotifications(masjidsListInput, overrideEnabled, overrideOffset)
+  );
+  scheduleQueue = run.catch(() => false);
+  return run;
+};
+
+export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
+  let active = true;
+  let receivedSub = null;
+  let responseSub = null;
+
+  (async () => {
+    const notif = await getNotifications();
+    if (!active || !notif) return;
+
+    const extractAlert = (notification) => {
+      const data = notification?.request?.content?.data;
+      if (data?.type !== 'azan_alert') return null;
+      return {
+        notificationId: notification?.request?.identifier || null,
+        prayerName: data.prayerName || 'Prayer',
+        masjidName: data.masjidName || 'Masjid',
+        timeStr: data.timeStr || '',
+        offsetMinutes: typeof data.offsetMinutes === 'number' ? data.offsetMinutes : 0,
+        isExactTime: Boolean(data.isExactTime),
+      };
+    };
+
+    if (typeof notif.addNotificationReceivedListener === 'function') {
+      receivedSub = notif.addNotificationReceivedListener((notification) => {
+        const alertData = extractAlert(notification);
+        if (alertData && typeof onAlertTriggered === 'function') {
+          onAlertTriggered(alertData, 'received');
+        }
+      });
+    }
+
+    if (typeof notif.addNotificationResponseReceivedListener === 'function') {
+      responseSub = notif.addNotificationResponseReceivedListener((response) => {
+        const alertData = extractAlert(response?.notification);
+        if (alertData) {
+          if (alertData.notificationId) {
+            dismissAzanNotifications(alertData.notificationId);
+          }
+          if (typeof onAlertTriggered === 'function') {
+            onAlertTriggered(alertData, 'response');
+          }
+        }
+      });
+    }
+
+    if (typeof notif.getLastNotificationResponseAsync === 'function') {
+      try {
+        const lastResponse = await notif.getLastNotificationResponseAsync();
+        const alertData = extractAlert(lastResponse?.notification);
+        if (active && alertData) {
+          if (alertData.notificationId) {
+            dismissAzanNotifications(alertData.notificationId);
+          }
+          if (typeof onAlertTriggered === 'function') {
+            onAlertTriggered(alertData, 'response');
+          }
+        }
+      } catch (_) {}
+    }
+  })();
+
+  return () => {
+    active = false;
+    try {
+      receivedSub?.remove?.();
+    } catch (_) {}
+    try {
+      responseSub?.remove?.();
+    } catch (_) {}
+  };
 };

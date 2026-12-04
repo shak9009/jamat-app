@@ -199,18 +199,26 @@ export async function stopAzanSound() {
   }
   playbackRemainingSeconds = 0;
 
-  // 1. Grab and immediately null the module-level refs so any concurrent
+  // 1. Stop any active OS Azan notification sound too
+  try {
+    const { dismissAzanNotifications } = require('./NotificationService');
+    if (typeof dismissAzanNotifications === 'function') {
+      dismissAzanNotifications().catch(() => {});
+    }
+  } catch (_) {}
+
+  // 2. Grab and immediately null the module-level refs so any concurrent
   //    calls or 'didJustFinish' callbacks exit early via the guard check.
   const playerToRelease = currentPlayer;
   const subToRemove = currentSubscription;
   currentPlayer = null;
   currentSubscription = null;
 
-  // 2. Update state synchronously so the UI reflects stopped immediately.
+  // 3. Update state synchronously so the UI reflects stopped immediately.
   isAudioPlaying = false;
   notifyListeners();
 
-  // 3. Immediately halt playback, mute, and silence volume on the native player
+  // 4. Immediately halt playback, mute, and silence volume on the native player
   if (playerToRelease) {
     try {
       if (typeof playerToRelease.pause === 'function') {
@@ -225,14 +233,14 @@ export async function stopAzanSound() {
     } catch (_) {}
   }
 
-  // 4. Remove the status subscription listener
+  // 5. Remove the status subscription listener
   if (subToRemove) {
     try {
       subToRemove.remove();
     } catch (_) {}
   }
 
-  // 5. Defer remove() to the next tick so the pause call can settle natively
+  // 6. Defer remove() to the next tick so the pause call can settle natively
   setTimeout(() => {
     try {
       if (playerToRelease && typeof playerToRelease.remove === 'function') {
@@ -269,19 +277,22 @@ function notifyListeners() {
  * Parse time string ("05:30 AM", "5:30", "17:30") to minutes from midnight
  */
 export function parseTimeToMinutes(timeStr) {
-  if (!timeStr) return null;
-  const str = timeStr.trim().toLowerCase();
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const str = timeStr.trim().toLowerCase().replace(/\./g, '');
   const isPM = str.includes('pm');
   const isAM = str.includes('am');
   const cleaned = str.replace(/[apm\s]/g, '');
   const [hStr, mStr] = cleaned.split(':');
-  if (!hStr || !mStr) return null;
+  if (!hStr || mStr === undefined) return null;
 
   let h = parseInt(hStr, 10);
   const m = parseInt(mStr, 10);
+  if (Number.isNaN(h) || Number.isNaN(m) || m < 0 || m > 59) return null;
 
   if (isPM && h !== 12) h += 12;
   else if (isAM && h === 12) h = 0;
+
+  if (h < 0 || h > 23) return null;
 
   return h * 60 + m;
 }

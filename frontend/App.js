@@ -1,5 +1,5 @@
 import 'react-native-get-random-values';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { AuthProvider } from './src/context/AuthContext';
 import { SettingsProvider } from './src/context/SettingsContext';
@@ -9,6 +9,9 @@ import { useFonts } from 'expo-font';
 import { Amiri_400Regular, Amiri_700Bold } from '@expo-google-fonts/amiri';
 import * as Updates from 'expo-updates';
 import ErrorBoundary from './src/components/ErrorBoundary';
+import GlobalAzanFloatingBanner from './src/components/GlobalAzanFloatingBanner';
+import { AzanAlertPopup } from './src/components/AzanAlertModal';
+import { subscribeAzanNotificationEvents } from './src/services/NotificationService';
 
 import Toast from 'react-native-toast-message';
 
@@ -70,10 +73,27 @@ export default function App() {
     );
   }
 
+  const [activeAzanAlert, setActiveAzanAlert] = useState(null);
+
+  useEffect(() => {
+    const unsubscribe = subscribeAzanNotificationEvents((alertData) => {
+      if (alertData) {
+        setActiveAzanAlert(alertData);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
   return (
     <ErrorBoundary title="Application Error">
       <RefreshProvider>
         <AppContent />
+        <AzanAlertPopup
+          visible={!!activeAzanAlert}
+          alertData={activeAzanAlert}
+          onClose={() => setActiveAzanAlert(null)}
+        />
+        <GlobalAzanFloatingBanner />
         <Toast />
       </RefreshProvider>
     </ErrorBoundary>

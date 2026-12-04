@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Modal, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
 import styles from '../styles/AzanAlertModal.styles';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -14,6 +14,10 @@ import {
   setAzanAlertOffset,
   AZAN_DURATION_SECONDS,
 } from '../services/AzanAlertService';
+import {
+  getNotificationPermissionStatus,
+  requestPermissions,
+} from '../services/NotificationService';
 import Toast from 'react-native-toast-message';
 
 /**
@@ -106,6 +110,7 @@ export function AzanSettingsModal({ visible, onClose }) {
   const [enabled, setEnabled] = useState(true);
   const [offset, setOffset] = useState(2);
   const [isPlayingTest, setIsPlayingTest] = useState(false);
+  const [notifPermissionDenied, setNotifPermissionDenied] = useState(false);
 
   const [testRemainingSeconds, setTestRemainingSeconds] = useState(AZAN_DURATION_SECONDS);
 
@@ -126,10 +131,30 @@ export function AzanSettingsModal({ visible, onClose }) {
   }, []);
 
   const loadSettings = async () => {
-    const isEn = await getAzanAlertEnabled();
-    const off = await getAzanAlertOffset();
+    const [isEn, off, permStatus] = await Promise.all([
+      getAzanAlertEnabled(),
+      getAzanAlertOffset(),
+      getNotificationPermissionStatus(),
+    ]);
     setEnabled(isEn);
     setOffset(off);
+    setNotifPermissionDenied(permStatus === 'denied');
+  };
+
+  const handleEnableNotifPermission = async () => {
+    const granted = await requestPermissions();
+    if (granted) {
+      setNotifPermissionDenied(false);
+      await setAzanAlertEnabled(true);
+      setEnabled(true);
+      Toast.show({
+        type: 'success',
+        text1: 'Permission Granted',
+        text2: 'Closed-app Azan voice alerts are now active.',
+      });
+    } else {
+      Linking.openSettings().catch(() => {});
+    }
   };
 
   const toggleEnabled = async () => {
@@ -179,6 +204,38 @@ export function AzanSettingsModal({ visible, onClose }) {
               <Ionicons name="close" size={20} color="#555" />
             </TouchableOpacity>
           </View>
+
+          {/* Notification Permission Warning for Closed-App Alerts */}
+          {notifPermissionDenied && (
+            <TouchableOpacity
+              onPress={handleEnableNotifPermission}
+              activeOpacity={0.85}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: '#fef3c7',
+                borderColor: '#f59e0b',
+                borderWidth: 1,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                marginBottom: 12,
+              }}
+            >
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#92400e' }}>
+                  Notification permission needed
+                </Text>
+                <Text style={{ fontSize: 11, color: '#78350f', marginTop: 1 }}>
+                  Allow notifications so Azan plays when app is closed.
+                </Text>
+              </View>
+              <View style={{ backgroundColor: '#d97706', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}>
+                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>Allow</Text>
+              </View>
+            </TouchableOpacity>
+          )}
 
           {/* Toggle Switch */}
           <View style={styles.settingRow}>

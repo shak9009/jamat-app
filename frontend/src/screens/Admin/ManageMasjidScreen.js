@@ -8,6 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Toast from 'react-native-toast-message';
 import { supabase } from '../../config/supabaseClient';
+import { scheduleAzanNotifications } from '../../services/NotificationService';
 
 export default function ManageMasjidScreen({ navigation }) {
   const { logout, user, role } = useAuth();
@@ -310,6 +311,16 @@ export default function ManageMasjidScreen({ navigation }) {
 
       setShowFormModal(false);
       fetchMasjids();
+      // Refresh cached earliest Azan notification timings across all masjids
+      supabase
+        .from('masjids')
+        .select('*')
+        .then(({ data }) => {
+          if (Array.isArray(data) && data.length > 0) {
+            scheduleAzanNotifications(data).catch(() => {});
+          }
+        })
+        .catch(() => {});
     } catch (err) {
       console.error(err);
       Toast.show({ type: 'error', text1: 'Error', text2: err.message || 'Operation failed' });

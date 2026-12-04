@@ -1,4 +1,5 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../config/supabaseClient';
 import { scheduleAzanNotifications } from '../services/NotificationService';
@@ -12,6 +13,7 @@ export const SettingsProvider = ({ children }) => {
     splash_text: 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
     logo_url: null
   });
+  const lastScheduleSyncRef = useRef(0);
 
   const fetchSettings = async () => {
     try {
@@ -43,8 +45,25 @@ export const SettingsProvider = ({ children }) => {
 
   useEffect(() => {
     fetchSettings();
-    // Ensure background 2-min pre-Azan OS notifications stay scheduled for all roles at startup
+    // Ensure background pre-Azan OS notifications stay scheduled for all roles at startup
+    lastScheduleSyncRef.current = Date.now();
     scheduleAzanNotifications().catch(() => {});
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        const now = Date.now();
+        if (now - lastScheduleSyncRef.current >= 60 * 1000) {
+          lastScheduleSyncRef.current = now;
+          scheduleAzanNotifications().catch(() => {});
+        }
+      }
+    });
+
+    return () => {
+      try {
+        appStateSub?.remove?.();
+      } catch (_) {}
+    };
   }, []);
 
   return (
