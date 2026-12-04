@@ -94,10 +94,12 @@ export default function LoginScreen({ navigation, route }) {
       return;
     }
 
-    const isEmail = phone.includes('@');
+    const rawInput = phone.trim();
+    const isEmail = rawInput.includes('@');
+    const cleanPhone = rawInput.replace(/\D/g, '').slice(-10);
 
     if (!isEmail) {
-      if (phone.length !== 10 || !/^\d{10}$/.test(phone)) {
+      if (!/^\d{10}$/.test(cleanPhone) || rawInput.replace(/\s+/g, '').replace(/^\+?91/, '').length !== 10) {
         Toast.show({ 
           type: 'error', 
           text1: 'Invalid Phone Number', 
@@ -108,9 +110,19 @@ export default function LoginScreen({ navigation, route }) {
       }
     }
 
+    if (!supabase) {
+      Toast.show({
+        type: 'error',
+        text1: 'Configuration Error',
+        text2: 'App backend configuration is unavailable. Please restart or update the app.',
+        position: 'top',
+      });
+      return;
+    }
+
     setLoading(true);
     try {
-      let loginEmail = phone.trim().toLowerCase();
+      let loginEmail = isEmail ? rawInput.toLowerCase() : cleanPhone;
 
       if (!isEmail) {
         // First check via Supabase users table directly
@@ -119,7 +131,7 @@ export default function LoginScreen({ navigation, route }) {
           const { data: userRecord, error: userErr } = await supabase
             .from('users')
             .select('email')
-            .eq('phone', phone.trim())
+            .eq('phone', cleanPhone)
             .limit(1);
 
           if (!userErr && userRecord && userRecord.length > 0) {
@@ -146,13 +158,13 @@ export default function LoginScreen({ navigation, route }) {
           const emailRes = await fetch(fetchUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phone: phone.trim() })
+            body: JSON.stringify({ phone: cleanPhone })
           }).catch(err => {
             console.error("Fetch Connection Error:", err);
             throw new Error('Unable to connect to server. Please check your internet connection.');
           });
 
-          const emailData = await emailRes.json();
+          const emailData = await emailRes.json().catch(() => ({}));
           if (!emailRes.ok) {
             if (emailRes.status === 404 || (emailData.error && emailData.error.toLowerCase().includes('no user found'))) {
               Toast.show({
@@ -164,6 +176,9 @@ export default function LoginScreen({ navigation, route }) {
               });
               setLoading(false);
               return;
+            }
+            if (emailRes.status === 429) {
+              throw new Error('Server is temporarily busy. Please try again in a few seconds.');
             }
             throw new Error(emailData.error || 'Failed to find account');
           }

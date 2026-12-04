@@ -37,25 +37,51 @@ DROP POLICY IF EXISTS "Allow users to update their own profile" ON public.users;
 CREATE POLICY "Allow users to update their own profile" ON public.users
   FOR UPDATE USING (auth.uid() = id);
 
--- Automatic User Sync Trigger
+-- Automatic User Sync Trigger (handles both Phone/Email signup and Google OAuth cleanly)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
+DECLARE
+  resolved_name TEXT;
+  resolved_email TEXT;
 BEGIN
-  INSERT INTO public.users (id, email, name, phone, aadhaar, occupation, role)
-  VALUES (
-    NEW.id,
-    NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'name', ''),
-    NULLIF(COALESCE(NEW.raw_user_meta_data->>'phone', ''), ''),
-    NULLIF(COALESCE(NEW.raw_user_meta_data->>'aadhaar', ''), ''),
-    NULLIF(COALESCE(NEW.raw_user_meta_data->>'occupation', ''), ''),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'user')
-  )
-  ON CONFLICT (id) DO UPDATE SET
-    name = EXCLUDED.name,
-    phone = EXCLUDED.phone,
-    aadhaar = EXCLUDED.aadhaar,
-    occupation = EXCLUDED.occupation;
+  resolved_name := COALESCE(
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'name'), ''),
+    NULLIF(TRIM(NEW.raw_user_meta_data->>'full_name'), ''),
+    NULLIF(split_part(COALESCE(NEW.email, ''), '@', 1), ''),
+    'User'
+  );
+  resolved_email := COALESCE(
+    NULLIF(TRIM(NEW.email), ''),
+    NEW.id::text || '@phone.jamaitapp.local'
+  );
+
+  BEGIN
+    INSERT INTO public.users (id, email, name, phone, aadhaar, occupation, role)
+    VALUES (
+      NEW.id,
+      resolved_email,
+      resolved_name,
+      NULLIF(COALESCE(NEW.raw_user_meta_data->>'phone', ''), ''),
+      NULLIF(COALESCE(NEW.raw_user_meta_data->>'aadhaar', ''), ''),
+      NULLIF(COALESCE(NEW.raw_user_meta_data->>'occupation', ''), ''),
+      COALESCE(NULLIF(NEW.raw_user_meta_data->>'role', ''), 'user')
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      name = COALESCE(NULLIF(EXCLUDED.name, ''), public.users.name),
+      phone = COALESCE(EXCLUDED.phone, public.users.phone),
+      aadhaar = COALESCE(EXCLUDED.aadhaar, public.users.aadhaar),
+      occupation = COALESCE(EXCLUDED.occupation, public.users.occupation);
+  EXCEPTION WHEN OTHERS THEN
+    -- Never fail auth.users creation (e.g. if occupation column hasn't been added yet or duplicate phone/email)
+    BEGIN
+      INSERT INTO public.users (id, email, name, role)
+      VALUES (NEW.id, resolved_email, resolved_name, 'user')
+      ON CONFLICT (id) DO NOTHING;
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+  END;
+
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

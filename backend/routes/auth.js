@@ -34,7 +34,7 @@ module.exports = function() {
   }
 
   // ------------------------------------------------------------------
-  // API: Google OAuth Callback Relay (works over HTTPS in existing APK + deep link)
+  // API: Google OAuth Callback Relay (supports implicit tokens + PKCE code + Android Intent bounce)
   // ------------------------------------------------------------------
   router.get('/google-callback', (req, res) => {
     const state = String(req.query.state || '').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -43,18 +43,20 @@ module.exports = function() {
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Jamait App Sign-In</title>
+  <title>Returning to Jamait App...</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #f4f9f5; color: #0a3d1f; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; text-align: center; }
-    .card { background: #fff; border-radius: 18px; padding: 28px 22px; max-width: 360px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); border: 1px solid #d7e7dc; }
+    .card { background: #fff; border-radius: 18px; padding: 28px 22px; max-width: 360px; width: 100%; box-shadow: 0 6px 24px rgba(0,0,0,0.08); border: 1px solid #d7e7dc; }
     h2 { margin: 0 0 10px; font-size: 20px; }
-    p { margin: 0; color: #555; font-size: 14px; line-height: 1.5; }
+    p { margin: 0 0 18px; color: #555; font-size: 14px; line-height: 1.5; }
+    .btn { display: none; background: #1b6b3c; color: #fff; text-decoration: none; font-weight: 700; padding: 13px 20px; border-radius: 12px; font-size: 15px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h2 id="title">Completing Google Sign-In...</h2>
-    <p id="desc">Please wait a moment.</p>
+    <h2 id="title">Returning to Jamait App...</h2>
+    <p id="desc">Completing Google Sign-In automatically.</p>
+    <a id="openBtn" class="btn" href="jamaitapp://auth/callback">Open Jamait App</a>
   </div>
   <script>
     (function () {
@@ -64,33 +66,85 @@ module.exports = function() {
       var queryParams = new URLSearchParams(query);
       var accessToken = hashParams.get('access_token') || queryParams.get('access_token');
       var refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
-      var err = hashParams.get('error_description') || queryParams.get('error_description') || queryParams.get('error');
+      var code = queryParams.get('code') || hashParams.get('code');
+      var err = hashParams.get('error_description') || queryParams.get('error_description') || hashParams.get('error') || queryParams.get('error');
       var state = ${JSON.stringify(state)};
 
+      function buildDeepLink(useIntent) {
+        var suffix = '';
+        if (accessToken && refreshToken) {
+          suffix = '#access_token=' + encodeURIComponent(accessToken) + '&refresh_token=' + encodeURIComponent(refreshToken);
+        } else if (code) {
+          suffix = '?code=' + encodeURIComponent(code);
+        } else if (err) {
+          suffix = '?error=' + encodeURIComponent(err);
+        }
+        if (useIntent) {
+          return 'intent://auth/callback' + suffix + '#Intent;scheme=jamaitapp;package=com.jamaitapp.app;end';
+        }
+        return 'jamaitapp://auth/callback' + suffix;
+      }
+
+      function redirectToApp() {
+        var isAndroid = /Android/i.test(navigator.userAgent || '');
+        var primaryUrl = buildDeepLink(false);
+        var openBtn = document.getElementById('openBtn');
+        openBtn.href = primaryUrl;
+        openBtn.style.display = 'inline-block';
+
+        try {
+          window.location.replace(isAndroid ? buildDeepLink(true) : primaryUrl);
+        } catch (e) {
+          try { window.location.href = primaryUrl; } catch (_) {}
+        }
+        setTimeout(function () {
+          try { window.close(); } catch (_) {}
+        }, 700);
+      }
+
       if (err) {
-        document.getElementById('title').textContent = 'Google Sign-In Cancelled';
+        document.getElementById('title').textContent = 'Google Sign-In Issue';
         document.getElementById('desc').textContent = err;
+        if (state) {
+          fetch('/api/google-complete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: state, error: err }),
+            keepalive: true
+          }).catch(function () {});
+        }
+        redirectToApp();
         return;
       }
 
-      if (accessToken && refreshToken && state) {
-        fetch('/api/google-complete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ state: state, access_token: accessToken, refresh_token: refreshToken })
-        }).then(function () {
-          document.getElementById('title').textContent = 'Google Sign-In Successful!';
-          document.getElementById('desc').textContent = 'You can now switch back to the Jamait App.';
+      if ((accessToken && refreshToken) || code) {
+        if (state) {
+          var bodyStr = JSON.stringify({
+            state: state,
+            access_token: accessToken || null,
+            refresh_token: refreshToken || null,
+            code: code || null
+          });
           try {
-            window.location.href = 'jamaitapp://auth/callback#access_token=' + encodeURIComponent(accessToken) + '&refresh_token=' + encodeURIComponent(refreshToken);
-          } catch (e) {}
-        }).catch(function () {
-          document.getElementById('title').textContent = 'Connection Issue';
-          document.getElementById('desc').textContent = 'Please switch back to Jamait App and retry.';
-        });
+            if (navigator.sendBeacon) {
+              var blob = new Blob([bodyStr], { type: 'application/json' });
+              navigator.sendBeacon('/api/google-complete', blob);
+            }
+          } catch (_) {}
+          fetch('/api/google-complete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyStr,
+            keepalive: true
+          }).catch(function () {});
+        }
+        document.getElementById('title').textContent = 'Google Sign-In Successful!';
+        document.getElementById('desc').textContent = 'Opening Jamait App automatically... If it does not open, tap below.';
+        redirectToApp();
       } else {
         document.getElementById('title').textContent = 'No Login Session Found';
-        document.getElementById('desc').textContent = 'Please return to Jamait App and try Google Sign-In again.';
+        document.getElementById('desc').textContent = 'Tap below to return to Jamait App and retry.';
+        document.getElementById('openBtn').style.display = 'inline-block';
       }
     })();
   </script>
@@ -99,14 +153,16 @@ module.exports = function() {
   });
 
   router.post('/google-complete', (req, res) => {
-    const { state, access_token, refresh_token } = req.body || {};
-    if (!state || !access_token || !refresh_token) {
+    const { state, access_token, refresh_token, code, error } = req.body || {};
+    if (!state || (!error && !code && (!access_token || !refresh_token))) {
       return res.status(400).json({ error: 'Invalid OAuth payload' });
     }
     pruneOAuthStates();
     GOOGLE_OAUTH_STATES.set(String(state), {
-      access_token,
-      refresh_token,
+      access_token: access_token || null,
+      refresh_token: refresh_token || null,
+      code: code || null,
+      error: error || null,
       createdAt: Date.now(),
     });
     res.json({ success: true });
@@ -124,6 +180,8 @@ module.exports = function() {
       ready: true,
       access_token: hit.access_token,
       refresh_token: hit.refresh_token,
+      code: hit.code,
+      error: hit.error,
     });
   });
 

@@ -19,8 +19,8 @@ const donationRoutes = require('./routes/donation');
 const settingsRoutes = require('./routes/settings');
 const qaRoutes = require('./routes/qa');
 
-// Rate Limiting (Egress) — fixed: use sync function with cached value
-let cachedLimit = 500;
+// Rate Limiting (Egress) — keep high floor and never lock out Auth/OAuth or live Q&A polling
+let cachedLimit = 5000;
 let lastFetchTime = 0;
 
 const refreshDailyLimit = async () => {
@@ -30,7 +30,10 @@ const refreshDailyLimit = async () => {
       if (supabase) {
         const { data, error } = await supabase.from('app_settings').select('value').eq('id', '1').single();
         if (!error && data && data.value && data.value.daily_api_limit) {
-          cachedLimit = parseInt(data.value.daily_api_limit, 10);
+          const parsed = parseInt(data.value.daily_api_limit, 10);
+          if (!Number.isNaN(parsed)) {
+            cachedLimit = Math.max(parsed, 5000);
+          }
         }
       }
       lastFetchTime = now;
@@ -48,10 +51,29 @@ setInterval(refreshDailyLimit, 60000);
 // Initial fetch
 refreshDailyLimit();
 
+const RATE_LIMIT_BYPASS_PATHS = new Set([
+  '/login',
+  '/register',
+  '/verify-otp-register',
+  '/send-otp',
+  '/send-reset-otp',
+  '/verify-otp',
+  '/get-email-by-phone',
+  '/google-callback',
+  '/google-complete',
+  '/google-status',
+  '/complete-profile',
+  '/qa/messages',
+  '/qa/chats',
+  '/qa/send',
+  '/qa/mark-read',
+]);
+
 const apiLimiter = rateLimit({
   windowMs: 24 * 60 * 60 * 1000, // 24 hours window
   max: getDailyLimit,
-  message: { error: 'Daily request limit exceeded. Please try again tomorrow.' },
+  skip: (req) => RATE_LIMIT_BYPASS_PATHS.has(req.path) || req.path.startsWith('/qa/messages/'),
+  message: { error: 'Too many requests from this network. Please wait a moment and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
 });

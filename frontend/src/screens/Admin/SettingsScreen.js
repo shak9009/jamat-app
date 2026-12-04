@@ -147,9 +147,10 @@ export default function SettingsScreen({ navigation }) {
         setUploading(false);
       }
 
+      const parsedLimit = Math.max(parseInt(dailyApiLimit, 10) || 5000, 1000);
       // Keep existing values in JSON and merge new ones
       const existingValue = globalSettings?.value || {};
-      const updatedValue = { ...existingValue, daily_api_limit: parseInt(dailyApiLimit) || 500 };
+      const updatedValue = { ...existingValue, daily_api_limit: parsedLimit };
 
       // Update Database via Supabase
       const { error: upsertError } = await supabase
@@ -382,7 +383,7 @@ export default function SettingsScreen({ navigation }) {
           style={styles.input}
           value={dailyApiLimit}
           onChangeText={setDailyApiLimit}
-          placeholder="e.g. 500"
+          placeholder="e.g. 5000"
           placeholderTextColor="#aaa"
           keyboardType="numeric"
         />
