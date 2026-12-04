@@ -13,6 +13,7 @@ import { supabase } from '../../config/supabaseClient';
 import { useAuth } from '../../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import { decryptMessage } from '../../config/encryption';
+import { getChatPreviewText } from '../../utils/chatMessageCodec';
 import { API_URL } from '../../config/apiConfig';
 import ChatScreen from './ChatScreen';
 
@@ -88,7 +89,10 @@ export default function AskQuestionsScreen({ navigation, route }) {
             userPhone: targetUser.phone || '',
             userRole: targetUser.role || 'user',
             userImage: targetUser.image_url || null,
-            lastMessage: msg.text ? decryptMessage(msg.text) : (msg.image_url ? '📷 Image' : ''),
+            lastMessage: getChatPreviewText(
+              msg.text ? decryptMessage(msg.text) : '',
+              msg.image_url
+            ),
             lastMessageTime: msg.created_at,
             unreadCount: (!msg.receiver_id && !msg.is_read) ? 1 : 0
           });

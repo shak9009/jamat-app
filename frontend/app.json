@@ -12,6 +12,12 @@
       "expo-sharing",
       "expo-asset",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow JamaitApp to record voice messages for Q&A support."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/JamatLogo.png",
@@ -38,7 +44,8 @@
       "permissions": [
         "SCHEDULE_EXACT_ALARM",
         "RECEIVE_BOOT_COMPLETED",
-        "VIBRATE"
+        "VIBRATE",
+        "RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/JamatLogo.png",

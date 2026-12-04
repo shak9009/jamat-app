@@ -10,6 +10,8 @@ import {
   Platform,
   Image,
   ActivityIndicator,
+  Modal,
+  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import styles from '../../styles/ChatScreen.styles';
@@ -17,10 +19,36 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../config/supabaseClient';
 import { useAuth } from '../../context/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import {
+  useAudioRecorder,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  createAudioPlayer,
+} from 'expo-audio';
 import { encryptMessage, decryptMessage } from '../../config/encryption';
 import { API_URL } from '../../config/apiConfig';
-import { uploadImageToSupabase } from '../../services/imageUploadService';
+import { uploadChatAttachmentToSupabase } from '../../services/imageUploadService';
+import { encodeChatPayload, decodeChatPayload } from '../../utils/chatMessageCodec';
 import Toast from 'react-native-toast-message';
+
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20 MB
+
+function formatDuration(sec = 0) {
+  const total = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(total / 60);
+  const rem = total % 60;
+  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
+function formatFileSize(bytes) {
+  if (!bytes || typeof bytes !== 'number') return 'File';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export default function ChatScreen({ route, navigation }) {
   const { user, role } = useAuth();
@@ -38,10 +66,52 @@ export default function ChatScreen({ route, navigation }) {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [selectedImage, setSelectedImage] = useState(null);
+
+  // Unified pending attachment: { kind: 'image'|'audio'|'voice'|'file', uri, base64, name, mimeType, size, durationSec }
+  const [pendingAttachment, setPendingAttachment] = useState(null);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+
+  // Message Editing state
+  const [editingMessage, setEditingMessage] = useState(null);
+
+  // Voice recording state
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const recordingTimerRef = useRef(null);
+
+  // Audio playback state across chat bubbles
+  const activePlayerRef = useRef(null);
+  const activePlayerSubRef = useRef(null);
+  const [playingMessageId, setPlayingMessageId] = useState(null);
+  const [audioPlaybackState, setAudioPlaybackState] = useState({ currentTime: 0, duration: 0, playing: false });
+
+  // File opening & Image fullscreen modal state
+  const [openingFileId, setOpeningFileId] = useState(null);
+  const [viewerImageUrl, setViewerImageUrl] = useState(null);
+
   const [androidKeyboardPadding, setAndroidKeyboardPadding] = useState(0);
   const flatListRef = useRef(null);
   const containerRef = useRef(null);
+  const textInputRef = useRef(null);
+
+  const stopBubbleAudio = () => {
+    if (activePlayerSubRef.current) {
+      try {
+        activePlayerSubRef.current.remove();
+      } catch (_) {}
+      activePlayerSubRef.current = null;
+    }
+    if (activePlayerRef.current) {
+      try {
+        activePlayerRef.current.pause?.();
+        activePlayerRef.current.remove?.();
+      } catch (_) {}
+      activePlayerRef.current = null;
+    }
+    setPlayingMessageId(null);
+    setAudioPlaybackState({ currentTime: 0, duration: 0, playing: false });
+  };
 
   useEffect(() => {
     navigation.setOptions({
@@ -58,6 +128,15 @@ export default function ChatScreen({ route, navigation }) {
       setLoading(false);
     }
   }, [activeUserId]);
+
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+      }
+      stopBubbleAudio();
+    };
+  }, []);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -115,7 +194,7 @@ export default function ChatScreen({ route, navigation }) {
       }
 
       // 2. Direct Supabase fallback
-      if (!backendFetched) {
+      if (!backendFetched && supabase) {
         const { data, error } = await supabase
           .from('support_messages')
           .select('*')
@@ -158,6 +237,7 @@ export default function ChatScreen({ route, navigation }) {
   };
 
   const pickImage = async () => {
+    setShowAttachMenu(false);
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -166,16 +246,259 @@ export default function ChatScreen({ route, navigation }) {
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setSelectedImage(result.assets[0]);
+        const asset = result.assets[0];
+        setPendingAttachment({
+          kind: 'image',
+          uri: asset.uri,
+          base64: asset.base64,
+          name: asset.fileName || `photo-${Date.now()}.jpg`,
+          mimeType: asset.mimeType || 'image/jpeg',
+          size: asset.fileSize || null,
+        });
       }
     } catch (err) {
       console.warn('Image picker error:', err);
     }
   };
 
-  const sendMessage = async () => {
+  const pickAudioOrDocument = async (kind) => {
+    setShowAttachMenu(false);
+    try {
+      const mimeTypes = kind === 'audio' ? ['audio/*'] : ['*/*'];
+      const picked = await File.pickFileAsync({ mimeTypes, multipleFiles: false });
+      if (picked.canceled || !picked.result) return;
+
+      const pickedFile = picked.result;
+      const size = typeof pickedFile.size === 'number' ? pickedFile.size : null;
+      if (size && size > MAX_ATTACHMENT_BYTES) {
+        Toast.show({
+          type: 'error',
+          text1: 'File Too Large',
+          text2: 'Please choose a file smaller than 20 MB.',
+          position: 'top',
+        });
+        return;
+      }
+
+      const fileName = pickedFile.name || (kind === 'audio' ? 'audio.mp3' : 'document');
+      const lowerName = fileName.toLowerCase();
+      const isImageFile = (pickedFile.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(lowerName);
+      const isAudioFile = kind === 'audio' || (pickedFile.type || '').startsWith('audio/') || /\.(mp3|m4a|wav|aac|ogg|opus)$/i.test(lowerName);
+
+      setPendingAttachment({
+        kind: isImageFile ? 'image' : isAudioFile ? 'audio' : 'file',
+        uri: pickedFile.uri,
+        name: fileName,
+        mimeType: pickedFile.type || (isAudioFile ? 'audio/mpeg' : 'application/octet-stream'),
+        size,
+      });
+    } catch (err) {
+      console.warn('File picker error:', err);
+      Toast.show({
+        type: 'error',
+        text1: 'Picker Failed',
+        text2: 'Could not open file picker. Please try again.',
+        position: 'top',
+      });
+    }
+  };
+
+  const startVoiceRecording = async () => {
+    setShowAttachMenu(false);
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm?.granted) {
+        Toast.show({
+          type: 'info',
+          text1: 'Microphone Permission Needed',
+          text2: 'Allow microphone access or attach an audio file via the clip icon.',
+          position: 'top',
+        });
+        return;
+      }
+
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+
+      setRecordingSeconds(0);
+      setIsRecording(true);
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingSeconds((prev) => prev + 1);
+      }, 1000);
+    } catch (err) {
+      console.warn('Voice record start error:', err?.message || err);
+      setIsRecording(false);
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      Toast.show({
+        type: 'info',
+        text1: 'Voice Recording Unavailable',
+        text2: 'Tap + > Audio to attach a recorded voice or audio file.',
+        position: 'top',
+      });
+    }
+  };
+
+  const stopRecorderCleanup = async () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    setIsRecording(false);
+    try {
+      await audioRecorder.stop();
+    } catch (_) {}
+    try {
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      });
+    } catch (_) {}
+  };
+
+  const cancelVoiceRecording = async () => {
+    await stopRecorderCleanup();
+    setRecordingSeconds(0);
+  };
+
+  const finishVoiceRecording = async ({ sendImmediately = false } = {}) => {
+    const durationSec = Math.max(1, recordingSeconds);
+    await stopRecorderCleanup();
+    const recordedUri = audioRecorder?.uri || audioRecorder?.getStatus?.()?.url;
+    setRecordingSeconds(0);
+
+    if (!recordedUri) {
+      Toast.show({
+        type: 'error',
+        text1: 'Recording Empty',
+        text2: 'Could not capture voice audio.',
+        position: 'top',
+      });
+      return;
+    }
+
+    const voiceAttachment = {
+      kind: 'voice',
+      uri: recordedUri,
+      name: `voice-note-${Date.now()}.m4a`,
+      mimeType: 'audio/mp4',
+      durationSec,
+    };
+
+    if (sendImmediately) {
+      await sendMessage(voiceAttachment);
+    } else {
+      setPendingAttachment(voiceAttachment);
+    }
+  };
+
+  const startEditMessage = (item) => {
+    const decoded = decodeChatPayload(item.text, item.image_url);
+    setShowAttachMenu(false);
+    setPendingAttachment(null);
+    setEditingMessage(item);
+    setText(decoded.text || '');
+    setTimeout(() => {
+      textInputRef.current?.focus();
+    }, 80);
+  };
+
+  const cancelEditing = () => {
+    setEditingMessage(null);
+    setText('');
+  };
+
+  const saveEditedMessage = async () => {
+    const nextText = text.trim();
+    if (!editingMessage || !nextText || !user?.id) return;
+
+    const targetItem = editingMessage;
+    const decodedExisting = decodeChatPayload(targetItem.text, targetItem.image_url);
+    const updatedPlainPayload = encodeChatPayload({
+      text: nextText,
+      edited: true,
+      editedAt: new Date().toISOString(),
+      attachment: decodedExisting.attachment,
+    });
+
+    setUploading(true);
+    setEditingMessage(null);
+    setText('');
+
+    // Optimistic update
+    setMessages((prev) =>
+      prev.map((m) => (m.id === targetItem.id ? { ...m, text: updatedPlainPayload } : m))
+    );
+
+    try {
+      let updatedOnServer = false;
+      try {
+        const res = await fetch(`${API_URL}/api/qa/messages/${targetItem.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sender_id: user.id,
+            text: nextText,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success && data.message) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === targetItem.id ? { ...data.message, pending: false } : m))
+          );
+          updatedOnServer = true;
+        }
+      } catch (apiErr) {
+        console.warn('Backend edit message fallback to Supabase:', apiErr?.message);
+      }
+
+      if (!updatedOnServer && supabase) {
+        const encryptedPayload = encryptMessage(updatedPlainPayload);
+        const { error } = await supabase
+          .from('support_messages')
+          .update({ text: encryptedPayload })
+          .eq('id', targetItem.id)
+          .eq('sender_id', user.id);
+
+        if (error) throw error;
+      }
+
+      fetchMessages();
+    } catch (err) {
+      console.error('Edit message failed:', err);
+      Toast.show({
+        type: 'error',
+        text1: 'Edit Failed',
+        text2: err.message || 'Could not update message.',
+        position: 'top',
+      });
+      setMessages((prev) =>
+        prev.map((m) => (m.id === targetItem.id ? targetItem : m))
+      );
+      setEditingMessage(targetItem);
+      setText(nextText);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const sendMessage = async (directAttachmentOverride = null) => {
+    if (editingMessage && !directAttachmentOverride) {
+      await saveEditedMessage();
+      return;
+    }
+
+    const attachmentToSend = directAttachmentOverride || pendingAttachment;
     const trimmed = text.trim();
-    if (!trimmed && !selectedImage) return;
+    if (!trimmed && !attachmentToSend) return;
 
     if (!user?.id) {
       Toast.show({
@@ -188,19 +511,34 @@ export default function ChatScreen({ route, navigation }) {
     }
 
     setUploading(true);
+    setShowAttachMenu(false);
     const messageContent = trimmed;
-    const currentSelectedImage = selectedImage;
     setText('');
-    setSelectedImage(null);
+    if (!directAttachmentOverride) {
+      setPendingAttachment(null);
+    }
 
-    // Optimistic UI preview (shows single tick while sending)
     const tempId = `temp-${Date.now()}`;
+    const optimisticPayload = encodeChatPayload({
+      text: messageContent,
+      attachment: attachmentToSend
+        ? {
+            kind: attachmentToSend.kind,
+            url: attachmentToSend.uri,
+            name: attachmentToSend.name,
+            mimeType: attachmentToSend.mimeType,
+            size: attachmentToSend.size || null,
+            durationSec: attachmentToSend.durationSec || null,
+          }
+        : null,
+    });
+
     const optimisticMessage = {
       id: tempId,
       sender_id: user.id,
       receiver_id: isAdmin ? activeUserId : null,
-      text: messageContent,
-      image_url: currentSelectedImage?.uri || null,
+      text: optimisticPayload,
+      image_url: attachmentToSend?.uri || null,
       created_at: new Date().toISOString(),
       is_read: false,
       pending: true,
@@ -208,20 +546,44 @@ export default function ChatScreen({ route, navigation }) {
     setMessages((prev) => [...prev, optimisticMessage]);
 
     try {
-      let uploadedUrl = null;
-      if (currentSelectedImage) {
-        Toast.show({ type: 'info', text1: 'Uploading attachment...', position: 'top', visibilityTime: 2000 });
-        const uploadResult = await uploadImageToSupabase(
-          currentSelectedImage.base64 || currentSelectedImage.uri,
-          'chat'
-        );
-        uploadedUrl = uploadResult?.url || uploadResult;
+      let uploadedAttachment = null;
+      if (attachmentToSend) {
+        const label = attachmentToSend.kind === 'voice'
+          ? 'Sending voice message...'
+          : attachmentToSend.kind === 'audio'
+            ? 'Uploading audio...'
+            : attachmentToSend.kind === 'file'
+              ? 'Uploading file...'
+              : 'Uploading photo...';
+        Toast.show({ type: 'info', text1: label, position: 'top', visibilityTime: 2000 });
+
+        const uploaded = await uploadChatAttachmentToSupabase({
+          uri: attachmentToSend.uri,
+          base64: attachmentToSend.base64,
+          fileName: attachmentToSend.name,
+          mimeType: attachmentToSend.mimeType,
+          folder: 'chat',
+          prefix: attachmentToSend.kind === 'image' ? 'img' : attachmentToSend.kind,
+        });
+
+        uploadedAttachment = {
+          kind: attachmentToSend.kind,
+          url: uploaded.url,
+          name: attachmentToSend.name || uploaded.fileName,
+          mimeType: attachmentToSend.mimeType || uploaded.contentType,
+          size: attachmentToSend.size || null,
+          durationSec: attachmentToSend.durationSec || null,
+        };
       }
 
-      const receiverId = isAdmin ? activeUserId : null;
+      const finalPayloadText = encodeChatPayload({
+        text: messageContent,
+        attachment: uploadedAttachment,
+      });
 
-      // 1. Try Backend API first (Service Role Key bypasses RLS)
+      const receiverId = isAdmin ? activeUserId : null;
       let deliveredMessage = null;
+
       try {
         const response = await fetch(`${API_URL}/api/qa/send`, {
           method: 'POST',
@@ -230,7 +592,8 @@ export default function ChatScreen({ route, navigation }) {
             sender_id: user.id,
             receiver_id: receiverId,
             text: messageContent,
-            image_url: uploadedUrl,
+            image_url: uploadedAttachment?.url || null,
+            attachment: uploadedAttachment,
           }),
         });
 
@@ -238,22 +601,21 @@ export default function ChatScreen({ route, navigation }) {
         if (response.ok && data.success) {
           deliveredMessage = data.message
             ? { ...data.message, pending: false }
-            : { ...optimisticMessage, id: `sent-${Date.now()}`, pending: false };
+            : { ...optimisticMessage, text: finalPayloadText, image_url: uploadedAttachment?.url || null, id: `sent-${Date.now()}`, pending: false };
         }
       } catch (backendErr) {
         console.warn('Backend send QA message warning:', backendErr.message);
       }
 
-      // 2. Direct Supabase fallback
-      if (!deliveredMessage) {
-        const encryptedText = messageContent ? encryptMessage(messageContent) : encryptMessage('(Image Only)');
+      if (!deliveredMessage && supabase) {
+        const encryptedText = encryptMessage(finalPayloadText);
         const { data: insertedRow, error } = await supabase
           .from('support_messages')
           .insert({
             sender_id: user.id,
             receiver_id: receiverId,
             text: encryptedText,
-            image_url: uploadedUrl,
+            image_url: uploadedAttachment?.url || null,
             is_read: false,
           })
           .select()
@@ -262,17 +624,19 @@ export default function ChatScreen({ route, navigation }) {
         if (error) throw error;
         deliveredMessage = {
           ...insertedRow,
-          text: messageContent || '(Image Only)',
+          text: finalPayloadText,
           pending: false,
         };
       }
 
-      // Immediately show double-tick "Delivered" before next background poll
+      if (!deliveredMessage) {
+        throw new Error('Could not reach messaging server');
+      }
+
       setMessages((prev) =>
         prev.map((m) => (m.id === tempId ? deliveredMessage : m))
       );
 
-      // Refresh chat list to sync any incoming replies or read receipts
       fetchMessages();
     } catch (err) {
       console.error('Send message error:', err);
@@ -282,38 +646,218 @@ export default function ChatScreen({ route, navigation }) {
         text2: err.message || 'Could not send message. Please try again.',
         position: 'top',
       });
-      // Revert optimistic message on failure
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setText(messageContent);
-      setSelectedImage(currentSelectedImage);
+      if (!directAttachmentOverride && attachmentToSend) {
+        setPendingAttachment(attachmentToSend);
+      }
     } finally {
       setUploading(false);
     }
+  };
+
+  const toggleAudioMessagePlayback = async (msgId, url, knownDurationSec = 0) => {
+    if (!url) return;
+
+    if (playingMessageId === msgId && activePlayerRef.current) {
+      try {
+        if (audioPlaybackState.playing) {
+          activePlayerRef.current.pause();
+          setAudioPlaybackState((prev) => ({ ...prev, playing: false }));
+        } else {
+          activePlayerRef.current.play();
+          setAudioPlaybackState((prev) => ({ ...prev, playing: true }));
+        }
+      } catch (_) {}
+      return;
+    }
+
+    stopBubbleAudio();
+
+    try {
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      });
+      const player = createAudioPlayer(url);
+      activePlayerRef.current = player;
+      setPlayingMessageId(msgId);
+      setAudioPlaybackState({
+        currentTime: 0,
+        duration: knownDurationSec || 0,
+        playing: true,
+      });
+
+      activePlayerSubRef.current = player.addListener('playbackStatusUpdate', (status) => {
+        if (activePlayerRef.current !== player) return;
+        setAudioPlaybackState({
+          currentTime: status?.currentTime || 0,
+          duration: status?.duration || knownDurationSec || 0,
+          playing: Boolean(status?.playing),
+        });
+        if (status?.didJustFinish) {
+          stopBubbleAudio();
+        }
+      });
+
+      player.play();
+    } catch (err) {
+      console.warn('Audio bubble playback error:', err?.message);
+      stopBubbleAudio();
+      Toast.show({
+        type: 'error',
+        text1: 'Playback Error',
+        text2: 'Unable to play this audio attachment.',
+        position: 'top',
+      });
+    }
+  };
+
+  const openChatFile = async (msgId, attachment) => {
+    if (!attachment?.url) return;
+    setOpeningFileId(msgId);
+    try {
+      const safeName = (attachment.name || `document-${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const targetFile = new File(Paths.cache, safeName);
+      const downloaded = await File.downloadFileAsync(attachment.url, targetFile, { idempotent: true });
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(downloaded.uri, {
+          mimeType: attachment.mimeType || 'application/octet-stream',
+          dialogTitle: attachment.name || 'Open Document',
+        });
+      } else {
+        await Linking.openURL(attachment.url);
+      }
+    } catch (err) {
+      console.warn('Open file error, trying URL fallback:', err?.message);
+      Linking.openURL(attachment.url).catch(() => {
+        Toast.show({
+          type: 'error',
+          text1: 'Cannot Open File',
+          text2: 'Please check your internet connection and try again.',
+          position: 'top',
+        });
+      });
+    } finally {
+      setOpeningFileId(null);
+    }
+  };
+
+  const renderAttachmentContent = (item, attachment, isMe) => {
+    if (!attachment?.url) return null;
+
+    if (attachment.kind === 'voice' || attachment.kind === 'audio') {
+      const isThisPlaying = playingMessageId === item.id;
+      const isPlayingNow = isThisPlaying && audioPlaybackState.playing;
+      const totalSec = isThisPlaying && audioPlaybackState.duration > 0
+        ? audioPlaybackState.duration
+        : (attachment.durationSec || 0);
+      const currSec = isThisPlaying ? audioPlaybackState.currentTime : 0;
+      const progressPct = totalSec > 0 ? Math.min(100, Math.round((currSec / totalSec) * 100)) : 0;
+
+      return (
+        <View style={[styles.audioCard, isMe && styles.audioCardRight]}>
+          <TouchableOpacity
+            style={styles.audioPlayBtn}
+            onPress={() => toggleAudioMessagePlayback(item.id, attachment.url, attachment.durationSec || 0)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name={isPlayingNow ? 'pause' : 'play'} size={18} color="#fff" />
+          </TouchableOpacity>
+          <View style={styles.audioMetaCol}>
+            <Text style={styles.audioTitle} numberOfLines={1}>
+              {attachment.kind === 'voice' ? 'Voice Message' : (attachment.name || 'Audio Track')}
+            </Text>
+            <View style={styles.audioProgressTrack}>
+              <View style={[styles.audioProgressFill, { width: `${Math.max(4, progressPct)}%` }]} />
+            </View>
+            <Text style={styles.audioDurationText}>
+              {isThisPlaying
+                ? `${formatDuration(currSec)} / ${formatDuration(totalSec)}`
+                : (totalSec > 0 ? formatDuration(totalSec) : 'Tap to play')}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    if (attachment.kind === 'file') {
+      const isOpening = openingFileId === item.id;
+      return (
+        <TouchableOpacity
+          style={styles.fileCard}
+          onPress={() => openChatFile(item.id, attachment)}
+          activeOpacity={0.75}
+          disabled={isOpening}
+        >
+          <View style={styles.fileIconWrap}>
+            {isOpening ? (
+              <ActivityIndicator size="small" color="#1b6b3c" />
+            ) : (
+              <Ionicons name="document-text" size={20} color="#1b6b3c" />
+            )}
+          </View>
+          <View style={styles.fileMetaCol}>
+            <Text style={styles.fileNameText} numberOfLines={2}>
+              {attachment.name || 'Document'}
+            </Text>
+            <Text style={styles.fileSubText}>
+              {formatFileSize(attachment.size)} • {isOpening ? 'Opening...' : 'Tap to open'}
+            </Text>
+          </View>
+          <Ionicons name="download-outline" size={18} color="#1b6b3c" style={{ marginLeft: 6 }} />
+        </TouchableOpacity>
+      );
+    }
+
+    return (
+      <TouchableOpacity activeOpacity={0.9} onPress={() => setViewerImageUrl(attachment.url)}>
+        <Image source={{ uri: attachment.url }} style={styles.messageImage} />
+      </TouchableOpacity>
+    );
   };
 
   const renderMessage = ({ item }) => {
     const isMe = item.sender_id === user?.id;
     const isPending = Boolean(item.pending) || String(item.id || '').startsWith('temp-');
     const isSeen = !isPending && Boolean(item.is_read);
+    const decoded = decodeChatPayload(item.text, item.image_url);
 
     return (
       <View style={[styles.messageWrapper, isMe ? styles.messageWrapperRight : styles.messageWrapperLeft]}>
-        <View style={[styles.messageBubble, isMe ? styles.messageBubbleRight : styles.messageBubbleLeft]}>
-          <Text style={[styles.senderLabel, isMe ? styles.senderLabelRight : styles.senderLabelLeft]}>
-            {isMe ? 'You' : (isAdmin ? (chatUserName || 'User') : 'Jamait Support')}
-          </Text>
+        <TouchableOpacity
+          activeOpacity={0.95}
+          onLongPress={isMe && !isPending ? () => startEditMessage(item) : undefined}
+          delayLongPress={350}
+          style={[styles.messageBubble, isMe ? styles.messageBubbleRight : styles.messageBubbleLeft]}
+        >
+          <View style={styles.bubbleHeaderRow}>
+            <Text style={[styles.senderLabel, isMe ? styles.senderLabelRight : styles.senderLabelLeft]}>
+              {isMe ? 'You' : (isAdmin ? (chatUserName || 'User') : 'Jamait Support')}
+            </Text>
+            {isMe && !isPending && (
+              <TouchableOpacity
+                onPress={() => startEditMessage(item)}
+                style={styles.editIconBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="create-outline" size={14} color="#075e54" />
+              </TouchableOpacity>
+            )}
+          </View>
 
-          {item.image_url ? (
-            <Image source={{ uri: item.image_url }} style={styles.messageImage} />
-          ) : null}
+          {renderAttachmentContent(item, decoded.attachment, isMe)}
 
-          {item.text && item.text !== '(Image Only)' ? (
+          {decoded.text ? (
             <Text style={[styles.messageText, isMe ? styles.messageTextRight : styles.messageTextLeft]}>
-              {item.text}
+              {decoded.text}
             </Text>
           ) : null}
 
           <View style={styles.timeRow}>
+            {decoded.edited && <Text style={styles.editedTag}>Edited</Text>}
             <Text style={[styles.timeText, isMe ? styles.timeTextRight : styles.timeTextLeft]}>
               {item.created_at
                 ? new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -331,7 +875,7 @@ export default function ChatScreen({ route, navigation }) {
               </View>
             )}
           </View>
-        </View>
+        </TouchableOpacity>
       </View>
     );
   };
@@ -341,6 +885,10 @@ export default function ChatScreen({ route, navigation }) {
     : Platform.OS === 'ios'
       ? Math.max(18, insets.bottom)
       : Math.max(8, insets.bottom + 4);
+
+  const canSend = editingMessage
+    ? Boolean(text.trim())
+    : Boolean(text.trim() || pendingAttachment);
 
   return (
     <View
@@ -393,8 +941,8 @@ export default function ChatScreen({ route, navigation }) {
                   </Text>
                   <Text style={styles.emptySubtitle}>
                     {isAdmin
-                      ? 'Reply here to send advice, guidance, or answers directly to this user.'
-                      : 'Type your Islamic question or inquiry below. Jamait committee & Ulamas will reply to you directly.'}
+                      ? 'Reply here with text, photos, documents, audio, or voice messages.'
+                      : 'Send text, photos, files, audio, or voice messages. Jamait committee & Ulamas will reply directly.'}
                   </Text>
                 </View>
               }
@@ -402,46 +950,195 @@ export default function ChatScreen({ route, navigation }) {
           )}
         </View>
 
-        {/* Selected Image Preview */}
-        {selectedImage && (
+        {/* Active Editing Banner */}
+        {editingMessage && (
+          <View style={styles.contextBanner}>
+            <Ionicons name="create" size={18} color="#1b6b3c" />
+            <View style={styles.contextBannerBody}>
+              <Text style={styles.contextBannerTitle}>Editing message</Text>
+              <Text style={styles.contextBannerSub} numberOfLines={1}>
+                {decodeChatPayload(editingMessage.text, editingMessage.image_url).text || 'Caption'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={cancelEditing} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="close-circle" size={22} color="#6b7280" />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Pending Attachment Preview */}
+        {pendingAttachment && !editingMessage && (
           <View style={styles.previewContainer}>
-            <Image source={{ uri: selectedImage.uri }} style={styles.previewThumbnail} />
-            <TouchableOpacity style={styles.removeImageBtn} onPress={() => setSelectedImage(null)}>
+            {pendingAttachment.kind === 'image' ? (
+              <Image source={{ uri: pendingAttachment.uri }} style={styles.previewThumbnail} />
+            ) : (
+              <View style={[styles.fileIconWrap, { marginRight: 0 }]}>
+                <Ionicons
+                  name={
+                    pendingAttachment.kind === 'voice'
+                      ? 'mic'
+                      : pendingAttachment.kind === 'audio'
+                        ? 'musical-notes'
+                        : 'document-text'
+                  }
+                  size={22}
+                  color="#1b6b3c"
+                />
+              </View>
+            )}
+            <View style={styles.previewAttachmentMeta}>
+              <Text style={styles.previewAttachmentTitle} numberOfLines={1}>
+                {pendingAttachment.kind === 'voice'
+                  ? `Voice Note (${formatDuration(pendingAttachment.durationSec)})`
+                  : (pendingAttachment.name || 'Attachment')}
+              </Text>
+              <Text style={styles.previewAttachmentSub}>
+                {pendingAttachment.size ? formatFileSize(pendingAttachment.size) : 'Ready to send'}
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.removeImageBtn} onPress={() => setPendingAttachment(null)}>
               <Ionicons name="close" size={16} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Attachment Menu (Photo / Audio / File) */}
+        {showAttachMenu && !editingMessage && !isRecording && (
+          <View style={styles.attachMenuRow}>
+            <TouchableOpacity style={styles.attachOptionBtn} onPress={pickImage} activeOpacity={0.75}>
+              <View style={[styles.attachOptionIcon, { backgroundColor: '#dcfce7' }]}>
+                <Ionicons name="image-outline" size={22} color="#1b6b3c" />
+              </View>
+              <Text style={styles.attachOptionLabel}>Photo</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.attachOptionBtn} onPress={() => pickAudioOrDocument('audio')} activeOpacity={0.75}>
+              <View style={[styles.attachOptionIcon, { backgroundColor: '#e0f2fe' }]}>
+                <Ionicons name="musical-notes-outline" size={22} color="#0284c7" />
+              </View>
+              <Text style={styles.attachOptionLabel}>Audio</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.attachOptionBtn} onPress={() => pickAudioOrDocument('file')} activeOpacity={0.75}>
+              <View style={[styles.attachOptionIcon, { backgroundColor: '#fef3c7' }]}>
+                <Ionicons name="document-text-outline" size={22} color="#d97706" />
+              </View>
+              <Text style={styles.attachOptionLabel}>File</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.attachOptionBtn} onPress={startVoiceRecording} activeOpacity={0.75}>
+              <View style={[styles.attachOptionIcon, { backgroundColor: '#fee2e2' }]}>
+                <Ionicons name="mic-outline" size={22} color="#dc2626" />
+              </View>
+              <Text style={styles.attachOptionLabel}>Voice</Text>
             </TouchableOpacity>
           </View>
         )}
 
         {/* Input Bar */}
         <View style={[styles.inputContainer, { paddingBottom: bottomNavPadding }]}>
-          <TouchableOpacity style={styles.iconButton} onPress={pickImage} activeOpacity={0.7}>
-            <Ionicons name="camera-outline" size={26} color="#1b6b3c" />
-          </TouchableOpacity>
+          {isRecording ? (
+            <>
+              <View style={styles.recordingBar}>
+                <View style={styles.recordingDot} />
+                <Text style={styles.recordingText}>
+                  Recording {formatDuration(recordingSeconds)}
+                </Text>
+                <TouchableOpacity style={styles.recActionBtn} onPress={cancelVoiceRecording}>
+                  <Ionicons name="trash-outline" size={20} color="#dc2626" />
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.recActionBtn} onPress={() => finishVoiceRecording({ sendImmediately: false })}>
+                  <Ionicons name="stop-circle-outline" size={22} color="#1b6b3c" />
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity
+                style={styles.sendButton}
+                onPress={() => finishVoiceRecording({ sendImmediately: true })}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="send" size={18} color="#fff" />
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              {!editingMessage && (
+                <>
+                  <TouchableOpacity
+                    style={styles.iconButton}
+                    onPress={() => setShowAttachMenu((prev) => !prev)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons
+                      name={showAttachMenu ? 'close-circle-outline' : 'attach'}
+                      size={25}
+                      color="#1b6b3c"
+                    />
+                  </TouchableOpacity>
 
-          <TextInput
-            style={styles.textInput}
-            placeholder={isAdmin ? 'Write reply to user...' : 'Ask your question here...'}
-            placeholderTextColor="#999"
-            value={text}
-            onChangeText={setText}
-            onFocus={() => setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120)}
-            multiline
-          />
+                  <TouchableOpacity
+                    style={styles.iconButton}
+                    onPress={startVoiceRecording}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="mic-outline" size={23} color="#1b6b3c" />
+                  </TouchableOpacity>
+                </>
+              )}
 
-          <TouchableOpacity
-            style={[styles.sendButton, (!text.trim() && !selectedImage) && styles.sendButtonDisabled]}
-            onPress={sendMessage}
-            disabled={uploading || (!text.trim() && !selectedImage)}
-            activeOpacity={0.8}
-          >
-            {uploading ? (
-              <ActivityIndicator color="#fff" size="small" />
-            ) : (
-              <Ionicons name="send" size={18} color="#fff" />
-            )}
-          </TouchableOpacity>
+              <TextInput
+                ref={textInputRef}
+                style={styles.textInput}
+                placeholder={
+                  editingMessage
+                    ? 'Edit your message...'
+                    : (isAdmin ? 'Write reply to user...' : 'Ask your question here...')
+                }
+                placeholderTextColor="#999"
+                value={text}
+                onChangeText={setText}
+                onFocus={() => {
+                  setShowAttachMenu(false);
+                  setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120);
+                }}
+                multiline
+              />
+
+              <TouchableOpacity
+                style={[styles.sendButton, !canSend && styles.sendButtonDisabled]}
+                onPress={() => sendMessage()}
+                disabled={uploading || !canSend}
+                activeOpacity={0.8}
+              >
+                {uploading ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <Ionicons name={editingMessage ? 'checkmark' : 'send'} size={18} color="#fff" />
+                )}
+              </TouchableOpacity>
+            </>
+          )}
         </View>
       </KeyboardAvoidingView>
+
+      {/* Fullscreen Image Viewer Modal */}
+      <Modal
+        visible={!!viewerImageUrl}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setViewerImageUrl(null)}
+      >
+        <View style={styles.imageModalOverlay}>
+          <TouchableOpacity
+            style={styles.imageModalCloseBtn}
+            onPress={() => setViewerImageUrl(null)}
+          >
+            <Ionicons name="close" size={26} color="#fff" />
+          </TouchableOpacity>
+          {viewerImageUrl ? (
+            <Image source={{ uri: viewerImageUrl }} style={styles.fullImage} />
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }

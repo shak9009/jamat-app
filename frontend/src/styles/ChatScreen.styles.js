@@ -26,7 +26,8 @@ const styles = StyleSheet.create({
   messageWrapperLeft: { justifyContent: 'flex-start' },
 
   messageBubble: {
-    maxWidth: '82%',
+    maxWidth: '84%',
+    minWidth: 130,
     padding: 10,
     paddingHorizontal: 14,
     borderRadius: 16,
@@ -39,15 +40,24 @@ const styles = StyleSheet.create({
   messageBubbleRight: { backgroundColor: '#dcf8c6', borderBottomRightRadius: 4 },
   messageBubbleLeft: { backgroundColor: '#ffffff', borderBottomLeftRadius: 4 },
 
-  senderLabel: { fontSize: 11, fontWeight: '700', marginBottom: 2 },
-  senderLabelRight: { color: '#075e54', alignSelf: 'flex-end' },
+  bubbleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+    gap: 8,
+  },
+  senderLabel: { fontSize: 11, fontWeight: '700' },
+  senderLabelRight: { color: '#075e54' },
   senderLabelLeft: { color: '#1b6b3c' },
+  editIconBtn: { padding: 2 },
 
   messageText: { fontSize: 15, lineHeight: 20, marginBottom: 2 },
   messageTextRight: { color: '#111' },
   messageTextLeft: { color: '#111' },
 
-  timeRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', marginTop: 2 },
+  timeRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', marginTop: 3 },
+  editedTag: { fontSize: 10, color: '#667781', fontStyle: 'italic', marginRight: 5 },
   timeText: { fontSize: 10 },
   timeTextRight: { color: '#667781' },
   timeTextLeft: { color: '#667781' },
@@ -56,6 +66,105 @@ const styles = StyleSheet.create({
 
   messageImage: { width: 220, height: 220, borderRadius: 10, marginBottom: 6, resizeMode: 'cover' },
 
+  // Audio / Voice Note Card in Bubble
+  audioCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(27, 107, 60, 0.09)',
+    borderRadius: 12,
+    padding: 8,
+    marginBottom: 6,
+    minWidth: 210,
+  },
+  audioCardRight: {
+    backgroundColor: 'rgba(7, 94, 84, 0.11)',
+  },
+  audioPlayBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#1b6b3c',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  audioMetaCol: { flex: 1 },
+  audioTitle: { fontSize: 13, fontWeight: '700', color: '#0a3d1f' },
+  audioProgressTrack: {
+    height: 4,
+    backgroundColor: 'rgba(0,0,0,0.12)',
+    borderRadius: 2,
+    marginVertical: 5,
+    overflow: 'hidden',
+  },
+  audioProgressFill: {
+    height: '100%',
+    backgroundColor: '#1b6b3c',
+    borderRadius: 2,
+  },
+  audioDurationText: { fontSize: 11, color: '#4b5563' },
+
+  // File / Document Card in Bubble
+  fileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(27, 107, 60, 0.08)',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 6,
+    minWidth: 205,
+    borderWidth: 1,
+    borderColor: 'rgba(27, 107, 60, 0.16)',
+  },
+  fileIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#e8f5e9',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  fileMetaCol: { flex: 1 },
+  fileNameText: { fontSize: 13, fontWeight: '700', color: '#1f2937' },
+  fileSubText: { fontSize: 11, color: '#4b5563', marginTop: 2 },
+
+  // Attachment Picker Menu
+  attachMenuRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#e5e7eb',
+  },
+  attachOptionBtn: { alignItems: 'center', justifyContent: 'center', minWidth: 74 },
+  attachOptionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  attachOptionLabel: { fontSize: 12, fontWeight: '600', color: '#374151' },
+
+  // Edit Banner & Attachment Preview
+  contextBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e8f5e9',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#c8e6c9',
+  },
+  contextBannerBody: { flex: 1, marginLeft: 8, marginRight: 8 },
+  contextBannerTitle: { fontSize: 12, fontWeight: '700', color: '#1b6b3c' },
+  contextBannerSub: { fontSize: 12, color: '#4b5563', marginTop: 1 },
+
   previewContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -63,9 +172,12 @@ const styles = StyleSheet.create({
     padding: 10,
     paddingHorizontal: 16,
   },
-  previewThumbnail: { width: 56, height: 56, borderRadius: 8, borderWidth: 2, borderColor: '#fff' },
+  previewThumbnail: { width: 52, height: 52, borderRadius: 8, borderWidth: 2, borderColor: '#fff' },
+  previewAttachmentMeta: { flex: 1, marginLeft: 10 },
+  previewAttachmentTitle: { fontSize: 13, fontWeight: '700', color: '#0a3d1f' },
+  previewAttachmentSub: { fontSize: 11, color: '#4b5563', marginTop: 2 },
   removeImageBtn: {
-    marginLeft: 12,
+    marginLeft: 10,
     backgroundColor: '#e74c3c',
     width: 28,
     height: 28,
@@ -74,22 +186,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 
+  // Recording Bar
+  recordingBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fef2f2',
+    borderRadius: 22,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  recordingDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#dc2626',
+    marginRight: 8,
+  },
+  recordingText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#991b1b',
+  },
+  recActionBtn: { paddingHorizontal: 8, paddingVertical: 4 },
+
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     backgroundColor: '#ffffff',
     borderTopWidth: 1,
     borderTopColor: '#e0e0e0',
     paddingBottom: Platform.OS === 'ios' ? 24 : 8,
   },
-  iconButton: { padding: 6, marginRight: 6 },
+  iconButton: { padding: 6, marginRight: 2 },
   textInput: {
     flex: 1,
     backgroundColor: '#f5f5f5',
     borderRadius: 22,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingTop: 8,
     paddingBottom: 8,
     fontSize: 15,
@@ -107,6 +246,28 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: '#a3c2b0',
+  },
+
+  // Fullscreen Image Modal
+  imageModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  imageModalCloseBtn: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    zIndex: 10,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    padding: 10,
+    borderRadius: 24,
+  },
+  fullImage: {
+    width: '94%',
+    height: '80%',
+    resizeMode: 'contain',
   },
 });
 

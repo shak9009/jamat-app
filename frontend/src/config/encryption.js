@@ -1,11 +1,10 @@
 import CryptoJS from 'crypto-js';
 
-// The secret key used to encrypt/decrypt Q&A messages. 
-// In production, this should be an environment variable.
-const SECRET_KEY = process.env.EXPO_PUBLIC_ENCRYPTION_KEY || 'default-super-secret-key-123';
+// Secret key used to encrypt/decrypt Q&A messages — provided via EXPO_PUBLIC_ENCRYPTION_KEY in .env
+const SECRET_KEY = process.env.EXPO_PUBLIC_ENCRYPTION_KEY || '';
 
 export const encryptMessage = (text) => {
-  if (!text) return text;
+  if (!text || !SECRET_KEY) return text;
   try {
     return CryptoJS.AES.encrypt(text, SECRET_KEY).toString();
   } catch (err) {
@@ -15,18 +14,16 @@ export const encryptMessage = (text) => {
 };
 
 export const decryptMessage = (ciphertext) => {
-  if (!ciphertext) return ciphertext;
+  if (!ciphertext || !SECRET_KEY) return ciphertext;
   try {
-    // If it's plain text (not encrypted), decryption might return empty or throw
     const bytes = CryptoJS.AES.decrypt(ciphertext, SECRET_KEY);
     const originalText = bytes.toString(CryptoJS.enc.Utf8);
-    
-    // If decryption yields empty but ciphertext wasn't empty, it probably wasn't encrypted
+
+    // Fallback to original text if not encrypted or plain string
     if (!originalText) return ciphertext;
-    
+
     return originalText;
   } catch (err) {
-    // Fallback to original text for backward compatibility with unencrypted messages
     return ciphertext;
   }
 };

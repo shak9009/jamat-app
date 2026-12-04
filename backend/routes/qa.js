@@ -1,13 +1,12 @@
 const express = require('express');
 const { supabase } = require('../config/supabaseClient');
-const crypto = require('crypto');
-
-// Secret key matching frontend/src/config/encryption.js
 const CryptoJS = require('crypto-js');
-const SECRET_KEY = process.env.EXPO_PUBLIC_ENCRYPTION_KEY || 'default-super-secret-key-123';
+
+const SECRET_KEY = process.env.CHAT_ENCRYPTION_KEY || process.env.EXPO_PUBLIC_ENCRYPTION_KEY || '';
+const MESSAGE_ENVELOPE_PREFIX = '__JMSG_V1__:';
 
 function decryptText(ciphertext) {
-  if (!ciphertext) return '';
+  if (!ciphertext || !SECRET_KEY) return ciphertext || '';
   try {
     const bytes = CryptoJS.AES.decrypt(ciphertext, SECRET_KEY);
     const originalText = bytes.toString(CryptoJS.enc.Utf8);
@@ -19,12 +18,61 @@ function decryptText(ciphertext) {
 }
 
 function encryptText(text) {
-  if (!text) return text;
+  if (!text || !SECRET_KEY) return text;
   try {
     return CryptoJS.AES.encrypt(text, SECRET_KEY).toString();
   } catch (err) {
     return text;
   }
+}
+
+function encodeEnvelope({ text = '', edited = false, editedAt = null, attachment = null }) {
+  const cleanText = typeof text === 'string' ? text.trim() : '';
+  const hasRichAttachment = Boolean(attachment && attachment.kind && attachment.kind !== 'image');
+
+  if (!edited && !hasRichAttachment) {
+    if (cleanText) return cleanText;
+    return attachment?.url ? '(Image Only)' : '';
+  }
+
+  return `${MESSAGE_ENVELOPE_PREFIX}${JSON.stringify({
+    text: cleanText,
+    edited: Boolean(edited),
+    editedAt: editedAt || null,
+    attachment: attachment || null,
+  })}`;
+}
+
+function decodeEnvelope(decryptedText, imageUrl) {
+  const str = typeof decryptedText === 'string' ? decryptedText : '';
+  if (str.startsWith(MESSAGE_ENVELOPE_PREFIX)) {
+    try {
+      const parsed = JSON.parse(str.slice(MESSAGE_ENVELOPE_PREFIX.length));
+      return {
+        text: typeof parsed?.text === 'string' ? parsed.text : '',
+        edited: Boolean(parsed?.edited),
+        editedAt: parsed?.editedAt || null,
+        attachment: parsed?.attachment || (imageUrl ? { kind: 'image', url: imageUrl } : null),
+      };
+    } catch (_) {}
+  }
+
+  return {
+    text: str === '(Image Only)' ? '' : str,
+    edited: false,
+    editedAt: null,
+    attachment: imageUrl ? { kind: 'image', url: imageUrl } : null,
+  };
+}
+
+function getPreviewSummary(decryptedText, imageUrl) {
+  const parsed = decodeEnvelope(decryptedText, imageUrl);
+  if (parsed.text) return parsed.text;
+  if (parsed.attachment?.kind === 'voice') return '🎤 Voice message';
+  if (parsed.attachment?.kind === 'audio') return `🎵 ${parsed.attachment.name || 'Audio'}`;
+  if (parsed.attachment?.kind === 'file') return `📎 ${parsed.attachment.name || 'Document'}`;
+  if (parsed.attachment?.kind === 'image' || imageUrl) return '📷 Image';
+  return '';
 }
 
 module.exports = function() {
@@ -47,8 +95,6 @@ module.exports = function() {
       const userCache = {};
 
       for (const msg of (messages || [])) {
-        // The user who is asking the question is either sender (if user) or receiver (if admin replied)
-        // If receiver_id is null, sender_id is definitely the user asking
         const targetUserId = msg.receiver_id ? msg.receiver_id : msg.sender_id;
         if (!targetUserId) continue;
 
@@ -63,8 +109,8 @@ module.exports = function() {
         }
 
         const targetUser = userCache[targetUserId];
+        const decryptedRaw = msg.text ? decryptText(msg.text) : '';
 
-        // Skip chats if both sender and receiver are master_admin or admin chatting with themselves
         if (!chatsMap.has(targetUserId)) {
           chatsMap.set(targetUserId, {
             userId: targetUserId,
@@ -73,7 +119,7 @@ module.exports = function() {
             userPhone: targetUser.phone || '',
             userRole: targetUser.role || 'user',
             userImage: targetUser.image_url || null,
-            lastMessage: msg.text ? decryptText(msg.text) : (msg.image_url ? '📷 Image' : ''),
+            lastMessage: getPreviewSummary(decryptedRaw, msg.image_url),
             lastMessageTime: msg.created_at,
             unreadCount: (!msg.receiver_id && !msg.is_read) ? 1 : 0
           });
@@ -143,21 +189,26 @@ module.exports = function() {
 
   // ------------------------------------------------------------------
   // POST /api/qa/send
-  // Sends a support message using Service Role Key (bypassing RLS)
+  // Sends a support message (text, image, file, audio, or voice note)
   // ------------------------------------------------------------------
   router.post('/send', async (req, res) => {
-    const { sender_id, receiver_id, text, image_url } = req.body;
+    const { sender_id, receiver_id, text, image_url, attachment } = req.body;
 
     if (!sender_id) {
       return res.status(400).json({ error: 'sender_id is required' });
     }
 
-    if (!text && !image_url) {
-      return res.status(400).json({ error: 'Message text or image is required' });
+    const attachmentUrl = image_url || attachment?.url || null;
+    if (!text && !attachmentUrl) {
+      return res.status(400).json({ error: 'Message text or attachment is required' });
     }
 
     try {
-      const encryptedText = text ? encryptText(text.trim()) : encryptText('(Image Only)');
+      const plainPayload = encodeEnvelope({
+        text: typeof text === 'string' ? text : '',
+        attachment: attachment || (attachmentUrl ? { kind: 'image', url: attachmentUrl } : null),
+      });
+      const encryptedText = encryptText(plainPayload);
 
       const { data, error } = await supabase
         .from('support_messages')
@@ -165,7 +216,7 @@ module.exports = function() {
           sender_id,
           receiver_id: receiver_id || null,
           text: encryptedText,
-          image_url: image_url || null,
+          image_url: attachmentUrl,
           is_read: false
         }])
         .select()
@@ -177,12 +228,76 @@ module.exports = function() {
         success: true,
         message: {
           ...data,
-          text: text ? text.trim() : '(Image Only)'
+          text: plainPayload
         }
       });
     } catch (err) {
       console.error('Error sending QA message:', err);
       res.status(500).json({ error: err.message || 'Failed to send message' });
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // PUT /api/qa/messages/:id
+  // Allows original sender to edit a sent message while keeping attachments intact
+  // ------------------------------------------------------------------
+  router.put('/messages/:id', async (req, res) => {
+    const { id } = req.params;
+    const { sender_id, text } = req.body;
+
+    if (!id || !sender_id) {
+      return res.status(400).json({ error: 'Message id and sender_id are required' });
+    }
+
+    const nextText = typeof text === 'string' ? text.trim() : '';
+    if (!nextText) {
+      return res.status(400).json({ error: 'Updated message text cannot be empty' });
+    }
+
+    try {
+      const { data: existing, error: fetchError } = await supabase
+        .from('support_messages')
+        .select('*')
+        .eq('id', id)
+        .single();
+
+      if (fetchError || !existing) {
+        return res.status(404).json({ error: 'Message not found' });
+      }
+
+      if (String(existing.sender_id) !== String(sender_id)) {
+        return res.status(403).json({ error: 'You can only edit your own messages' });
+      }
+
+      const decryptedExisting = existing.text ? decryptText(existing.text) : '';
+      const parsedExisting = decodeEnvelope(decryptedExisting, existing.image_url);
+
+      const updatedPayload = encodeEnvelope({
+        text: nextText,
+        edited: true,
+        editedAt: new Date().toISOString(),
+        attachment: parsedExisting.attachment,
+      });
+
+      const { data: updatedRow, error: updateError } = await supabase
+        .from('support_messages')
+        .update({ text: encryptText(updatedPayload) })
+        .eq('id', id)
+        .select()
+        .single();
+
+      if (updateError) throw updateError;
+
+      res.json({
+        success: true,
+        message: {
+          ...updatedRow,
+          text: updatedPayload,
+        }
+      });
+    } catch (err) {
+      console.error('Error editing QA message:', err);
+      res.status(500).json({ error: err.message || 'Failed to edit message' });
     }
   });
 
@@ -211,4 +326,3 @@ module.exports = function() {
 
   return router;
 };
-

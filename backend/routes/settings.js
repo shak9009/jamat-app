@@ -46,10 +46,10 @@ module.exports = () => {
     }
   });
 
-  // POST Upload Image (Fallback server-side upload with service role key)
+  // POST Upload Image / File / Audio (Fallback server-side upload with service role key)
   router.post('/upload-image', async (req, res) => {
     try {
-      let { base64Image, folder = 'uploads', bucket = 'images', fileName } = req.body;
+      let { base64Image, folder = 'uploads', bucket = 'images', fileName, contentType = 'image/jpeg' } = req.body;
       if (!base64Image) {
         return res.status(400).json({ error: 'base64Image is required' });
       }
@@ -69,7 +69,7 @@ module.exports = () => {
       const { data, error } = await supabase.storage
         .from(bucket)
         .upload(filePath, buffer, {
-          contentType: 'image/jpeg',
+          contentType: contentType || 'application/octet-stream',
           upsert: true
         });
 
@@ -81,8 +81,8 @@ module.exports = () => {
 
       return res.json({ url: publicUrlData.publicUrl, path: filePath });
     } catch (err) {
-      console.error('Image Upload Error:', err);
-      return res.status(500).json({ error: err.message || 'Failed to upload image' });
+      console.error('File Upload Error:', err);
+      return res.status(500).json({ error: err.message || 'Failed to upload file' });
     }
   });
 
