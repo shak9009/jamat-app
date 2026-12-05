@@ -70,17 +70,23 @@ module.exports = function() {
       var err = hashParams.get('error_description') || queryParams.get('error_description') || hashParams.get('error') || queryParams.get('error');
       var state = ${JSON.stringify(state)};
 
-      function buildDeepLink(useIntent) {
-        var suffix = '';
+      function buildQuerySuffix() {
         if (accessToken && refreshToken) {
-          suffix = '#access_token=' + encodeURIComponent(accessToken) + '&refresh_token=' + encodeURIComponent(refreshToken);
-        } else if (code) {
-          suffix = '?code=' + encodeURIComponent(code);
-        } else if (err) {
-          suffix = '?error=' + encodeURIComponent(err);
+          return '?access_token=' + encodeURIComponent(accessToken) + '&refresh_token=' + encodeURIComponent(refreshToken);
         }
+        if (code) {
+          return '?code=' + encodeURIComponent(code);
+        }
+        if (err) {
+          return '?error=' + encodeURIComponent(err);
+        }
+        return '';
+      }
+
+      function buildDeepLink(useIntent) {
+        var suffix = buildQuerySuffix();
         if (useIntent) {
-          return 'intent://auth/callback' + suffix + '#Intent;scheme=jamaitapp;package=com.jamaitapp.app;end';
+          return 'intent://auth/callback' + suffix + '#Intent;scheme=jamaitapp;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
         }
         return 'jamaitapp://auth/callback' + suffix;
       }
@@ -88,12 +94,26 @@ module.exports = function() {
       function redirectToApp() {
         var isAndroid = /Android/i.test(navigator.userAgent || '');
         var primaryUrl = buildDeepLink(false);
+        var intentUrl = buildDeepLink(true);
         var openBtn = document.getElementById('openBtn');
-        openBtn.href = primaryUrl;
+        openBtn.href = isAndroid ? intentUrl : primaryUrl;
+        openBtn.onclick = function (e) {
+          if (isAndroid) {
+            e.preventDefault();
+            try {
+              window.location.href = primaryUrl;
+            } catch (_) {}
+            setTimeout(function () {
+              try {
+                window.location.href = intentUrl;
+              } catch (_) {}
+            }, 250);
+          }
+        };
         openBtn.style.display = 'inline-block';
 
         try {
-          window.location.replace(isAndroid ? buildDeepLink(true) : primaryUrl);
+          window.location.replace(isAndroid ? intentUrl : primaryUrl);
         } catch (e) {
           try { window.location.href = primaryUrl; } catch (_) {}
         }
@@ -139,7 +159,7 @@ module.exports = function() {
           }).catch(function () {});
         }
         document.getElementById('title').textContent = 'Google Sign-In Successful!';
-        document.getElementById('desc').textContent = 'Opening Jamait App automatically... If it does not open, tap below.';
+        document.getElementById('desc').textContent = 'Opening Jamait App automatically... If it does not open, tap Open Jamait App or switch back to the app.';
         redirectToApp();
       } else {
         document.getElementById('title').textContent = 'No Login Session Found';
