@@ -82,7 +82,7 @@ export const uploadChatAttachmentToSupabase = async ({
   fileName,
   mimeType,
   folder = 'chat',
-  bucket = 'images',
+  bucket,
   prefix = 'file',
 }) => {
   const cleanBase64 = await readUriAsBase64(base64 || uri);
@@ -92,6 +92,11 @@ export const uploadChatAttachmentToSupabase = async ({
     fallbackExt: prefix === 'img' ? 'jpg' : 'bin',
     fallbackMime: prefix === 'img' ? 'image/jpeg' : 'application/octet-stream',
   });
+
+  const normalizedMime = String(contentType || '').toLowerCase();
+  const isStandardImage = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'].includes(normalizedMime);
+  const targetBucket = bucket || (isStandardImage && prefix === 'img' ? 'images' : 'chat-attachments');
+  const effectiveBucket = (targetBucket === 'images' && !isStandardImage) ? 'chat-attachments' : targetBucket;
 
   const safeBaseName = fileName
     ? fileName.replace(/[^a-zA-Z0-9._-]/g, '_')
@@ -106,16 +111,16 @@ export const uploadChatAttachmentToSupabase = async ({
     try {
       const arrayBuffer = decode(cleanBase64);
       const { data, error } = await supabase.storage
-        .from(bucket)
+        .from(effectiveBucket)
         .upload(filePath, arrayBuffer, {
-          contentType,
+          contentType: normalizedMime || 'application/octet-stream',
           upsert: true,
           cacheControl: '3600',
         });
 
       if (!error && data) {
         const { data: publicUrlData } = supabase.storage
-          .from(bucket)
+          .from(effectiveBucket)
           .getPublicUrl(data.path);
 
         if (publicUrlData?.publicUrl) {
@@ -137,9 +142,9 @@ export const uploadChatAttachmentToSupabase = async ({
       body: JSON.stringify({
         base64Image: cleanBase64,
         folder,
-        bucket,
+        bucket: effectiveBucket,
         fileName: uniqueName,
-        contentType,
+        contentType: normalizedMime || 'application/octet-stream',
       }),
     });
 
@@ -152,7 +157,7 @@ export const uploadChatAttachmentToSupabase = async ({
     }
   }
 
-  return { url: publicUrl, path: storagePath, contentType, fileName: fileName || uniqueName };
+  return { url: publicUrl, path: storagePath, contentType: normalizedMime, fileName: fileName || uniqueName };
 };
 
 /**

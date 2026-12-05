@@ -186,7 +186,13 @@ export default function ChatScreen({ route, navigation }) {
         );
         const data = await response.json();
         if (response.ok && data.success && Array.isArray(data.messages)) {
-          setMessages(data.messages.map((m) => ({ ...m, pending: false })));
+          setMessages(
+            data.messages.map((m) => ({
+              ...m,
+              text: m.text ? decryptMessage(m.text) : '',
+              pending: false,
+            }))
+          );
           backendFetched = true;
         }
       } catch (apiErr) {
@@ -567,6 +573,7 @@ export default function ChatScreen({ route, navigation }) {
           fileName: attachmentToSend.name,
           mimeType: attachmentToSend.mimeType,
           folder: 'chat',
+          bucket: attachmentToSend.kind === 'image' ? 'images' : 'chat-attachments',
           prefix: attachmentToSend.kind === 'image' ? 'img' : attachmentToSend.kind,
         });
 

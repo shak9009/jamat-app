@@ -2,19 +2,25 @@ const express = require('express');
 const { supabase } = require('../config/supabaseClient');
 const CryptoJS = require('crypto-js');
 
-const SECRET_KEY = process.env.CHAT_ENCRYPTION_KEY || process.env.EXPO_PUBLIC_ENCRYPTION_KEY || '';
+const rawSecret = process.env.CHAT_ENCRYPTION_KEY || process.env.EXPO_PUBLIC_ENCRYPTION_KEY || '';
+const SECRET_KEY = String(rawSecret).trim().replace(/^["']|["']$/g, '');
 const MESSAGE_ENVELOPE_PREFIX = '__JMSG_V1__:';
 
 function decryptText(ciphertext) {
   if (!ciphertext || !SECRET_KEY) return ciphertext || '';
-  try {
-    const bytes = CryptoJS.AES.decrypt(ciphertext, SECRET_KEY);
-    const originalText = bytes.toString(CryptoJS.enc.Utf8);
-    if (!originalText) return ciphertext;
-    return originalText;
-  } catch (err) {
-    return ciphertext;
+  let current = String(ciphertext);
+  for (let pass = 0; pass < 2; pass++) {
+    if (!current.startsWith('U2FsdGVkX1')) break;
+    try {
+      const bytes = CryptoJS.AES.decrypt(current, SECRET_KEY);
+      const originalText = bytes.toString(CryptoJS.enc.Utf8);
+      if (!originalText) break;
+      current = originalText;
+    } catch (err) {
+      break;
+    }
   }
+  return current;
 }
 
 function encryptText(text) {

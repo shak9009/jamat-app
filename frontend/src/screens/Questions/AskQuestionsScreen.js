@@ -45,7 +45,14 @@ export default function AskQuestionsScreen({ navigation, route }) {
         const res = await fetch(`${API_URL}/api/qa/chats`);
         const json = await res.json();
         if (res.ok && json.success && Array.isArray(json.chats)) {
-          setChatList(json.chats);
+          const normalizedChats = json.chats.map((c) => ({
+            ...c,
+            lastMessage: getChatPreviewText(
+              c.lastMessage ? decryptMessage(c.lastMessage) : '',
+              null
+            ),
+          }));
+          setChatList(normalizedChats);
           setLoading(false);
           setRefreshing(false);
           return;

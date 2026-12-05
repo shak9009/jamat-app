@@ -58,28 +58,51 @@ module.exports = () => {
         base64Image = base64Image.split(';base64,')[1];
       }
 
+      const normalizedMime = String(contentType || 'application/octet-stream').toLowerCase();
+      const isStandardImage = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'].includes(normalizedMime);
+      const targetBucket = (bucket === 'images' && !isStandardImage) ? 'chat-attachments' : (bucket || 'chat-attachments');
+
       const buffer = Buffer.from(base64Image, 'base64');
-      const name = fileName || `img-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
+      const name = fileName || `file-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.bin`;
       const filePath = `${folder}/${name}`;
 
       try {
-        await supabase.storage.createBucket(bucket, { public: true });
+        await supabase.storage.createBucket(targetBucket, {
+          public: true,
+          allowedMimeTypes: targetBucket === 'chat-attachments' ? null : undefined,
+        });
       } catch (_) {}
 
-      const { data, error } = await supabase.storage
-        .from(bucket)
+      let finalBucket = targetBucket;
+      let { error } = await supabase.storage
+        .from(finalBucket)
         .upload(filePath, buffer, {
-          contentType: contentType || 'application/octet-stream',
+          contentType: normalizedMime,
           upsert: true
         });
+
+      // Retry into unrestricted chat-attachments bucket if target bucket rejects MIME type
+      if (error && finalBucket !== 'chat-attachments' && /mime/i.test(error.message || '')) {
+        finalBucket = 'chat-attachments';
+        try {
+          await supabase.storage.createBucket('chat-attachments', { public: true, allowedMimeTypes: null });
+        } catch (_) {}
+        const retry = await supabase.storage
+          .from(finalBucket)
+          .upload(filePath, buffer, {
+            contentType: normalizedMime,
+            upsert: true
+          });
+        error = retry.error;
+      }
 
       if (error) throw error;
 
       const { data: publicUrlData } = supabase.storage
-        .from(bucket)
+        .from(finalBucket)
         .getPublicUrl(filePath);
 
-      return res.json({ url: publicUrlData.publicUrl, path: filePath });
+      return res.json({ url: publicUrlData.publicUrl, path: filePath, bucket: finalBucket });
     } catch (err) {
       console.error('File Upload Error:', err);
       return res.status(500).json({ error: err.message || 'Failed to upload file' });
