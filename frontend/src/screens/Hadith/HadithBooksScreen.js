@@ -7,6 +7,7 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +26,7 @@ export default function HadithBooksScreen({ navigation }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [offlineManifest, setOfflineManifest] = useState({});
   const [downloadingMap, setDownloadingMap] = useState({}); // { [bookId]: pct }
+  const [previewBook, setPreviewBook] = useState(null);
 
   useEffect(() => {
     refreshOfflineManifest();
@@ -123,7 +125,12 @@ export default function HadithBooksScreen({ navigation }) {
           })
         }
       >
-        <HadithBookCover book={item} width={78} height={106} />
+        <TouchableOpacity
+          onPress={() => setPreviewBook(item)}
+          activeOpacity={0.85}
+        >
+          <HadithBookCover book={item} width={78} height={112} resizeMode="stretch" />
+        </TouchableOpacity>
 
         <View style={styles.bookInfo}>
           <View>
@@ -280,6 +287,37 @@ export default function HadithBooksScreen({ navigation }) {
           }
         />
       </View>
+
+      <Modal
+        visible={Boolean(previewBook)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewBook(null)}
+      >
+        <TouchableOpacity
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.85)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+          activeOpacity={1}
+          onPress={() => setPreviewBook(null)}
+        >
+          {previewBook && (
+            <View style={{ alignItems: 'center' }}>
+              <HadithBookCover book={previewBook} width={260} height={375} resizeMode="contain" />
+              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800', marginTop: 14 }}>
+                {previewBook.name}
+              </Text>
+              <Text style={{ color: '#ccebd7', fontSize: 12.5, marginTop: 4 }}>
+                Tap anywhere to close
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -7,6 +7,7 @@ import {
   TextInput,
   ActivityIndicator,
   Share,
+  Modal,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -57,6 +58,7 @@ export default function HadithDetailScreen({ route }) {
   const [isOffline, setIsOffline] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [showCoverPreview, setShowCoverPreview] = useState(false);
 
   useEffect(() => {
     loadPreferences();
@@ -395,7 +397,9 @@ export default function HadithDetailScreen({ route }) {
       <View style={styles.container}>
         {/* Top Book Banner with Artwork & Actions */}
         <View style={styles.topBookBar}>
-          <HadithBookCover book={bookMeta} width={54} height={74} />
+          <TouchableOpacity onPress={() => setShowCoverPreview(true)} activeOpacity={0.85}>
+            <HadithBookCover book={bookMeta} width={54} height={78} resizeMode="stretch" />
+          </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.topBookTitle} numberOfLines={1}>{bookMeta.name}</Text>
             <Text style={styles.topBookSub} numberOfLines={1}>
@@ -653,6 +657,35 @@ export default function HadithDetailScreen({ route }) {
           </View>
         )}
       </View>
+
+      <Modal
+        visible={showCoverPreview}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCoverPreview(false)}
+      >
+        <TouchableOpacity
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.85)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+          activeOpacity={1}
+          onPress={() => setShowCoverPreview(false)}
+        >
+          <View style={{ alignItems: 'center' }}>
+            <HadithBookCover book={bookMeta} width={260} height={375} resizeMode="contain" />
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800', marginTop: 14 }}>
+              {bookMeta.name}
+            </Text>
+            <Text style={{ color: '#ccebd7', fontSize: 12.5, marginTop: 4 }}>
+              Tap anywhere to close
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
