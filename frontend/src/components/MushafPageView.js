@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.40, gapFactor: 0.28, endBaseFactor: 0.43 };
+    return { charFactor: 0.43, gapFactor: 0.25, endBaseFactor: 0.46 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.44, gapFactor: 0.30, endBaseFactor: 0.45 };
+    return { charFactor: 0.46, gapFactor: 0.27, endBaseFactor: 0.48 };
   }
-  return { charFactor: 0.47, gapFactor: 0.31, endBaseFactor: 0.47 };
+  return { charFactor: 0.49, gapFactor: 0.28, endBaseFactor: 0.5 };
 }
 
 function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_QURAN_FONT) {
@@ -306,7 +306,7 @@ export default function MushafPageView({
       }
     }
     const lineCount = Math.max(1, totalVisualLines || originalTextLineCount);
-    const widthFitFont = Math.floor((availableWidth - 10) / Math.max(6, maxUnits));
+    const widthFitFont = Math.floor((availableWidth - 18) / Math.max(6, maxUnits));
     const preferredMax = mode === '13' ? 22 : 19;
 
     let heightFitFont = preferredMax;
@@ -317,8 +317,8 @@ export default function MushafPageView({
       const linesBudgetHeight = Math.max(220, minPageHeight - chromeHeight);
       const perLineHeight = linesBudgetHeight / lineCount;
       const fontHeightRatio =
-        effectiveFont === 'IndoPak-Nastaleeq' ? 2.11 : 1.85;
-      heightFitFont = Math.floor((perLineHeight - 1.5) / fontHeightRatio);
+        effectiveFont === 'IndoPak-Nastaleeq' ? 2.15 : 2.02;
+      heightFitFont = Math.floor((perLineHeight - 2.5) / fontHeightRatio);
     }
 
     return Math.max(
@@ -354,7 +354,7 @@ export default function MushafPageView({
     if (!isZoomed) return basePackedSegments;
     const zoomCapacityUnits = Math.max(
       4,
-      (availableWidth - 18) / Math.max(11, effectiveBaseFontSize)
+      (availableWidth - 20) / Math.max(11, effectiveBaseFontSize)
     );
     return basePackedSegments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
@@ -423,16 +423,19 @@ export default function MushafPageView({
       ? Math.min(effectiveBaseFontSize, measuredFont)
       : effectiveBaseFontSize;
 
-    // Only justify across full width when words naturally fill most of the row (prevents big gaps when zoomed)
+    // Keep tight natural spacing between words; only justify if fill >= 85% AND extra per-word gap <= 5.5px
     const estimatedLinePx = (units || 0) * effectiveLineFontSize;
     const fillRatio = availableWidth > 0 ? estimatedLinePx / availableWidth : 1;
+    const gapCount = Math.max(1, tokens.length - 1);
+    const extraSlack = Math.max(0, availableWidth - estimatedLinePx);
+    const slackPerGap = extraSlack / gapCount;
     const shouldJustify =
       !isFatihahLine &&
-      (isZoomed
-        ? fillRatio >= (isLastInBlock ? 0.8 : 0.72)
-        : !isLastInBlock
-          ? fillRatio >= 0.62
-          : fillRatio >= 0.78);
+      !isZoomedIn &&
+      tokens.length > 2 &&
+      !isLastInBlock &&
+      fillRatio >= 0.85 &&
+      slackPerGap <= 5.5;
 
     const lineTextAlign = isFatihahLine ? 'center' : 'right';
     const rowJustify = isFatihahLine
@@ -441,10 +444,10 @@ export default function MushafPageView({
         ? 'space-between'
         : 'flex-start';
 
-    // Omit explicit lineHeight on IndoPak-Nastaleeq so Android CustomLineHeightSpan never clips diacritics
+    // Omit explicit lineHeight on IndoPak-Nastaleeq (with paddingVertical: 2) and give generous height to standard Arabic fonts
     const effectiveLineHeight = isNastaleeq
       ? undefined
-      : Math.round(effectiveLineFontSize * (mode === '13' ? 1.88 : 1.78));
+      : Math.round(effectiveLineFontSize * (mode === '13' ? 2.12 : 2.02));
 
     const romanLine = showRomanEnglish
       ? tokens
@@ -458,7 +461,7 @@ export default function MushafPageView({
       if (isZoomedIn) return;
       const contentHeight = e.nativeEvent?.layout?.height || 0;
       // If a full-width row wrapped unexpectedly onto 2 lines, step down font size by 1px
-      if (contentHeight > effectiveLineFontSize * 2.8 && effectiveLineFontSize > 11) {
+      if (contentHeight > effectiveLineFontSize * 2.55 && effectiveLineFontSize > 11) {
         const nextSize = Math.max(11, effectiveLineFontSize - 1);
         setLineFitSizes((prev) =>
           prev[lineKey] === nextSize ? prev : { ...prev, [lineKey]: nextSize }
@@ -477,8 +480,8 @@ export default function MushafPageView({
               justifyContent: rowJustify,
               flexWrap: 'wrap',
             },
-            isFatihahLine && { gap: 6 },
-            !isFatihahLine && !shouldJustify && { gap: 5 },
+            isFatihahLine && { gap: 4 },
+            !isFatihahLine && !shouldJustify && { gap: 2.5 },
           ]}
         >
           {tokens.map((token, idx) => {

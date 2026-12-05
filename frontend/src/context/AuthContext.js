@@ -98,6 +98,7 @@ export const AuthProvider = ({ children }) => {
     let urlSubscription = null;
 
     const handleDeepLinkUrl = async (incomingUrl) => {
+      if (pendingOAuthStateRef.current) return;
       const payload = extractOAuthPayloadFromUrl(incomingUrl);
       if (!payload || payload.error) return;
       try {
@@ -198,14 +199,14 @@ export const AuthProvider = ({ children }) => {
     const oauthState = `g_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     pendingOAuthStateRef.current = oauthState;
 
-    // Route through backend HTTPS callback (accepted by Supabase URL allowlist) which immediately
-    // relays session AND bounces via Android Intent / jamaitapp:// back into the app
+    // Redirect directly to jamaitapp://auth/callback on mobile so Google Sign-In
+    // jumps straight back into the app without landing on Render in the browser.
     const redirectTo =
       Platform.OS === 'web'
         ? (typeof window !== 'undefined' && window.location?.origin
             ? window.location.origin
             : API_URL)
-        : `${API_URL}/api/google-callback?state=${oauthState}`;
+        : 'jamaitapp://auth/callback';
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -233,14 +234,12 @@ export const AuthProvider = ({ children }) => {
     // Wait for Android Intent / deep-link redirect OR backend HTTPS relay status OR active session
     return new Promise((resolve) => {
       let settled = false;
-      let pollTimer = null;
       let timeoutTimer = null;
       let appSub = null;
       let linkSub = null;
       let authSub = null;
 
       const cleanup = () => {
-        if (pollTimer) clearInterval(pollTimer);
         if (timeoutTimer) clearTimeout(timeoutTimer);
         if (appSub && typeof appSub.remove === 'function') appSub.remove();
         if (linkSub && typeof linkSub.remove === 'function') linkSub.remove();
@@ -280,27 +279,6 @@ export const AuthProvider = ({ children }) => {
         }
       };
 
-      const checkRelayStatus = async () => {
-        if (settled) return;
-        try {
-          const resp = await fetch(`${API_URL}/api/google-status?state=${encodeURIComponent(oauthState)}`);
-          if (!resp.ok) return;
-          const json = await resp.json();
-          if (json?.ready) {
-            if (json.error) {
-              await completeWithPayload({ error: json.error });
-            } else if (json.access_token && json.refresh_token) {
-              await completeWithPayload({
-                access_token: json.access_token,
-                refresh_token: json.refresh_token,
-              });
-            } else if (json.code) {
-              await completeWithPayload({ code: json.code });
-            }
-          }
-        } catch (_) {}
-      };
-
       linkSub = Linking.addEventListener('url', (event) => {
         const payload = extractOAuthPayloadFromUrl(event?.url);
         if (payload) {
@@ -319,7 +297,12 @@ export const AuthProvider = ({ children }) => {
 
       appSub = AppState.addEventListener('change', async (nextState) => {
         if (nextState === 'active' && !settled) {
-          checkRelayStatus();
+          const initial = await Linking.getInitialURL().catch(() => null);
+          const urlPayload = extractOAuthPayloadFromUrl(initial);
+          if (urlPayload) {
+            await completeWithPayload(urlPayload);
+            return;
+          }
           const { data: sessData } = await supabase.auth.getSession().catch(() => ({ data: null }));
           if (sessData?.session?.user && !settled) {
             settled = true;
@@ -329,8 +312,6 @@ export const AuthProvider = ({ children }) => {
           }
         }
       });
-
-      pollTimer = setInterval(checkRelayStatus, 1200);
 
       timeoutTimer = setTimeout(() => {
         if (!settled) {

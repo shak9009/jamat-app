@@ -86,7 +86,7 @@ module.exports = function() {
       function buildDeepLink(useIntent) {
         var suffix = buildQuerySuffix();
         if (useIntent) {
-          return 'intent://auth/callback' + suffix + '#Intent;scheme=jamaitapp;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
+          return 'intent://auth/callback' + suffix + '#Intent;scheme=jamaitapp;package=com.jamaitapp.app;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
         }
         return 'jamaitapp://auth/callback' + suffix;
       }
@@ -107,15 +107,18 @@ module.exports = function() {
               try {
                 window.location.href = intentUrl;
               } catch (_) {}
-            }, 250);
+            }, 200);
           }
         };
         openBtn.style.display = 'inline-block';
 
         try {
-          window.location.replace(isAndroid ? intentUrl : primaryUrl);
-        } catch (e) {
-          try { window.location.href = primaryUrl; } catch (_) {}
+          window.location.replace(primaryUrl);
+        } catch (_) {}
+        if (isAndroid) {
+          setTimeout(function () {
+            try { window.location.replace(intentUrl); } catch (_) {}
+          }, 250);
         }
         setTimeout(function () {
           try { window.close(); } catch (_) {}
