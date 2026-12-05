@@ -274,11 +274,16 @@ export default function MushafPageView({
   }, [mode, pageData]);
 
   // Pre-pack every textBlock into its authentic exact line count (15 lines / 13 lines)
-  const packedSegments = useMemo(() => {
+  const basePackedSegments = useMemo(() => {
     return segments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
+      const tokenUnits = seg.tokens.map((t) =>
+        estimateTokenUnits(t, scriptType, effectiveFont)
+      );
       return {
         type: 'textBlock',
+        tokens: seg.tokens,
+        tokenUnits,
         lines: packTokensIntoTargetLines(
           seg.tokens,
           seg.targetLines,
@@ -290,10 +295,10 @@ export default function MushafPageView({
   }, [effectiveFont, scriptType, segments]);
 
   // Solve font size so all packed lines fit both edge-to-edge horizontally AND 15/13 lines vertically on 1 screen
-  const { pageFitFontSize, maxBlockUnits } = useMemo(() => {
+  const pageFitFontSize = useMemo(() => {
     let maxUnits = 10;
     let totalVisualLines = 0;
-    for (const seg of packedSegments) {
+    for (const seg of basePackedSegments) {
       if (seg.type !== 'textBlock') continue;
       for (const ln of seg.lines || []) {
         totalVisualLines += 1;
@@ -316,26 +321,24 @@ export default function MushafPageView({
       heightFitFont = Math.floor((perLineHeight - 1.5) / fontHeightRatio);
     }
 
-    return {
-      pageFitFontSize: Math.max(
-        12,
-        Math.min(preferredMax, widthFitFont, Math.max(13, heightFitFont))
-      ),
-      maxBlockUnits: maxUnits,
-    };
+    return Math.max(
+      12,
+      Math.min(preferredMax, widthFitFont, Math.max(13, heightFitFont))
+    );
   }, [
     availableWidth,
     bannerCounts.bismillahs,
     bannerCounts.headers,
+    basePackedSegments,
     effectiveFont,
     minPageHeight,
     mode,
     originalTextLineCount,
-    packedSegments,
     showRomanEnglish,
   ]);
 
   const isZoomedIn = arabicFontSize > 24;
+  const isZoomed = arabicFontSize !== 24;
   const effectiveBaseFontSize = useMemo(() => {
     if (isZoomedIn) {
       return Math.min(44, Math.round(pageFitFontSize + (arabicFontSize - 24)));
@@ -345,6 +348,22 @@ export default function MushafPageView({
     }
     return pageFitFontSize;
   }, [arabicFontSize, isZoomedIn, pageFitFontSize]);
+
+  // Reflow lines dynamically on pinch zoom so words pull forward on zoom-out or shift to next line on zoom-in
+  const packedSegments = useMemo(() => {
+    if (!isZoomed) return basePackedSegments;
+    const zoomCapacityUnits = Math.max(
+      4,
+      (availableWidth - 18) / Math.max(11, effectiveBaseFontSize)
+    );
+    return basePackedSegments.map((seg) => {
+      if (seg.type !== 'textBlock') return seg;
+      return {
+        ...seg,
+        lines: packTokensByBudget(seg.tokens, zoomCapacityUnits, seg.tokenUnits),
+      };
+    });
+  }, [availableWidth, basePackedSegments, effectiveBaseFontSize, isZoomed]);
 
   if (!pageData) return null;
 
@@ -399,22 +418,28 @@ export default function MushafPageView({
     const { tokens, units } = packedLine;
     const isFatihahLine =
       tokens.length > 0 && tokens.every((t) => Number(t.surahNumber) === 1);
-    const isTrailingShortLine =
-      !isFatihahLine &&
-      isLastInBlock &&
-      maxBlockUnits > 0 &&
-      units < maxBlockUnits * 0.62;
-    const lineTextAlign = isFatihahLine ? 'center' : 'right';
-    const rowJustify = isFatihahLine
-      ? 'center'
-      : isZoomedIn || isTrailingShortLine
-        ? 'flex-start'
-        : 'space-between';
-
     const measuredFont = lineFitSizes[lineKey];
     const effectiveLineFontSize = measuredFont
       ? Math.min(effectiveBaseFontSize, measuredFont)
       : effectiveBaseFontSize;
+
+    // Only justify across full width when words naturally fill most of the row (prevents big gaps when zoomed)
+    const estimatedLinePx = (units || 0) * effectiveLineFontSize;
+    const fillRatio = availableWidth > 0 ? estimatedLinePx / availableWidth : 1;
+    const shouldJustify =
+      !isFatihahLine &&
+      (isZoomed
+        ? fillRatio >= (isLastInBlock ? 0.8 : 0.72)
+        : !isLastInBlock
+          ? fillRatio >= 0.62
+          : fillRatio >= 0.78);
+
+    const lineTextAlign = isFatihahLine ? 'center' : 'right';
+    const rowJustify = isFatihahLine
+      ? 'center'
+      : shouldJustify
+        ? 'space-between'
+        : 'flex-start';
 
     // Omit explicit lineHeight on IndoPak-Nastaleeq so Android CustomLineHeightSpan never clips diacritics
     const effectiveLineHeight = isNastaleeq
@@ -453,7 +478,7 @@ export default function MushafPageView({
               flexWrap: 'wrap',
             },
             isFatihahLine && { gap: 6 },
-            (isZoomedIn || isTrailingShortLine) && { gap: 5 },
+            !isFatihahLine && !shouldJustify && { gap: 5 },
           ]}
         >
           {tokens.map((token, idx) => {
