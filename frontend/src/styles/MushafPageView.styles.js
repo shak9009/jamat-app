@@ -129,7 +129,18 @@ export default StyleSheet.create({
     width: '100%',
     justifyContent: 'center',
     paddingVertical: 0.5,
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
+    overflow: 'visible',
+  },
+  justifiedLineContainer: {
+    width: '100%',
+    alignItems: 'center',
+    overflow: 'visible',
+  },
+  tokenTextNoClip: {
+    includeFontPadding: true,
+    paddingHorizontal: 1.5,
+    paddingVertical: 0,
   },
   unifiedLineText: {
     width: '100%',
