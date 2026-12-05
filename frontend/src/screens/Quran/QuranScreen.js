@@ -38,6 +38,10 @@ import {
   DEFAULT_RECITER_ID,
   RECITER_STORAGE_KEY,
   URDU_AUDIO_TRANSLATION_ID,
+  AUDIO_WITH_TRANSLATION_STORAGE_KEY,
+  getAyahAudioUrlForReciter,
+  getArabicQariId,
+  getUrduTranslationAyahAudioUrl,
   getReciterById,
 } from '../../data/quranReciters';
 import {
@@ -282,6 +286,11 @@ function QuranScreenComponent({ navigation }) {
   const [lastRead, setLastRead] = useState(null);
   const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
   const [selectedReciter, setSelectedReciter] = useState(DEFAULT_RECITER_ID);
+  const [playWithTranslation, setPlayWithTranslation] = useState(false);
+  const playWithTranslationRef = React.useRef(false);
+  const selectedReciterRef = React.useRef(DEFAULT_RECITER_ID);
+  const sequentialSurahRef = React.useRef(null);
+  const isFocusedRef = React.useRef(true);
   const lastArabicReciterRef = React.useRef(DEFAULT_RECITER_ID);
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [arabicFontSize, setArabicFontSize] = useState(24);
@@ -322,12 +331,56 @@ function QuranScreenComponent({ navigation }) {
   };
 
   useEffect(() => {
+    playWithTranslationRef.current = playWithTranslation;
+  }, [playWithTranslation]);
+
+  useEffect(() => {
+    selectedReciterRef.current = selectedReciter;
+  }, [selectedReciter]);
+
+  const playSequentialAyah = async (seqState) => {
+    if (!seqState) return;
+    sequentialSurahRef.current = seqState;
+    const { surahNumber, surahName, arabicName, ayahNumber, phase } = seqState;
+    const arabicReciterId = getArabicQariId(selectedReciterRef.current);
+    const arabicMeta = getReciterById(arabicReciterId);
+    const trackUrl =
+      phase === 'urdu'
+        ? getUrduTranslationAyahAudioUrl(surahNumber, ayahNumber)
+        : getAyahAudioUrlForReciter(surahNumber, ayahNumber, arabicReciterId);
+
+    if (phase === 'arabic') {
+      quranAudioService.preload([getUrduTranslationAyahAudioUrl(surahNumber, ayahNumber)]);
+    } else if (ayahNumber < seqState.totalAyahs) {
+      quranAudioService.preload([getAyahAudioUrlForReciter(surahNumber, ayahNumber + 1, arabicReciterId)]);
+    }
+
+    await quranAudioService.play(trackUrl, {
+      surahNumber,
+      surahName,
+      arabicName,
+      ayahNumber,
+      phase,
+      source: 'quran_list_dual',
+      reciter:
+        phase === 'urdu'
+          ? `Ayah ${ayahNumber}/${seqState.totalAyahs} • Urdu (Jalandhari)`
+          : `Ayah ${ayahNumber}/${seqState.totalAyahs} • ${arabicMeta.shortName} + Urdu`,
+    });
+  };
+
+  useEffect(() => {
+    isFocusedRef.current = true;
     loadSavedState();
     loadTranslationsPreference();
 
     const focusUnsub = navigation?.addListener?.('focus', () => {
+      isFocusedRef.current = true;
       loadSavedState();
       loadTranslationsPreference();
+    });
+    const blurUnsub = navigation?.addListener?.('blur', () => {
+      isFocusedRef.current = false;
     });
 
     // Load live Daily Ayah (cached per day) into Slide 1 so it updates daily with exact meaning
@@ -345,12 +398,31 @@ function QuranScreenComponent({ navigation }) {
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
         setAudioStatus(status);
+        if (
+          status.isEnded &&
+          isFocusedRef.current &&
+          status.metadata?.source === 'quran_list_dual' &&
+          sequentialSurahRef.current
+        ) {
+          const cur = sequentialSurahRef.current;
+          if (cur.phase === 'arabic' && playWithTranslationRef.current) {
+            playSequentialAyah({ ...cur, phase: 'urdu' });
+          } else if (cur.ayahNumber < cur.totalAyahs) {
+            playSequentialAyah({ ...cur, ayahNumber: cur.ayahNumber + 1, phase: 'arabic' });
+          } else {
+            sequentialSurahRef.current = null;
+          }
+        }
       }
     });
 
     return () => {
+      isFocusedRef.current = false;
       if (typeof focusUnsub === 'function') {
         focusUnsub();
+      }
+      if (typeof blurUnsub === 'function') {
+        blurUnsub();
       }
       if (typeof unsubscribe === 'function') {
         unsubscribe();
@@ -377,8 +449,9 @@ function QuranScreenComponent({ navigation }) {
         setSurahFontStyle(sfKey);
       }
 
-      const [recKey, szKey, ffKey, tafKey, mistakes, rate, scKey, romKey] = await Promise.all([
+      const [recKey, withTransKey, szKey, ffKey, tafKey, mistakes, rate, scKey, romKey] = await Promise.all([
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
+        AsyncStorage.getItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY),
         AsyncStorage.getItem('quran_arabic_font_size'),
         AsyncStorage.getItem('quran_arabic_font_family'),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
@@ -388,7 +461,18 @@ function QuranScreenComponent({ navigation }) {
         AsyncStorage.getItem(ROMAN_ENGLISH_STORAGE_KEY),
       ]);
 
-      if (recKey) setSelectedReciter(recKey);
+      if (recKey) {
+        setSelectedReciter(recKey);
+        selectedReciterRef.current = recKey;
+        if (recKey !== URDU_AUDIO_TRANSLATION_ID) {
+          lastArabicReciterRef.current = recKey;
+        }
+      }
+      if (withTransKey !== null) {
+        const enabled = withTransKey === 'true';
+        setPlayWithTranslation(enabled);
+        playWithTranslationRef.current = enabled;
+      }
       if (szKey) {
         const parsedSz = parseInt(szKey, 10);
         if (parsedSz >= 18 && parsedSz <= 40) setArabicFontSize(parsedSz);
@@ -436,6 +520,28 @@ function QuranScreenComponent({ navigation }) {
   };
 
   const handlePlaySurahAudio = async (surah) => {
+    if (playWithTranslationRef.current) {
+      const isThisDualPlaying =
+        audioStatus.metadata?.source === 'quran_list_dual' &&
+        Number(audioStatus.metadata?.surahNumber) === Number(surah.number);
+      if (isThisDualPlaying && audioStatus.isPlaying) {
+        await quranAudioService.pause();
+      } else if (isThisDualPlaying && !audioStatus.isPlaying) {
+        await quranAudioService.resume();
+      } else {
+        await playSequentialAyah({
+          surahNumber: surah.number,
+          surahName: surah.englishName,
+          arabicName: surah.name,
+          totalAyahs: surah.numberOfAyahs || 7,
+          ayahNumber: 1,
+          phase: 'arabic',
+        });
+      }
+      return;
+    }
+
+    sequentialSurahRef.current = null;
     const audioUrl = getSurahAudioUrl(surah.number, selectedReciter);
     const reciterMeta = getReciterById(selectedReciter);
     if (audioStatus.url === audioUrl && audioStatus.isPlaying) {
@@ -496,8 +602,13 @@ function QuranScreenComponent({ navigation }) {
 
   const renderSurahItem = useCallback(({ item }) => {
     const audioUrl = getSurahAudioUrl(item.number, selectedReciter);
-    const isThisPlaying = audioStatus.url === audioUrl && audioStatus.isPlaying;
-    const isThisBuffering = audioStatus.url === audioUrl && audioStatus.isBuffering;
+    const isDualForThisSurah =
+      audioStatus.metadata?.source === 'quran_list_dual' &&
+      Number(audioStatus.metadata?.surahNumber) === Number(item.number);
+    const isThisPlaying =
+      (audioStatus.url === audioUrl || isDualForThisSurah) && audioStatus.isPlaying;
+    const isThisBuffering =
+      (audioStatus.url === audioUrl || isDualForThisSurah) && audioStatus.isBuffering;
     const isBookmarked = currentBookmarks.includes(item.number);
     const surahCalligraphy = getSurahCalligraphyProps(item.number, surahFontStyle);
     const surahMistakeCount = surahMistakeCountsMap[item.number] || 0;
@@ -584,7 +695,7 @@ function QuranScreenComponent({ navigation }) {
         </View>
       </TouchableOpacity>
     );
-  }, [selectedReciter, audioStatus.url, audioStatus.isPlaying, audioStatus.isBuffering, currentBookmarks, surahFontStyle, surahMistakeCountsMap, navigation]);
+  }, [selectedReciter, playWithTranslation, audioStatus.url, audioStatus.isPlaying, audioStatus.isBuffering, audioStatus.metadata, currentBookmarks, surahFontStyle, surahMistakeCountsMap, navigation]);
 
   const renderHeader = () => (
     <View style={styles.headerContainer}>
@@ -685,28 +796,26 @@ function QuranScreenComponent({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* Quick Audio Mode Strip: Fateh Muhammad Jalandhari Urdu Audio Translation */}
+      {/* Quick Audio Mode Strip: Play Quran + Fateh Muhammad Jalandhari Urdu Translation */}
       <TouchableOpacity
         style={[
           styles.lastReadPill,
           {
             marginTop: 8,
             paddingVertical: 9,
-            backgroundColor: selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#1b6b3c' : '#eef6f0',
-            borderColor: selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#1b6b3c' : '#c9e2d2',
+            backgroundColor: playWithTranslation ? '#1b6b3c' : '#eef6f0',
+            borderColor: playWithTranslation ? '#1b6b3c' : '#c9e2d2',
           },
         ]}
         onPress={async () => {
-          const isUrdu = selectedReciter === URDU_AUDIO_TRANSLATION_ID;
-          if (!isUrdu && selectedReciter) {
-            lastArabicReciterRef.current = selectedReciter;
-          }
-          const nextId = isUrdu ? (lastArabicReciterRef.current || DEFAULT_RECITER_ID) : URDU_AUDIO_TRANSLATION_ID;
-          setSelectedReciter(nextId);
+          const nextEnabled = !playWithTranslation;
+          setPlayWithTranslation(nextEnabled);
+          playWithTranslationRef.current = nextEnabled;
           try {
-            await AsyncStorage.setItem(RECITER_STORAGE_KEY, nextId);
+            await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, nextEnabled ? 'true' : 'false');
           } catch (_) {}
           if (audioStatus.url) {
+            sequentialSurahRef.current = null;
             await quranAudioService.stop();
           }
         }}
@@ -715,13 +824,13 @@ function QuranScreenComponent({ navigation }) {
         <View
           style={[
             styles.lastReadIconCircle,
-            selectedReciter === URDU_AUDIO_TRANSLATION_ID && { backgroundColor: 'rgba(255,255,255,0.2)' },
+            playWithTranslation && { backgroundColor: 'rgba(255,255,255,0.2)' },
           ]}
         >
           <Ionicons
-            name={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? 'volume-high' : 'language-outline'}
+            name={playWithTranslation ? 'volume-high' : 'language-outline'}
             size={15}
-            color={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#ffffff' : '#1b6b3c'}
+            color={playWithTranslation ? '#ffffff' : '#1b6b3c'}
           />
         </View>
         <View style={{ flex: 1, marginLeft: 10 }}>
@@ -729,31 +838,31 @@ function QuranScreenComponent({ navigation }) {
             style={[
               styles.lastReadText,
               { fontSize: 12.5 },
-              selectedReciter === URDU_AUDIO_TRANSLATION_ID && { color: '#ffffff' },
+              playWithTranslation && { color: '#ffffff' },
             ]}
             numberOfLines={1}
           >
-            {selectedReciter === URDU_AUDIO_TRANSLATION_ID
-              ? 'Audio: Fateh Muhammad Jalandhari (Urdu ON)'
-              : 'Listen Urdu Audio: Fateh Muhammad Jalandhari'}
+            {playWithTranslation
+              ? 'Quran + Urdu Audio ON (Fateh M. Jalandhari)'
+              : 'Play With Urdu Translation (Fateh M. Jalandhari)'}
           </Text>
           <Text
             style={[
               styles.lastReadLabel,
               { marginTop: 1 },
-              selectedReciter === URDU_AUDIO_TRANSLATION_ID && { color: '#d9f2e1' },
+              playWithTranslation && { color: '#d9f2e1' },
             ]}
             numberOfLines={1}
           >
-            {selectedReciter === URDU_AUDIO_TRANSLATION_ID
-              ? 'Tap Play on any Surah or Ayah • Tap here for Arabic Qari'
-              : `Current Audio: ${getReciterById(selectedReciter).shortName} • Tap to switch`}
+            {playWithTranslation
+              ? `Plays ${getReciterById(getArabicQariId(selectedReciter)).shortName} + Urdu per Ayah • Tap to turn OFF`
+              : `Current: ${getReciterById(selectedReciter).shortName} • Tap to play Tilawat + Urdu`}
           </Text>
         </View>
         <Ionicons
-          name={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? 'checkmark-circle' : 'swap-horizontal'}
+          name={playWithTranslation ? 'checkmark-circle' : 'swap-horizontal'}
           size={18}
-          color={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#ffd700' : '#1b6b3c'}
+          color={playWithTranslation ? '#ffd700' : '#1b6b3c'}
         />
       </TouchableOpacity>
 
@@ -950,8 +1059,18 @@ function QuranScreenComponent({ navigation }) {
         selectedReciter={selectedReciter}
         onUpdateReciter={async (recId) => {
           setSelectedReciter(recId);
+          selectedReciterRef.current = recId;
           try {
             await AsyncStorage.setItem(RECITER_STORAGE_KEY, recId);
+          } catch (_) {}
+        }}
+        playWithTranslation={playWithTranslation}
+        onUpdatePlayWithTranslation={async (nextVal) => {
+          const enabled = Boolean(nextVal);
+          setPlayWithTranslation(enabled);
+          playWithTranslationRef.current = enabled;
+          try {
+            await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, enabled ? 'true' : 'false');
           } catch (_) {}
         }}
         playbackRate={playbackRate}

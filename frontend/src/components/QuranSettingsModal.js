@@ -46,6 +46,8 @@ export default function QuranSettingsModal({
   onUpdateSurahFontStyle,
   selectedReciter,
   onUpdateReciter,
+  playWithTranslation = false,
+  onUpdatePlayWithTranslation,
   playbackRate = 1.0,
   onUpdatePlaybackRate,
   selectedTranslations = ['en.sahih'],
@@ -288,6 +290,41 @@ export default function QuranSettingsModal({
                   <Ionicons name="mic-outline" size={15} color="#1b6b3c" />
                   <Text style={styles.sectionTitle}>Reciter / Audio Translation</Text>
                 </View>
+
+                {typeof onUpdatePlayWithTranslation === 'function' && (
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        width: '100%',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 10,
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                      },
+                      playWithTranslation && styles.chipActive,
+                    ]}
+                    onPress={() => onUpdatePlayWithTranslation(!playWithTranslation)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={[styles.chipText, playWithTranslation && styles.chipTextActive]}>
+                        Quran + Urdu Translation Audio: {playWithTranslation ? 'ON' : 'OFF'}
+                      </Text>
+                      <Text style={styles.reciterSubText} numberOfLines={2}>
+                        Plays Arabic Tilawat followed by Fateh Muhammad Jalandhari per Ayah
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={playWithTranslation ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={18}
+                      color={playWithTranslation ? '#1b6b3c' : '#888'}
+                    />
+                  </TouchableOpacity>
+                )}
+
                 <View style={styles.twoColGrid}>
                   {QURAN_RECITERS.map((reciter) => {
                     const isSelected = selectedReciter === reciter.id;

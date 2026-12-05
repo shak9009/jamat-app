@@ -31,7 +31,10 @@ import { SURAHS_LIST } from '../../data/quranData';
 import {
   DEFAULT_RECITER_ID,
   RECITER_STORAGE_KEY,
+  AUDIO_WITH_TRANSLATION_STORAGE_KEY,
   getAyahAudioUrlForReciter,
+  getArabicQariId,
+  getUrduTranslationAyahAudioUrl,
   getReciterById,
 } from '../../data/quranReciters';
 import {
@@ -98,6 +101,9 @@ function MushafScreenComponent({ route, navigation }) {
   const [showRomanEnglish, setShowRomanEnglish] = useState(false);
   const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
   const [selectedReciter, setSelectedReciter] = useState(DEFAULT_RECITER_ID);
+  const [playWithTranslation, setPlayWithTranslation] = useState(false);
+  const playWithTranslationRef = useRef(false);
+  const mushafPlayTargetRef = useRef(null);
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
 
@@ -126,6 +132,26 @@ function MushafScreenComponent({ route, navigation }) {
       if (status.metadata?.type === 'tafseer') return;
       setMushafAudioStatus(status);
       if (status.isEnded) {
+        const activeTarget = mushafPlayTargetRef.current;
+        if (
+          activeTarget &&
+          playWithTranslationRef.current &&
+          activeTarget.phase === 'arabic'
+        ) {
+          const urduUrl = getUrduTranslationAyahAudioUrl(
+            activeTarget.surahNum,
+            activeTarget.ayahNum
+          );
+          mushafPlayTargetRef.current = { ...activeTarget, phase: 'urdu' };
+          quranAudioService.play(urduUrl, {
+            surahNumber: activeTarget.surahNum,
+            surahName: activeTarget.surahName,
+            ayahNumber: activeTarget.ayahNum,
+            reciter: 'Fateh M. Jalandhari (Urdu)',
+          });
+          return;
+        }
+        mushafPlayTargetRef.current = null;
         setActiveAyahKey(null);
       }
     });
@@ -147,11 +173,12 @@ function MushafScreenComponent({ route, navigation }) {
 
   const loadPreferences = async () => {
     try {
-      const [sz, ff, sf, rec, taf, sc, rom] = await Promise.all([
+      const [sz, ff, sf, rec, withTrans, taf, sc, rom] = await Promise.all([
         AsyncStorage.getItem('quran_arabic_font_size'),
         AsyncStorage.getItem('quran_arabic_font_family'),
         AsyncStorage.getItem(SURAH_CALLIGRAPHY_STORAGE_KEY),
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
+        AsyncStorage.getItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
         AsyncStorage.getItem(QURAN_SCRIPT_STORAGE_KEY),
         AsyncStorage.getItem(ROMAN_ENGLISH_STORAGE_KEY),
@@ -163,6 +190,11 @@ function MushafScreenComponent({ route, navigation }) {
       if (ff && QURAN_FONTS.some((f) => f.fontFamily === ff)) setSelectedFont(ff);
       if (sf && SURAH_CALLIGRAPHY_FONTS.some((f) => f.id === sf)) setSurahFontStyle(sf);
       if (rec) setSelectedReciter(rec);
+      if (withTrans !== null) {
+        const enabled = withTrans === 'true';
+        setPlayWithTranslation(enabled);
+        playWithTranslationRef.current = enabled;
+      }
       if (taf) setTafseerEdition(taf);
       if (sc === 'uthmani' || sc === 'indopak') setScriptType(sc);
       if (rom !== null) setShowRomanEnglish(rom === 'true');
@@ -247,15 +279,20 @@ function MushafScreenComponent({ route, navigation }) {
 
   const handlePressAyah = (surahNum, ayahNum) => {
     const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNum));
-    const reciter = getReciterById(selectedReciter);
-    const audioUrl = getAyahAudioUrlForReciter(surahNum, ayahNum, selectedReciter);
+    const effectiveReciterId = playWithTranslationRef.current
+      ? getArabicQariId(selectedReciter)
+      : selectedReciter;
+    const reciter = getReciterById(effectiveReciterId);
+    const audioUrl = getAyahAudioUrlForReciter(surahNum, ayahNum, effectiveReciterId);
     const key = `${surahNum}:${ayahNum}`;
 
     setSelectedAyahAction({
       surahNum: Number(surahNum),
       ayahNum: Number(ayahNum),
       surahName: surahMeta?.englishName || `Surah ${surahNum}`,
-      reciterName: reciter.shortName,
+      reciterName: playWithTranslationRef.current
+        ? `${reciter.shortName} + Urdu (Jalandhari)`
+        : reciter.shortName,
       audioUrl,
       key,
     });
@@ -266,6 +303,15 @@ function MushafScreenComponent({ route, navigation }) {
     const { key, audioUrl, surahNum, surahName, ayahNum, reciterName } = selectedAyahAction;
     setSelectedAyahAction(null);
     setActiveAyahKey(key);
+    mushafPlayTargetRef.current = {
+      surahNum,
+      surahName,
+      ayahNum,
+      phase: 'arabic',
+    };
+    if (playWithTranslationRef.current) {
+      quranAudioService.preload([getUrduTranslationAyahAudioUrl(surahNum, ayahNum)]);
+    }
     quranAudioService.play(audioUrl, {
       surahNumber: surahNum,
       surahName,
@@ -283,6 +329,7 @@ function MushafScreenComponent({ route, navigation }) {
   };
 
   const handleStopMushafAudio = async () => {
+    mushafPlayTargetRef.current = null;
     await quranAudioService.stop();
     setActiveAyahKey(null);
     setMushafAudioStatus((prev) => ({
@@ -1019,6 +1066,15 @@ function MushafScreenComponent({ route, navigation }) {
           setSelectedReciter(recId);
           try {
             await AsyncStorage.setItem(RECITER_STORAGE_KEY, recId);
+          } catch (_) {}
+        }}
+        playWithTranslation={playWithTranslation}
+        onUpdatePlayWithTranslation={async (nextVal) => {
+          const enabled = Boolean(nextVal);
+          setPlayWithTranslation(enabled);
+          playWithTranslationRef.current = enabled;
+          try {
+            await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, enabled ? 'true' : 'false');
           } catch (_) {}
         }}
         playbackRate={playbackRate}

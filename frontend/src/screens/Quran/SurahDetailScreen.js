@@ -38,8 +38,11 @@ import {
   DEFAULT_RECITER_ID,
   RECITER_STORAGE_KEY,
   URDU_AUDIO_TRANSLATION_ID,
+  AUDIO_WITH_TRANSLATION_STORAGE_KEY,
   getAyahAudioUrlForReciter,
   getBismillahAudioUrlForReciter,
+  getArabicQariId,
+  getUrduTranslationAyahAudioUrl,
   getReciterById,
 } from '../../data/quranReciters';
 import {
@@ -97,6 +100,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [selectedTranslations, setSelectedTranslations] = useState(DEFAULT_TRANSLATIONS);
   const [loadingTranslations, setLoadingTranslations] = useState(false);
   const [selectedReciter, setSelectedReciter] = useState(DEFAULT_RECITER_ID);
+  const [playWithTranslation, setPlayWithTranslation] = useState(false);
+  const [playingAudioPhase, setPlayingAudioPhase] = useState('arabic');
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -128,6 +133,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const surahDataRef = useRef(null);
   const autoAdvanceRef = useRef(true);
   const selectedReciterRef = useRef(selectedReciter);
+  const playWithTranslationRef = useRef(playWithTranslation);
+  const playingAudioPhaseRef = useRef('arabic');
   const lastArabicReciterRef = useRef(DEFAULT_RECITER_ID);
   const flatListRef = useRef(null);
 
@@ -148,7 +155,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
     selectedReciterRef.current = selectedReciter;
   }, [selectedReciter]);
 
-  const activeReciter = getReciterById(selectedReciter);
+  useEffect(() => {
+    playWithTranslationRef.current = playWithTranslation;
+  }, [playWithTranslation]);
+
+  const activeReciter = getReciterById(
+    playWithTranslation ? getArabicQariId(selectedReciter) : selectedReciter
+  );
   const fullSurahAudioUrl = getSurahAudioUrl(surahNumber, selectedReciter);
   const isFullSurahPlaying = audioStatus.url === fullSurahAudioUrl && audioStatus.isPlaying;
   const isFullSurahBuffering = audioStatus.url === fullSurahAudioUrl && audioStatus.isBuffering;
@@ -166,39 +179,61 @@ function SurahDetailScreenComponent({ route, navigation }) {
     }
   };
 
-  // Helper to get ayah audio URL for selected Qari
-  const getAyahAudioUrl = (ayah) => {
-    return getAyahAudioUrlForReciter(
-      surahNumber,
-      ayah?.numberInSurah || 1,
-      selectedReciterRef.current
-    );
+  // Helper to get ayah audio URL for selected Qari (or Urdu Jalandhari phase)
+  const getAyahAudioUrl = (ayah, phase = 'arabic') => {
+    const ayahNum = ayah?.numberInSurah || 1;
+    if (phase === 'urdu') {
+      return getUrduTranslationAyahAudioUrl(surahNumber, ayahNum);
+    }
+    const reciterId = playWithTranslationRef.current
+      ? getArabicQariId(selectedReciterRef.current)
+      : selectedReciterRef.current;
+    return getAyahAudioUrlForReciter(surahNumber, ayahNum, reciterId);
   };
 
-  // Play an ayah by object, scroll to it, and preload next 2 ayahs
-  const playAyah = async (ayah) => {
+  // Play an ayah by object (supporting Quran + Fateh Muhammad Jalandhari dual audio), scroll to it, and preload upcoming MP3s
+  const playAyah = async (ayah, phase = 'arabic') => {
     if (!ayah) return;
-    const reciterForTrack = getReciterById(selectedReciterRef.current);
-    const ayahAudioUrl = getAyahAudioUrl(ayah);
+    const activeArabicId = playWithTranslationRef.current
+      ? getArabicQariId(selectedReciterRef.current)
+      : selectedReciterRef.current;
+    const reciterForTrack = phase === 'urdu'
+      ? getReciterById(URDU_AUDIO_TRANSLATION_ID)
+      : getReciterById(activeArabicId);
+    const ayahAudioUrl = getAyahAudioUrl(ayah, phase);
     setPlayingAyahNumber(ayah.numberInSurah);
     playingAyahNumberRef.current = ayah.numberInSurah;
+    setPlayingAudioPhase(phase);
+    playingAudioPhaseRef.current = phase;
 
     const ayahs = surahDataRef.current?.ayahs || [];
     const idx = ayahs.findIndex((a) => a.numberInSurah === ayah.numberInSurah);
     if (idx !== -1) {
-      scrollAyahIntoView(idx);
+      if (phase === 'arabic') {
+        scrollAyahIntoView(idx);
+      }
       const preloadUrls = [];
-      if (idx + 1 < ayahs.length) preloadUrls.push(getAyahAudioUrl(ayahs[idx + 1]));
-      if (idx + 2 < ayahs.length) preloadUrls.push(getAyahAudioUrl(ayahs[idx + 2]));
+      if (phase === 'arabic' && playWithTranslationRef.current) {
+        preloadUrls.push(getAyahAudioUrl(ayah, 'urdu'));
+        if (idx + 1 < ayahs.length) preloadUrls.push(getAyahAudioUrl(ayahs[idx + 1], 'arabic'));
+      } else {
+        if (idx + 1 < ayahs.length) preloadUrls.push(getAyahAudioUrl(ayahs[idx + 1], 'arabic'));
+        if (idx + 2 < ayahs.length) preloadUrls.push(getAyahAudioUrl(ayahs[idx + 2], 'arabic'));
+      }
       if (preloadUrls.length) quranAudioService.preload(preloadUrls);
     }
+
+    const reciterLabel = phase === 'urdu'
+      ? 'Fateh M. Jalandhari (Urdu)'
+      : (playWithTranslationRef.current ? `${reciterForTrack.shortName} + Urdu` : reciterForTrack.shortName);
 
     await quranAudioService.play(ayahAudioUrl, {
       surahNumber,
       surahName,
       ayahNumber: ayah.numberInSurah,
       ayahText: ayah.text,
-      reciter: reciterForTrack.shortName,
+      phase,
+      reciter: reciterLabel,
     });
   };
 
@@ -283,8 +318,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
         setSurahFontStyle(savedCalligraphy);
       }
 
-      const [savedReciter, savedTafseer, savedMistakes, savedRate, savedScript, savedRoman, savedFavs] = await Promise.all([
+      const [savedReciter, savedWithTrans, savedTafseer, savedMistakes, savedRate, savedScript, savedRoman, savedFavs] = await Promise.all([
         AsyncStorage.getItem(RECITER_STORAGE_KEY),
+        AsyncStorage.getItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY),
         AsyncStorage.getItem(TAFSEER_EDITION_STORAGE_KEY),
         loadHifzMistakes(),
         quranAudioService.loadSavedPlaybackRate(),
@@ -299,6 +335,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
         if (savedReciter !== URDU_AUDIO_TRANSLATION_ID) {
           lastArabicReciterRef.current = savedReciter;
         }
+      }
+      if (savedWithTrans !== null) {
+        const enabled = savedWithTrans === 'true';
+        setPlayWithTranslation(enabled);
+        playWithTranslationRef.current = enabled;
       }
       if (savedTafseer) setTafseerEdition(savedTafseer);
       if (savedMistakes) setMistakesState(savedMistakes);
@@ -595,19 +636,27 @@ function SurahDetailScreenComponent({ route, navigation }) {
         }
         setAudioStatus(status);
 
-        // When current ayah recitation ends, automatically advance to next ayah
+        // When current ayah recitation ends, play Urdu translation next (if enabled) or advance to next ayah
         if (status.isEnded) {
           const currentAyahNum = playingAyahNumberRef.current;
           const currentSurah = surahDataRef.current;
 
-          if (currentAyahNum !== null && currentSurah?.ayahs && autoAdvanceRef.current) {
+          if (currentAyahNum !== null && currentSurah?.ayahs) {
             const currentIndex = currentSurah.ayahs.findIndex(
               (a) => a.numberInSurah === currentAyahNum
             );
 
-            if (currentIndex !== -1 && currentIndex + 1 < currentSurah.ayahs.length) {
+            if (playWithTranslationRef.current && playingAudioPhaseRef.current === 'arabic') {
+              const currentAyah = currentIndex !== -1 ? currentSurah.ayahs[currentIndex] : null;
+              if (currentAyah) {
+                playAyah(currentAyah, 'urdu');
+                return;
+              }
+            }
+
+            if (autoAdvanceRef.current && currentIndex !== -1 && currentIndex + 1 < currentSurah.ayahs.length) {
               const nextAyah = currentSurah.ayahs[currentIndex + 1];
-              playAyah(nextAyah);
+              playAyah(nextAyah, 'arabic');
               return;
             }
           }
@@ -615,6 +664,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
           // Surah ended or not in auto-advance ayah mode
           setPlayingAyahNumber(null);
           playingAyahNumberRef.current = null;
+          setPlayingAudioPhase('arabic');
+          playingAudioPhaseRef.current = 'arabic';
         }
       }
     });
@@ -673,19 +724,50 @@ function SurahDetailScreenComponent({ route, navigation }) {
     }
   };
 
+  const updatePlayWithTranslation = async (nextEnabled, startIfIdle = false) => {
+    const enabled = Boolean(nextEnabled);
+    setPlayWithTranslation(enabled);
+    playWithTranslationRef.current = enabled;
+    try {
+      await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch (_) {}
+
+    if (enabled && !selectedTranslations.includes('ur.jalandhry')) {
+      toggleTranslation('ur.jalandhry').catch(() => {});
+    }
+
+    const ayahs = surahDataRef.current?.ayahs || [];
+    if (enabled && isFullSurahPlaying && ayahs.length > 0) {
+      await playAyah(ayahs[0], 'arabic');
+      return;
+    }
+
+    const currentAyahNum = playingAyahNumberRef.current;
+    if (currentAyahNum !== null) {
+      if (!enabled && playingAudioPhaseRef.current === 'urdu') {
+        const targetAyah = ayahs.find((a) => a.numberInSurah === currentAyahNum);
+        if (targetAyah) {
+          await playAyah(targetAyah, 'arabic');
+        }
+      }
+      return;
+    }
+
+    if (startIfIdle && enabled && ayahs.length > 0) {
+      await playAyah(ayahs[0], 'arabic');
+    }
+  };
+
   const handleToggleUrduAudio = async () => {
-    const isUrduActive = selectedReciter === URDU_AUDIO_TRANSLATION_ID;
-    const nextId = isUrduActive
-      ? (lastArabicReciterRef.current || DEFAULT_RECITER_ID)
-      : URDU_AUDIO_TRANSLATION_ID;
-    await switchAudioReciter(nextId, !isUrduActive);
+    const nextEnabled = !playWithTranslationRef.current;
+    await updatePlayWithTranslation(nextEnabled, nextEnabled);
     Toast.show({
       type: 'success',
-      text1: isUrduActive ? 'Arabic Qari Selected' : 'Urdu Audio Translation',
-      text2: isUrduActive
-        ? `Reciter: ${getReciterById(nextId).shortName}`
-        : 'Fateh Muhammad Jalandhari (Urdu Audio)',
-      visibilityTime: 2200,
+      text1: nextEnabled ? 'Quran + Urdu Audio ON' : 'Quran + Urdu Audio OFF',
+      text2: nextEnabled
+        ? 'Plays Arabic Tilawat + Fateh Muhammad Jalandhari per Ayah'
+        : `Playing ${activeReciter.shortName} only`,
+      visibilityTime: 2400,
     });
   };
 
@@ -693,9 +775,24 @@ function SurahDetailScreenComponent({ route, navigation }) {
     await quranAudioService.stop();
     setPlayingAyahNumber(null);
     playingAyahNumberRef.current = null;
+    setPlayingAudioPhase('arabic');
+    playingAudioPhaseRef.current = 'arabic';
   };
 
   const handleToggleFullSurahAudio = async () => {
+    if (playWithTranslationRef.current) {
+      const ayahs = surahDataRef.current?.ayahs || [];
+      if (playingAyahNumber !== null) {
+        if (audioStatus.isPlaying) {
+          await quranAudioService.pause();
+        } else {
+          await quranAudioService.resume();
+        }
+      } else if (ayahs.length > 0) {
+        await playAyah(ayahs[0], 'arabic');
+      }
+      return;
+    }
     if (isFullSurahPlaying) {
       await quranAudioService.pause();
     } else if (audioStatus.url === fullSurahAudioUrl && !audioStatus.isPlaying) {
@@ -1261,24 +1358,24 @@ function SurahDetailScreenComponent({ route, navigation }) {
           <TouchableOpacity
             style={[
               styles.urduAudioBtn,
-              selectedReciter === URDU_AUDIO_TRANSLATION_ID && styles.urduAudioBtnActive,
+              playWithTranslation && styles.urduAudioBtnActive,
             ]}
             onPress={handleToggleUrduAudio}
             activeOpacity={0.8}
           >
             <Ionicons
-              name={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? 'volume-high' : 'language-outline'}
+              name={playWithTranslation ? 'volume-high' : 'language-outline'}
               size={14}
-              color={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#ffffff' : '#1b6b3c'}
+              color={playWithTranslation ? '#ffffff' : '#1b6b3c'}
             />
             <Text
               style={[
                 styles.urduAudioBtnText,
-                selectedReciter === URDU_AUDIO_TRANSLATION_ID && { color: '#ffffff' },
+                playWithTranslation && { color: '#ffffff' },
               ]}
               numberOfLines={1}
             >
-              {selectedReciter === URDU_AUDIO_TRANSLATION_ID ? 'Urdu ON' : 'Urdu Audio'}
+              {playWithTranslation ? 'Quran+Urdu ON' : '+ Urdu Audio'}
             </Text>
           </TouchableOpacity>
 
@@ -1354,11 +1451,13 @@ return (
               <Text style={styles.playerSubtitle} numberOfLines={1}>
                 {playingAyahNumber !== null
                   ? audioStatus.isPlaying
-                    ? `Reciting ${activeReciter.shortName} • Ayah ${playingAyahNumber} (${playbackRate}x)`
+                    ? (playingAudioPhase === 'urdu'
+                      ? `Urdu (Jalandhari) • Ayah ${playingAyahNumber} (${playbackRate}x)`
+                      : `Reciting ${activeReciter.shortName}${playWithTranslation ? ' + Urdu' : ''} • Ayah ${playingAyahNumber} (${playbackRate}x)`)
                     : `Ayah ${playingAyahNumber} paused • ${activeReciter.shortName}`
                   : isFullSurahPlaying
                     ? `Playing ${activeReciter.shortName} (${playbackRate}x)`
-                    : `${activeReciter.name} • ${playbackRate}x`}
+                    : `${activeReciter.name}${playWithTranslation ? ' + Urdu (Jalandhari)' : ''} • ${playbackRate}x`}
               </Text>
           </View>
         </View>
@@ -2002,6 +2101,8 @@ return (
       onUpdateReciter={async (recId) => {
         await switchAudioReciter(recId, false);
       }}
+      playWithTranslation={playWithTranslation}
+      onUpdatePlayWithTranslation={(nextVal) => updatePlayWithTranslation(nextVal, false)}
       playbackRate={playbackRate}
       onUpdatePlaybackRate={async (spd) => {
         setPlaybackRate(spd);

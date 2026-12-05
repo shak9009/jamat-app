@@ -6,6 +6,7 @@
 export const RECITER_STORAGE_KEY = 'quran_selected_reciter';
 export const DEFAULT_RECITER_ID = 'alafasy';
 export const URDU_AUDIO_TRANSLATION_ID = 'ur_jalandhari';
+export const AUDIO_WITH_TRANSLATION_STORAGE_KEY = 'quran_audio_with_translation_v1';
 
 const pad3 = (n) => String(parseInt(n, 10) || 1).padStart(3, '0');
 
@@ -152,4 +153,12 @@ export function getSurahAudioUrlForReciter(surahNumber, reciterId = DEFAULT_RECI
 
 export function getBismillahAudioUrlForReciter(reciterId = DEFAULT_RECITER_ID) {
   return getAyahAudioUrlForReciter(1, 1, reciterId);
+}
+
+export function getArabicQariId(reciterId = DEFAULT_RECITER_ID) {
+  return reciterId && reciterId !== URDU_AUDIO_TRANSLATION_ID ? reciterId : DEFAULT_RECITER_ID;
+}
+
+export function getUrduTranslationAyahAudioUrl(surahNumber, ayahInSurah) {
+  return `https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps/${pad3(surahNumber)}${pad3(ayahInSurah)}.mp3`;
 }
