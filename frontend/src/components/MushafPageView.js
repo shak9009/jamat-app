@@ -392,6 +392,9 @@ export default function MushafPageView({
 
   const renderPackedLine = (packedLine, lineKey) => {
     const { tokens } = packedLine;
+    const isFatihahLine =
+      tokens.length > 0 && tokens.every((t) => Number(t.surahNumber) === 1);
+    const lineTextAlign = isFatihahLine ? 'center' : 'right';
     const measuredFont = lineFitSizes[lineKey];
     const effectiveLineFontSize = measuredFont
       ? Math.min(effectiveBaseFontSize, measuredFont)
@@ -431,6 +434,7 @@ export default function MushafPageView({
               fontFamily: effectiveFont,
               fontSize: effectiveLineFontSize,
               lineHeight: effectiveLineHeight,
+              textAlign: lineTextAlign,
             },
           ]}
         >
@@ -527,7 +531,11 @@ export default function MushafPageView({
             );
           })}
         </Text>
-        {!!romanLine && <Text style={styles.romanLineText}>{romanLine}</Text>}
+        {!!romanLine && (
+          <Text style={[styles.romanLineText, { textAlign: lineTextAlign }]}>
+            {romanLine}
+          </Text>
+        )}
       </View>
     );
   };

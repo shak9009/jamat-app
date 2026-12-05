@@ -133,7 +133,7 @@ export default StyleSheet.create({
   },
   unifiedLineText: {
     width: '100%',
-    textAlign: 'center',
+    textAlign: 'right',
     writingDirection: 'rtl',
     color: '#111827',
     includeFontPadding: true,
@@ -145,7 +145,7 @@ export default StyleSheet.create({
     lineHeight: 16,
     color: '#1b6b3c',
     fontStyle: 'italic',
-    textAlign: 'center',
+    textAlign: 'right',
     marginTop: 1,
     marginBottom: 3,
   },
