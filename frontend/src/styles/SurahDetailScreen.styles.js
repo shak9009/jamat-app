@@ -447,6 +447,27 @@ export default StyleSheet.create({
     borderWidth: 1,
     borderColor: '#c9e2d2',
   },
+  urduAudioBtn: {
+    flex: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#eef6f0',
+    borderWidth: 1,
+    borderColor: '#b7dfc5',
+  },
+  urduAudioBtnActive: {
+    backgroundColor: '#1b6b3c',
+    borderColor: '#1b6b3c',
+  },
+  urduAudioBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1b6b3c',
+  },
   mistakeCountBtn: {
     flex: 1.05,
     flexDirection: 'row',

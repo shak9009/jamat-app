@@ -281,12 +281,12 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 5. Reciter / Qari */}
+            {/* 5. Reciter / Qari & Audio Translation */}
             {typeof onUpdateReciter === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
                   <Ionicons name="mic-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Reciter (Qari)</Text>
+                  <Text style={styles.sectionTitle}>Reciter / Audio Translation</Text>
                 </View>
                 <View style={styles.twoColGrid}>
                   {QURAN_RECITERS.map((reciter) => {

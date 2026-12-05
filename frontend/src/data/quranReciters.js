@@ -5,6 +5,7 @@
 
 export const RECITER_STORAGE_KEY = 'quran_selected_reciter';
 export const DEFAULT_RECITER_ID = 'alafasy';
+export const URDU_AUDIO_TRANSLATION_ID = 'ur_jalandhari';
 
 const pad3 = (n) => String(parseInt(n, 10) || 1).padStart(3, '0');
 
@@ -19,6 +20,20 @@ export const QURAN_RECITERS = [
       `https://verses.quran.com/Alafasy/mp3/${pad3(surah)}${pad3(ayahInSurah)}.mp3`,
     getSurahUrl: (surah) =>
       `https://download.quranicaudio.com/qdc/mishari_al_afasy/murattal/${parseInt(surah, 10) || 1}.mp3`,
+  },
+  {
+    id: URDU_AUDIO_TRANSLATION_ID,
+    name: 'Fateh Muhammad Jalandhari (Urdu Audio)',
+    shortName: 'Urdu (Jalandhari)',
+    arabicName: 'اردو ترجمہ: فتح محمد جالندھری',
+    style: 'Urdu Audio Translation',
+    isTranslationAudio: true,
+    getAyahUrl: (surah, ayahInSurah) =>
+      `https://everyayah.com/data/translations/urdu_shamshad_ali_khan_46kbps/${pad3(surah)}${pad3(ayahInSurah)}.mp3`,
+    getSurahUrl: (surah) =>
+      `https://archive.org/download/urdu-quran-fateh-mohammed-jalandari/${encodeURIComponent(
+        `${pad3(surah)} Urdu Quran (www.alqurantranslation.com).mp3`
+      )}`,
   },
   {
     id: 'sudais',

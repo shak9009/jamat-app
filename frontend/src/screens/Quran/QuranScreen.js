@@ -37,6 +37,7 @@ import {
 import {
   DEFAULT_RECITER_ID,
   RECITER_STORAGE_KEY,
+  URDU_AUDIO_TRANSLATION_ID,
   getReciterById,
 } from '../../data/quranReciters';
 import {
@@ -281,6 +282,7 @@ function QuranScreenComponent({ navigation }) {
   const [lastRead, setLastRead] = useState(null);
   const [surahFontStyle, setSurahFontStyle] = useState(DEFAULT_SURAH_CALLIGRAPHY_FONT);
   const [selectedReciter, setSelectedReciter] = useState(DEFAULT_RECITER_ID);
+  const lastArabicReciterRef = React.useRef(DEFAULT_RECITER_ID);
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [selectedFont, setSelectedFont] = useState(DEFAULT_QURAN_FONT);
@@ -682,6 +684,78 @@ function QuranScreenComponent({ navigation }) {
           <Ionicons name="settings-outline" size={18} color="#1b6b3c" />
         </TouchableOpacity>
       </View>
+
+      {/* Quick Audio Mode Strip: Fateh Muhammad Jalandhari Urdu Audio Translation */}
+      <TouchableOpacity
+        style={[
+          styles.lastReadPill,
+          {
+            marginTop: 8,
+            paddingVertical: 9,
+            backgroundColor: selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#1b6b3c' : '#eef6f0',
+            borderColor: selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#1b6b3c' : '#c9e2d2',
+          },
+        ]}
+        onPress={async () => {
+          const isUrdu = selectedReciter === URDU_AUDIO_TRANSLATION_ID;
+          if (!isUrdu && selectedReciter) {
+            lastArabicReciterRef.current = selectedReciter;
+          }
+          const nextId = isUrdu ? (lastArabicReciterRef.current || DEFAULT_RECITER_ID) : URDU_AUDIO_TRANSLATION_ID;
+          setSelectedReciter(nextId);
+          try {
+            await AsyncStorage.setItem(RECITER_STORAGE_KEY, nextId);
+          } catch (_) {}
+          if (audioStatus.url) {
+            await quranAudioService.stop();
+          }
+        }}
+        activeOpacity={0.8}
+      >
+        <View
+          style={[
+            styles.lastReadIconCircle,
+            selectedReciter === URDU_AUDIO_TRANSLATION_ID && { backgroundColor: 'rgba(255,255,255,0.2)' },
+          ]}
+        >
+          <Ionicons
+            name={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? 'volume-high' : 'language-outline'}
+            size={15}
+            color={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#ffffff' : '#1b6b3c'}
+          />
+        </View>
+        <View style={{ flex: 1, marginLeft: 10 }}>
+          <Text
+            style={[
+              styles.lastReadText,
+              { fontSize: 12.5 },
+              selectedReciter === URDU_AUDIO_TRANSLATION_ID && { color: '#ffffff' },
+            ]}
+            numberOfLines={1}
+          >
+            {selectedReciter === URDU_AUDIO_TRANSLATION_ID
+              ? 'Audio: Fateh Muhammad Jalandhari (Urdu ON)'
+              : 'Listen Urdu Audio: Fateh Muhammad Jalandhari'}
+          </Text>
+          <Text
+            style={[
+              styles.lastReadLabel,
+              { marginTop: 1 },
+              selectedReciter === URDU_AUDIO_TRANSLATION_ID && { color: '#d9f2e1' },
+            ]}
+            numberOfLines={1}
+          >
+            {selectedReciter === URDU_AUDIO_TRANSLATION_ID
+              ? 'Tap Play on any Surah or Ayah • Tap here for Arabic Qari'
+              : `Current Audio: ${getReciterById(selectedReciter).shortName} • Tap to switch`}
+          </Text>
+        </View>
+        <Ionicons
+          name={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? 'checkmark-circle' : 'swap-horizontal'}
+          size={18}
+          color={selectedReciter === URDU_AUDIO_TRANSLATION_ID ? '#ffd700' : '#1b6b3c'}
+        />
+      </TouchableOpacity>
 
       {/* Filter Tabs */}
       <View style={styles.filtersContainer}>
