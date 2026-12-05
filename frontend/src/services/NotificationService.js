@@ -8,11 +8,12 @@ import {
 import { supabase } from '../config/supabaseClient';
 
 let Notifications = null;
-// Android 8+ caches NotificationChannel sound permanently by ID; bump channel ID from legacy 'azan_alerts'
-const LEGACY_CHANNEL_ID = 'azan_alerts';
-const CHANNEL_ID = 'azan_alerts_v2';
+// Android 8+ caches NotificationChannel sound permanently by ID; bump channel ID from legacy channels
+const LEGACY_CHANNEL_IDS = ['azan_alerts', 'azan_alerts_v2'];
+const CHANNEL_ID = 'azan_alerts_v3';
 const AZAN_SOUND_FILE = 'azan.mp3';
 const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
+const STALE_RESPONSE_WINDOW_MS = 15 * 60 * 1000;
 
 let scheduleQueue = Promise.resolve(false);
 
@@ -22,13 +23,17 @@ async function getNotifications() {
     Notifications = await import('expo-notifications');
     if (Notifications && typeof Notifications.setNotificationHandler === 'function') {
       Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldShowAlert: true,
-          shouldShowBanner: true,
-          shouldShowList: true,
-          shouldPlaySound: true,
-          shouldSetBadge: false,
-        }),
+        handleNotification: async (notification) => {
+          const isAzan = notification?.request?.content?.data?.type === 'azan_alert';
+          return {
+            shouldShowAlert: true,
+            shouldShowBanner: true,
+            shouldShowList: true,
+            // Foreground Azan triggers in-app expo-audio playback directly so avoid overlapping OS sound
+            shouldPlaySound: !isAzan,
+            shouldSetBadge: false,
+          };
+        },
       });
     }
   } catch (e) {
@@ -73,9 +78,13 @@ export const setupNotificationChannel = async () => {
       const notif = await getNotifications();
       if (!notif || !notif.setNotificationChannelAsync) return;
 
-      // Clean up old channel locked to 'default' system beep
+      // Clean up legacy channels locked to older sound/audio attributes
       if (typeof notif.deleteNotificationChannelAsync === 'function') {
-        await notif.deleteNotificationChannelAsync(LEGACY_CHANNEL_ID).catch(() => {});
+        await Promise.all(
+          LEGACY_CHANNEL_IDS.map((legacyId) =>
+            notif.deleteNotificationChannelAsync(legacyId).catch(() => {})
+          )
+        );
       }
 
       await notif.setNotificationChannelAsync(CHANNEL_ID, {
@@ -86,7 +95,7 @@ export const setupNotificationChannel = async () => {
         lightColor: '#0a3d1f',
         sound: AZAN_SOUND_FILE,
         audioAttributes: {
-          usage: notif.AndroidAudioUsage?.ALARM ?? 4,
+          usage: notif.AndroidAudioUsage?.NOTIFICATION ?? 5,
           contentType: notif.AndroidAudioContentType?.SONIFICATION ?? 4,
         },
         enableVibrate: true,
@@ -359,7 +368,11 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
       if (typeof notif.getLastNotificationResponseAsync === 'function') {
         try {
           const lastResponse = await notif.getLastNotificationResponseAsync();
-          const alertData = extractAlert(lastResponse?.notification);
+          const notifDateMs = lastResponse?.notification?.date
+            ? Number(lastResponse.notification.date) * (lastResponse.notification.date < 1e12 ? 1000 : 1)
+            : null;
+          const isRecent = !notifDateMs || (Date.now() - notifDateMs <= STALE_RESPONSE_WINDOW_MS);
+          const alertData = isRecent ? extractAlert(lastResponse?.notification) : null;
           if (active && alertData) {
             if (alertData.notificationId) {
               dismissAzanNotifications(alertData.notificationId);

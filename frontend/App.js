@@ -12,6 +12,7 @@ import ErrorBoundary from './src/components/ErrorBoundary';
 import GlobalAzanFloatingBanner from './src/components/GlobalAzanFloatingBanner';
 import { AzanAlertPopup } from './src/components/AzanAlertModal';
 import { subscribeAzanNotificationEvents } from './src/services/NotificationService';
+import { playAzanSound, isAzanAudioPlaying, getAzanAlertEnabled } from './src/services/AzanAlertService';
 
 import Toast from 'react-native-toast-message';
 
@@ -68,9 +69,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = subscribeAzanNotificationEvents((alertData) => {
-      if (alertData) {
-        setActiveAzanAlert(alertData);
+    const unsubscribe = subscribeAzanNotificationEvents(async (alertData) => {
+      if (!alertData) return;
+      setActiveAzanAlert(alertData);
+      try {
+        const enabled = await getAzanAlertEnabled();
+        if (enabled && !isAzanAudioPlaying()) {
+          await playAzanSound();
+        }
+      } catch (err) {
+        console.warn('[Azan] Failed to start Azan playback:', err?.message);
       }
     });
     return unsubscribe;

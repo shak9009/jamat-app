@@ -4,6 +4,7 @@ import styles from '../../styles/ManageRequestsScreen.styles';
 import { supabase } from '../../config/supabaseClient';
 
 import { API_URL } from '../../config/apiConfig';
+import { parseRequestDetails } from '../../utils/requestFormatters';
 
 export default function ManageRequestsScreen() {
   const [requests, setRequests] = useState([]);
@@ -85,37 +86,52 @@ export default function ManageRequestsScreen() {
     }
   };
 
-  const renderItem = ({ item }) => (
-    <View style={styles.card}>
-      <Text style={styles.dateText}>{item.created_at || item.createdAt ? new Date(item.created_at || item.createdAt).toLocaleString() : 'Unknown Date'}</Text>
-      <Text style={styles.userText}>From: {item.users?.name || 'Unknown'} ({item.users?.phone || 'No Phone'})</Text>
-      
-      <View style={styles.messageBox}>
-        <Text style={styles.messageText}>{item.message}</Text>
+  const renderItem = ({ item }) => {
+    const details = parseRequestDetails(item.message);
+    return (
+      <View style={styles.card}>
+        <Text style={styles.dateText}>{item.created_at || item.createdAt ? new Date(item.created_at || item.createdAt).toLocaleString() : 'Unknown Date'}</Text>
+        <Text style={styles.userText}>From: {item.users?.name || details.payload?.name || 'Unknown'} ({item.users?.phone || details.payload?.phone || 'No Phone'})</Text>
+        
+        <View style={styles.messageBox}>
+          {details.header ? (
+            <Text style={styles.detailHeader}>{details.header}</Text>
+          ) : null}
+          {details.fields.length > 0 ? (
+            details.fields.map((field) => (
+              <View key={field.key} style={styles.detailRow}>
+                <Text style={styles.detailLabel}>{field.label}:</Text>
+                <Text style={styles.detailValue}>{field.value}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.messageText}>{details.plainText}</Text>
+          )}
+        </View>
+
+        {item.image_url && (
+          <TouchableOpacity onPress={() => setSelectedImage(item.image_url)}>
+            <Image source={{ uri: item.image_url }} style={styles.requestImage} />
+          </TouchableOpacity>
+        )}
+
+        {tab === 'pending' ? (
+          <View style={styles.actionRow}>
+            <TouchableOpacity style={styles.resolveBtn} onPress={() => handleUpdateStatus(item, 'resolved')}>
+              <Text style={styles.btnText}>Mark as Resolved</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.rejectBtn} onPress={() => handleUpdateStatus(item, 'rejected')}>
+              <Text style={styles.btnText}>Reject</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.statusBadge}>
+            <Text style={styles.statusText}>Status: {item.status.toUpperCase()}</Text>
+          </View>
+        )}
       </View>
-
-      {item.image_url && (
-        <TouchableOpacity onPress={() => setSelectedImage(item.image_url)}>
-          <Image source={{ uri: item.image_url }} style={styles.requestImage} />
-        </TouchableOpacity>
-      )}
-
-      {tab === 'pending' ? (
-        <View style={styles.actionRow}>
-          <TouchableOpacity style={styles.resolveBtn} onPress={() => handleUpdateStatus(item, 'resolved')}>
-            <Text style={styles.btnText}>Mark as Resolved</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.rejectBtn} onPress={() => handleUpdateStatus(item, 'rejected')}>
-            <Text style={styles.btnText}>Reject</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={styles.statusBadge}>
-          <Text style={styles.statusText}>Status: {item.status.toUpperCase()}</Text>
-        </View>
-      )}
-    </View>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>

@@ -12,6 +12,7 @@ import * as Sharing from 'expo-sharing';
 import AdminAnalyticsChart from '../../components/AdminAnalyticsChart';
 import { downloadUsersExcelFile } from '../../services/excelExportService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
+import { parseRequestDetails } from '../../utils/requestFormatters';
 
 export default function MasterAdminDashboardScreen({ navigation }) {
   const { logout, user } = useAuth();
@@ -197,7 +198,8 @@ export default function MasterAdminDashboardScreen({ navigation }) {
 
   const handleApproveAdmin = async (reqId, payloadString) => {
     try {
-      const payload = JSON.parse(payloadString);
+      const payload = parseRequestDetails(payloadString).payload;
+      if (!payload) throw new Error("Request details could not be parsed");
       if (!payload.user_id) throw new Error("User ID not found in request payload");
       if (!payload.masjidId) throw new Error("Masjid ID not found in request payload");
 
@@ -437,40 +439,40 @@ export default function MasterAdminDashboardScreen({ navigation }) {
                         {req.request_type === 'become_admin' ? (
                           <>
                             {(() => {
-                               try {
-                                 const p = JSON.parse(req.message);
-                                 return (
-                                   <View style={styles.reqDataGrid}>
-                                     <View style={styles.reqRow}>
-                                       <Ionicons name="person" size={16} color="#7f8c8d" />
-                                       <Text style={styles.reqLabel}>Name:</Text>
-                                       <Text style={styles.reqValue}>{p.name}</Text>
-                                     </View>
-                                     <View style={styles.reqRow}>
-                                       <Ionicons name="call" size={16} color="#7f8c8d" />
-                                       <Text style={styles.reqLabel}>Phone:</Text>
-                                       <Text style={styles.reqValue}>{req.phone}</Text>
-                                     </View>
-                                     <View style={styles.reqRow}>
-                                       <Ionicons name="card" size={16} color="#7f8c8d" />
-                                       <Text style={styles.reqLabel}>Aadhar:</Text>
-                                       <Text style={styles.reqValue}>{p.aadhar}</Text>
-                                     </View>
-                                     <View style={styles.reqRow}>
-                                       <Ionicons name="moon" size={16} color="#7f8c8d" />
-                                       <Text style={styles.reqLabel}>Masjid:</Text>
-                                       <Text style={styles.reqValue}>{p.masjidName}</Text>
-                                     </View>
-                                     <View style={styles.reqRow}>
-                                       <Ionicons name="location" size={16} color="#7f8c8d" />
-                                       <Text style={styles.reqLabel}>Area:</Text>
-                                       <Text style={styles.reqValue}>{p.area}</Text>
-                                     </View>
-                                   </View>
-                                 );
-                               } catch (e) {
-                                 return <Text style={styles.requestMessage}>Error parsing request data</Text>;
-                               }
+                              const parsed = parseRequestDetails(req.message);
+                              const p = parsed.payload;
+                              if (p) {
+                                return (
+                                  <View style={styles.reqDataGrid}>
+                                    <View style={styles.reqRow}>
+                                      <Ionicons name="person" size={16} color="#7f8c8d" />
+                                      <Text style={styles.reqLabel}>Name:</Text>
+                                      <Text style={styles.reqValue}>{p.name || 'N/A'}</Text>
+                                    </View>
+                                    <View style={styles.reqRow}>
+                                      <Ionicons name="call" size={16} color="#7f8c8d" />
+                                      <Text style={styles.reqLabel}>Phone:</Text>
+                                      <Text style={styles.reqValue}>{p.phone || req.phone || 'N/A'}</Text>
+                                    </View>
+                                    <View style={styles.reqRow}>
+                                      <Ionicons name="card" size={16} color="#7f8c8d" />
+                                      <Text style={styles.reqLabel}>Aadhar:</Text>
+                                      <Text style={styles.reqValue}>{p.aadhar || p.aadhaar || 'N/A'}</Text>
+                                    </View>
+                                    <View style={styles.reqRow}>
+                                      <Ionicons name="moon" size={16} color="#7f8c8d" />
+                                      <Text style={styles.reqLabel}>Masjid:</Text>
+                                      <Text style={styles.reqValue}>{p.masjidName || 'N/A'}</Text>
+                                    </View>
+                                    <View style={styles.reqRow}>
+                                      <Ionicons name="location" size={16} color="#7f8c8d" />
+                                      <Text style={styles.reqLabel}>Area:</Text>
+                                      <Text style={styles.reqValue}>{p.area || p.address || 'N/A'}</Text>
+                                    </View>
+                                  </View>
+                                );
+                              }
+                              return <Text style={styles.requestMessage}>{parsed.plainText}</Text>;
                             })()}
                             {req.photo_url && (
                                <View style={styles.imageContainer}>
@@ -490,7 +492,7 @@ export default function MasterAdminDashboardScreen({ navigation }) {
                             </View>
                             {req.message && (
                               <View style={styles.messageBox}>
-                                <Text style={styles.requestMessage} numberOfLines={3}>"{req.message}"</Text>
+                                <Text style={styles.requestMessage} numberOfLines={4}>{parseRequestDetails(req.message).plainText}</Text>
                               </View>
                             )}
                           </View>
@@ -589,7 +591,9 @@ export default function MasterAdminDashboardScreen({ navigation }) {
               
               <View style={styles.originalMessageWrapper}>
                 <Text style={styles.originalMessageLabel}>Message:</Text>
-                <Text style={styles.originalMessageText}>{replyModalData?.message || 'No message provided.'}</Text>
+                <Text style={styles.originalMessageText}>
+                  {replyModalData?.message ? parseRequestDetails(replyModalData.message).plainText : 'No message provided.'}
+                </Text>
               </View>
 
               <TextInput

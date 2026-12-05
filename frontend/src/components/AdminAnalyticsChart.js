@@ -35,34 +35,37 @@ export default function AdminAnalyticsChart({
   const totalMasterAdmins = stats.masterAdmins || 0;
   const totalAccounts = totalUsers + totalAdmins + totalMasterAdmins || 144;
 
-  // 1. Process Monthly Registration Data (Past 6 Months)
+  // 1. Process Monthly Registration Data (Rolling Past 6 Months ending with current month)
   const monthlyData = useMemo(() => {
-    const months = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
-    // Count from actual usersList if provided
-    const counts = { May: 0, Jun: 0, Jul: 0, Aug: 0, Sep: 0, Oct: 0 };
+    const now = new Date();
+    const slots = [];
+    const slotMap = {};
+
+    for (let offset = 5; offset >= 0; offset -= 1) {
+      const slotDate = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const year = slotDate.getFullYear();
+      const monthIndex = slotDate.getMonth();
+      const key = `${year}-${monthIndex}`;
+      const label = slotDate.toLocaleString('en-US', { month: 'short' });
+      const slot = { key, month: label, year, count: 0 };
+      slots.push(slot);
+      slotMap[key] = slot;
+    }
 
     if (usersList && usersList.length > 0) {
       usersList.forEach(u => {
         if (!u.created_at) return;
         const d = new Date(u.created_at);
-        const m = d.toLocaleString('en-US', { month: 'short' });
-        if (counts[m] !== undefined) {
-          counts[m] += 1;
-        } else {
-          counts['Oct'] = (counts['Oct'] || 0) + 1;
+        if (Number.isNaN(d.getTime())) return;
+        const key = `${d.getFullYear()}-${d.getMonth()}`;
+        if (slotMap[key]) {
+          slotMap[key].count += 1;
         }
       });
-    } else {
-      // Fallback matching real DB: Sep: 1, Oct: 143
-      counts['Sep'] = 1;
-      counts['Oct'] = Math.max(1, totalAccounts - 1);
     }
 
-    return months.map(name => ({
-      month: name,
-      count: counts[name] || 0,
-    }));
-  }, [usersList, totalAccounts]);
+    return slots;
+  }, [usersList]);
 
   // Peak month
   const peakMonth = useMemo(() => {
@@ -109,22 +112,23 @@ export default function AdminAnalyticsChart({
       usersList.forEach(u => {
         if (!u.created_at) return;
         const d = new Date(u.created_at);
+        if (Number.isNaN(d.getTime())) return;
         const dayName = d.toLocaleString('en-US', { weekday: 'short' });
         if (counts[dayName] !== undefined) {
           counts[dayName] += 1;
         }
       });
-    } else {
-      // Oct 1st was Thursday -> 142, Sep 28 was Monday -> 1, Oct 8 was Thursday -> 1
-      counts['Mon'] = 1;
-      counts['Thu'] = Math.max(1, totalAccounts - 1);
     }
 
     return days.map(day => ({
       day,
       count: counts[day] || 0,
     }));
-  }, [usersList, totalAccounts]);
+  }, [usersList]);
+
+  const peakDay = useMemo(() => {
+    return weeklyData.reduce((max, curr) => (curr.count > max.count ? curr : max), weeklyData[0]);
+  }, [weeklyData]);
 
   const maxWeeklyCount = Math.max(...weeklyData.map(d => d.count), 10);
 
@@ -290,13 +294,15 @@ export default function AdminAnalyticsChart({
       </View>
 
       {/* Highlight Card if selected */}
-      {selectedMonthIndex !== null && (
+      {selectedMonthIndex !== null && monthlyData[selectedMonthIndex] && (
         <View style={styles.selectedDetailCard}>
           <Ionicons name="calendar-outline" size={16} color="#1b6b3c" />
           <Text style={styles.selectedDetailText}>
-            <Text style={{ fontWeight: 'bold' }}>{monthlyData[selectedMonthIndex].month} 2026: </Text>
+            <Text style={{ fontWeight: 'bold' }}>
+              {monthlyData[selectedMonthIndex].month} {monthlyData[selectedMonthIndex].year}:{' '}
+            </Text>
             {monthlyData[selectedMonthIndex].count} users registered (
-            {((monthlyData[selectedMonthIndex].count / totalAccounts) * 100).toFixed(1)}% of total)
+            {totalAccounts > 0 ? ((monthlyData[selectedMonthIndex].count / totalAccounts) * 100).toFixed(1) : '0.0'}% of total)
           </Text>
         </View>
       )}
@@ -512,7 +518,9 @@ export default function AdminAnalyticsChart({
         <View style={styles.peakBadge}>
           <Ionicons name="flash" size={14} color="#1b6b3c" />
           <Text style={styles.peakBadgeText}>
-            Peak Influx: Thursday (142 registrations on Oct 1)
+            {peakDay && peakDay.count > 0
+              ? `Peak Day: ${peakDay.day} (${peakDay.count} registrations)`
+              : 'No registrations recorded yet'}
           </Text>
         </View>
       </View>
@@ -542,12 +550,16 @@ export default function AdminAnalyticsChart({
         </View>
         <View style={[styles.kpiCard, { borderColor: '#dcfce7', backgroundColor: '#f0fdf4' }]}>
           <Text style={[styles.kpiValue, { color: '#166534' }]}>
-            {monthlyData[monthlyData.length - 1]?.count || totalAccounts}
+            {monthlyData[monthlyData.length - 1]?.count ?? 0}
           </Text>
-          <Text style={[styles.kpiLabel, { color: '#15803d' }]}>Oct Additions</Text>
+          <Text style={[styles.kpiLabel, { color: '#15803d' }]}>
+            {monthlyData[monthlyData.length - 1]?.month || 'This Month'} Additions
+          </Text>
         </View>
         <View style={[styles.kpiCard, { borderColor: '#e0f2fe', backgroundColor: '#f0f9ff' }]}>
-          <Text style={[styles.kpiValue, { color: '#0369a1' }]}>98.6%</Text>
+          <Text style={[styles.kpiValue, { color: '#0369a1' }]}>
+            {totalAccounts > 0 ? ((totalUsers / totalAccounts) * 100).toFixed(1) : '0.0'}%
+          </Text>
           <Text style={[styles.kpiLabel, { color: '#0284c7' }]}>User Share</Text>
         </View>
       </View>
