@@ -32,6 +32,8 @@ import QuranScreen from '../screens/Quran/QuranScreen';
 import SurahDetailScreen from '../screens/Quran/SurahDetailScreen';
 import MushafScreen from '../screens/Quran/MushafScreen';
 import DuaScreen from '../screens/Dua/DuaScreen';
+import HadithBooksScreen from '../screens/Hadith/HadithBooksScreen';
+import HadithDetailScreen from '../screens/Hadith/HadithDetailScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -69,6 +71,8 @@ function UserFlow() {
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
       <Stack.Screen name="Mushaf" component={MushafScreen} />
       <Stack.Screen name="Dua" component={DuaScreen} />
+      <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
+      <Stack.Screen name="HadithDetail" component={HadithDetailScreen} />
     </Stack.Navigator>
   );
 }
@@ -91,6 +95,8 @@ function AdminFlow() {
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
       <Stack.Screen name="Mushaf" component={MushafScreen} />
       <Stack.Screen name="Dua" component={DuaScreen} />
+      <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
+      <Stack.Screen name="HadithDetail" component={HadithDetailScreen} />
     </Stack.Navigator>
   );
 }
@@ -115,6 +121,8 @@ function MasterAdminFlow() {
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
       <Stack.Screen name="Mushaf" component={MushafScreen} />
       <Stack.Screen name="Dua" component={DuaScreen} />
+      <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
+      <Stack.Screen name="HadithDetail" component={HadithDetailScreen} />
     </Stack.Navigator>
   );
 }

@@ -68,10 +68,19 @@ function CustomHeader({ back }) {
           <Text style={styles.headerTitle}>Jamaat E Ahle Hadees</Text>
           <Text style={styles.headerSubtitle}>Kurnool Andhra Pradesh</Text>
           {(isMaster || isAdmin) && (
-            <Text style={{ fontSize: 11, color: '#1b6b3c', fontWeight: '700', marginTop: 2, textAlign: 'center' }}>
-              {isMaster ? 'Master Admin Dashboard' : 'Admin Dashboard'}
-              {user?.user_metadata?.name ? ` • ${user.user_metadata.name}` : user?.name ? ` • ${user.name}` : ''}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 2 }}>
+              {(user?.image_url || user?.user_metadata?.image_url || user?.user_metadata?.avatar_url) ? (
+                <Image
+                  source={{ uri: user?.image_url || user?.user_metadata?.image_url || user?.user_metadata?.avatar_url }}
+                  style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: '#1b6b3c' }}
+                  resizeMode="cover"
+                />
+              ) : null}
+              <Text style={{ fontSize: 11, color: '#1b6b3c', fontWeight: '700', textAlign: 'center' }} numberOfLines={1}>
+                {isMaster ? 'Master Admin Dashboard' : 'Admin Dashboard'}
+                {user?.user_metadata?.name ? ` • ${user.user_metadata.name}` : user?.name ? ` • ${user.name}` : ''}
+              </Text>
+            </View>
           )}
         </View>
 

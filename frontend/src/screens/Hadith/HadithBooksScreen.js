@@ -1,0 +1,285 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+import styles from '../../styles/HadithBooksScreen.styles';
+import { HADITH_BOOKS } from '../../data/hadithBooks';
+import HadithBookCover from '../../components/HadithBookCover';
+import {
+  getOfflineBooksManifest,
+  downloadBookOffline,
+  deleteOfflineBook,
+} from '../../services/hadithService';
+
+export default function HadithBooksScreen({ navigation }) {
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'zaeef' | 'offline'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [offlineManifest, setOfflineManifest] = useState({});
+  const [downloadingMap, setDownloadingMap] = useState({}); // { [bookId]: pct }
+
+  useEffect(() => {
+    refreshOfflineManifest();
+    const unsub = navigation?.addListener?.('focus', refreshOfflineManifest);
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [navigation]);
+
+  const refreshOfflineManifest = async () => {
+    const m = await getOfflineBooksManifest();
+    setOfflineManifest(m);
+  };
+
+  const handleDownloadBook = async (book) => {
+    if (downloadingMap[book.id] !== undefined) return;
+    setDownloadingMap((prev) => ({ ...prev, [book.id]: 1 }));
+    try {
+      const entry = await downloadBookOffline(book.id, (pct) => {
+        setDownloadingMap((prev) => ({ ...prev, [book.id]: pct }));
+      });
+      await refreshOfflineManifest();
+      Toast.show({
+        type: 'success',
+        text1: 'Downloaded Offline',
+        text2: `${book.shortName} (${entry.hadithCount} Ahadith) saved offline.`,
+      });
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Download Failed',
+        text2: err?.message || 'Could not download book offline.',
+      });
+    } finally {
+      setDownloadingMap((prev) => {
+        const next = { ...prev };
+        delete next[book.id];
+        return next;
+      });
+    }
+  };
+
+  const handleDeleteOffline = (book) => {
+    Alert.alert(
+      'Remove Offline Copy',
+      `Remove downloaded offline data for ${book.name}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            const next = await deleteOfflineBook(book.id);
+            setOfflineManifest(next);
+            Toast.show({ type: 'info', text1: 'Removed', text2: `${book.shortName} offline cache cleared.` });
+          },
+        },
+      ]
+    );
+  };
+
+  const filteredBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return HADITH_BOOKS.filter((b) => {
+      if (activeTab === 'zaeef' && !b.hasZaeefGrades) return false;
+      if (activeTab === 'offline' && !offlineManifest[b.id]) return false;
+      if (!q) return true;
+      return (
+        b.name.toLowerCase().includes(q) ||
+        b.shortName.toLowerCase().includes(q) ||
+        b.author.toLowerCase().includes(q) ||
+        b.arabicTitle.includes(q) ||
+        b.urduTitle.includes(q)
+      );
+    });
+  }, [activeTab, searchQuery, offlineManifest]);
+
+  const formatBytes = (bytes) => {
+    const mb = (Number(bytes) || 0) / (1024 * 1024);
+    return mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round((Number(bytes) || 0) / 1024))} KB`;
+  };
+
+  const renderBookCard = ({ item }) => {
+    const offlineEntry = offlineManifest[item.id];
+    const dlProgress = downloadingMap[item.id];
+    const isDownloading = dlProgress !== undefined;
+
+    return (
+      <TouchableOpacity
+        style={styles.bookCard}
+        activeOpacity={0.85}
+        onPress={() =>
+          navigation.navigate('HadithDetail', {
+            bookId: item.id,
+            initialMode: activeTab === 'zaeef' ? 'zaeef_only' : 'chapters',
+          })
+        }
+      >
+        <HadithBookCover book={item} width={78} height={106} />
+
+        <View style={styles.bookInfo}>
+          <View>
+            <View style={styles.bookHeaderRow}>
+              <Text style={styles.bookName} numberOfLines={1}>{item.name}</Text>
+              <Text style={styles.bookUrduName} numberOfLines={1}>{item.urduTitle}</Text>
+            </View>
+            <Text style={styles.bookAuthor} numberOfLines={1}>{item.author}</Text>
+
+            <View style={styles.badgeRow}>
+              <View style={[styles.authBadge, item.hasZaeefGrades && styles.authBadgeZaeef]}>
+                <Text style={[styles.authBadgeText, item.hasZaeefGrades && styles.authBadgeTextZaeef]}>
+                  {activeTab === 'zaeef' ? 'View Separated Zaeef' : item.authenticitySummary}
+                </Text>
+              </View>
+              <View style={styles.countBadge}>
+                <Text style={styles.countBadgeText}>
+                  {item.chaptersCount} Ch • {item.approxCount.toLocaleString()} Ahadith
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.downloadRow}>
+            {isDownloading ? (
+              <View style={[styles.downloadBtn, { flex: 1, justifyContent: 'center' }]}>
+                <ActivityIndicator size="small" color="#1b6b3c" />
+                <Text style={styles.downloadBtnText}>Downloading {dlProgress}%...</Text>
+              </View>
+            ) : offlineEntry ? (
+              <>
+                <View style={styles.offlineBadge}>
+                  <Ionicons name="checkmark-circle" size={14} color="#166534" />
+                  <Text style={styles.offlineBadgeText}>
+                    Offline ({formatBytes(offlineEntry.sizeBytes)})
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => handleDeleteOffline(item)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="trash-outline" size={16} color="#dc2626" />
+                </TouchableOpacity>
+              </>
+            ) : (
+              <TouchableOpacity
+                style={styles.downloadBtn}
+                onPress={() => handleDownloadBook(item)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="cloud-download-outline" size={15} color="#1b6b3c" />
+                <Text style={styles.downloadBtnText}>Download Offline</Text>
+              </TouchableOpacity>
+            )}
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#1b6b3c', marginRight: 2 }}>
+                Open
+              </Text>
+              <Ionicons name="chevron-forward" size={15} color="#1b6b3c" />
+            </View>
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+      <View style={styles.container}>
+        <View style={styles.heroBanner}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={styles.heroTitle}>Hadith Kutub Library</Text>
+            <Text style={styles.heroSub}>
+              English, Roman English & Urdu • Number References • Zaeef Separated • Offline Download
+            </Text>
+          </View>
+          <Ionicons name="library" size={34} color="#d4af37" />
+        </View>
+
+        <View style={styles.searchWrap}>
+          <Ionicons name="search" size={18} color="#6b7280" />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search book (Bukhari, Muslim, Tirmidhi...)"
+            placeholderTextColor="#9ca3af"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={18} color="#9ca3af" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <View style={styles.tabsRow}>
+          <TouchableOpacity
+            style={[styles.tabChip, activeTab === 'all' && styles.tabChipActive]}
+            onPress={() => setActiveTab('all')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.tabChipText, activeTab === 'all' && styles.tabChipTextActive]}>
+              All Books ({HADITH_BOOKS.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.tabChip, activeTab === 'zaeef' && styles.tabChipZaeefActive]}
+            onPress={() => setActiveTab('zaeef')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.tabChipText, activeTab === 'zaeef' && styles.tabChipTextActive]}>
+              Zaeef Separated
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.tabChip, activeTab === 'offline' && styles.tabChipActive]}
+            onPress={() => setActiveTab('offline')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.tabChipText, activeTab === 'offline' && styles.tabChipTextActive]}>
+              Offline ({Object.keys(offlineManifest).length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {activeTab === 'zaeef' && (
+          <View style={styles.zaeefNoticeBanner}>
+            <Ionicons name="warning" size={20} color="#b45309" />
+            <Text style={styles.zaeefNoticeText}>
+              Zaeef (Weak) Ahadith are separated from Sahih/Hasan narrations with exact scholar grading (Al-Albani / Zubair Ali Zai) & Hadith numbers.
+            </Text>
+          </View>
+        )}
+
+        <FlatList
+          data={filteredBooks}
+          keyExtractor={(item) => item.id}
+          renderItem={renderBookCard}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Ionicons name="book-outline" size={44} color="#9ca3af" />
+              <Text style={styles.emptyText}>
+                {activeTab === 'offline'
+                  ? 'No books downloaded yet. Tap "Download Offline" on any book.'
+                  : 'No Hadith books matched your search.'}
+              </Text>
+            </View>
+          }
+        />
+      </View>
+    </SafeAreaView>
+  );
+}

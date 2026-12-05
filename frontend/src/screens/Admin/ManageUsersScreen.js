@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, ActivityIndicator, Alert, TextInput, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, Text, FlatList, ActivityIndicator, Alert, TextInput, TouchableOpacity, RefreshControl, Image } from 'react-native';
 import styles from '../../styles/ManageUsersScreen.styles';
 import { supabase } from '../../config/supabaseClient';
 import { Ionicons } from '@expo/vector-icons';
@@ -212,10 +212,14 @@ export default function ManageUsersScreen({ navigation }) {
             />
           </TouchableOpacity>
 
-          <View style={[styles.avatar, isSelected && styles.avatarSelected]}>
-            <Text style={[styles.avatarText, isSelected && styles.avatarTextSelected]}>
-              {item.name ? item.name.charAt(0).toUpperCase() : 'U'}
-            </Text>
+          <View style={[styles.avatar, isSelected && styles.avatarSelected, { overflow: 'hidden' }]}>
+            {item.image_url ? (
+              <Image source={{ uri: item.image_url }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            ) : (
+              <Text style={[styles.avatarText, isSelected && styles.avatarTextSelected]}>
+                {item.name ? item.name.charAt(0).toUpperCase() : 'U'}
+              </Text>
+            )}
           </View>
 
           <View style={styles.userInfo}>

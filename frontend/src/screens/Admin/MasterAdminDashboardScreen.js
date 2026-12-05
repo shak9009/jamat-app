@@ -13,10 +13,14 @@ import AdminAnalyticsChart from '../../components/AdminAnalyticsChart';
 import { downloadUsersExcelFile } from '../../services/excelExportService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { parseRequestDetails } from '../../utils/requestFormatters';
+import { AzanSettingsModal } from '../../components/AzanAlertModal';
+import { pickAndUpdateProfileAvatar } from '../../utils/profileImageHelper';
 
 export default function MasterAdminDashboardScreen({ navigation }) {
-  const { logout, user } = useAuth();
+  const { logout, user, refreshUserProfile } = useAuth();
   const [stats, setStats] = useState({ users: 0, admins: 0, masterAdmins: 0, unansweredQuestions: 0, loading: true });
+  const [showAzanSettings, setShowAzanSettings] = useState(false);
+  const [updatingAvatar, setUpdatingAvatar] = useState(false);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [pendingQuestions, setPendingQuestions] = useState([]);
   const [showMailbox, setShowMailbox] = useState(false);
@@ -273,7 +277,9 @@ export default function MasterAdminDashboardScreen({ navigation }) {
 
   const menuItems = [
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs' },
+    { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Duas with Voice & Tasbih' },
+    { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Azan voice & timing alerts' },
     { label: 'Create Admin', screen: 'CreateAdmin', icon: 'person-add', color: '#8e44ad', description: 'Give email & password' },
     { label: 'Manage Events', screen: 'Events', icon: 'calendar', color: '#e67e22', description: 'Add or edit events' },
     { label: 'Manage Ulamas', screen: 'ManageUlamas', icon: 'people', color: '#27ae60', description: 'Add Ulamas & Bayans' },
@@ -289,9 +295,47 @@ export default function MasterAdminDashboardScreen({ navigation }) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
       
-      <View style={styles.headerSection}>
-        <Text style={styles.headerTitle}>Dashboard Overview</Text>
-        <Text style={styles.headerSubtitle}>Welcome back, {user?.name || user?.email?.split('@')[0] || 'Master Admin'}!</Text>
+      <View style={[styles.headerSection, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
+        <TouchableOpacity
+          onPress={() =>
+            pickAndUpdateProfileAvatar({
+              user,
+              refreshUserProfile,
+              onBusyChange: setUpdatingAvatar,
+            })
+          }
+          disabled={updatingAvatar}
+          activeOpacity={0.8}
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            backgroundColor: '#1b6b3c',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            borderWidth: 2,
+            borderColor: '#cce2d4',
+          }}
+        >
+          {updatingAvatar ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (user?.image_url || user?.user_metadata?.image_url || user?.user_metadata?.avatar_url) ? (
+            <Image
+              source={{ uri: user?.image_url || user?.user_metadata?.image_url || user?.user_metadata?.avatar_url }}
+              style={{ width: 56, height: 56, borderRadius: 28 }}
+              resizeMode="cover"
+            />
+          ) : (
+            <Text style={{ fontSize: 22, fontWeight: '800', color: '#fff' }}>
+              {(user?.name || user?.email || 'M').charAt(0).toUpperCase()}
+            </Text>
+          )}
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.headerTitle}>Dashboard Overview</Text>
+          <Text style={styles.headerSubtitle}>Welcome back, {user?.name || user?.email?.split('@')[0] || 'Master Admin'}!</Text>
+        </View>
       </View>
 
       {/* Unified Stats Grid */}
@@ -351,7 +395,13 @@ export default function MasterAdminDashboardScreen({ navigation }) {
           <TouchableOpacity 
             key={item.label} 
             style={styles.actionCard} 
-            onPress={() => item.screen === 'BOARD_WHATSAPP' ? handleOpenBoardWhatsApp() : navigation.navigate(item.screen)} 
+            onPress={() =>
+              item.screen === 'BOARD_WHATSAPP'
+                ? handleOpenBoardWhatsApp()
+                : item.screen === 'AZAN_SETTINGS'
+                  ? setShowAzanSettings(true)
+                  : navigation.navigate(item.screen)
+            } 
             activeOpacity={0.8}
           >
             {item.screen === 'AskQuestions' && stats.unansweredQuestions > 0 && (
@@ -579,7 +629,12 @@ export default function MasterAdminDashboardScreen({ navigation }) {
                   ))}
                 </>
               )}
-            </ScrollView>
+              <AzanSettingsModal
+        visible={showAzanSettings}
+        onClose={() => setShowAzanSettings(false)}
+      />
+
+    </ScrollView>
           </View>
 
           {/* Reply Box (Slide-up Overlay inside the Mailbox Modal) */}
@@ -678,10 +733,20 @@ export default function MasterAdminDashboardScreen({ navigation }) {
                   </View>
                 ))
               )}
-            </ScrollView>
+              <AzanSettingsModal
+        visible={showAzanSettings}
+        onClose={() => setShowAzanSettings(false)}
+      />
+
+    </ScrollView>
           </View>
         </View>
       </Modal>
+
+      <AzanSettingsModal
+        visible={showAzanSettings}
+        onClose={() => setShowAzanSettings(false)}
+      />
 
     </ScrollView>
   );

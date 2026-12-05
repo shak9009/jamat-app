@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, Dimensions, Alert, RefreshControl } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image, Dimensions, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import styles from '../../styles/AdminDashboardScreen.styles';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
@@ -9,17 +9,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { openMasjidLocation } from '../../utils/mapLinking';
+import { AzanSettingsModal } from '../../components/AzanAlertModal';
+import { pickAndUpdateProfileAvatar } from '../../utils/profileImageHelper';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function AdminDashboardScreen({ navigation }) {
-  const { logout, user } = useAuth();
+  const { logout, user, refreshUserProfile } = useAuth();
   const { refreshApp, isRefreshing } = useRefresh();
 
   const [masjidsList, setMasjidsList] = useState([]);
   const [upcomingGroup, setUpcomingGroup] = useState([]);
   const [boardMembers, setBoardMembers] = useState([]);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [showAzanSettings, setShowAzanSettings] = useState(false);
+  const [updatingAvatar, setUpdatingAvatar] = useState(false);
 
   const scrollViewRef = React.useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -29,7 +33,9 @@ export default function AdminDashboardScreen({ navigation }) {
 
   const menuItems = [
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs with Voice' },
+    { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated • Offline' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Authentic Duas with Audio & Counter' },
+    { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Configure Azan voice & timing' },
     { label: 'My Masjid', screen: 'ManageMasjid', icon: 'moon', color: '#1b6b3c', description: 'Update Timings & Committee' },
     { label: 'Manage Events', screen: 'Events', icon: 'calendar', color: '#e67e22', description: 'Upload Bayaan & Programs' },
     { label: 'Manage Ulamas', screen: 'ManageUlamas', icon: 'people', color: '#27ae60', description: 'Add Ulamas & Bayans' },
@@ -88,7 +94,7 @@ export default function AdminDashboardScreen({ navigation }) {
         if (!error && data && data.length > 0) {
           setMasjidsList(data);
           calculateEarliestPrayers(data);
-          AsyncStorage.setItem('cache_masjids_v1', JSON.stringify(data)).catch(() => {});
+          AsyncStorage.setItem('cache_masjids_v1', JSON.stringify(data)).catch(() => { });
           scheduleAzanNotifications(data);
         }
       } catch (e) {
@@ -101,7 +107,7 @@ export default function AdminDashboardScreen({ navigation }) {
         const { data, error } = await supabase.from('board_members').select('*').order('created_at', { ascending: true });
         if (!error && data && data.length > 0) {
           setBoardMembers(data);
-          AsyncStorage.setItem('cache_board_members_v1', JSON.stringify(data)).catch(() => {});
+          AsyncStorage.setItem('cache_board_members_v1', JSON.stringify(data)).catch(() => { });
         }
       } catch (e) {
         console.warn('Error fetching board members from Supabase:', e);
@@ -129,11 +135,11 @@ export default function AdminDashboardScreen({ navigation }) {
             setBoardMembers(cachedBoard);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       if (hasCachedData) {
         setIsLoadingData(false);
-        Promise.all([fetchMasjids(), fetchBoardMembers()]).catch(() => {});
+        Promise.all([fetchMasjids(), fetchBoardMembers()]).catch(() => { });
       } else {
         setIsLoadingData(true);
         await Promise.all([fetchMasjids(), fetchBoardMembers()]);
@@ -263,11 +269,32 @@ export default function AdminDashboardScreen({ navigation }) {
         <View style={styles.stickyHeaderWrapper}>
           <View style={styles.stickyHeader}>
             <View style={styles.headerContent}>
-              <View style={styles.greetingAvatar}>
-                <Text style={styles.greetingAvatarText}>
-                  {(user?.name || user?.displayName || user?.full_name || user?.email || 'A').charAt(0).toUpperCase()}
-                </Text>
-              </View>
+              <TouchableOpacity
+                style={[styles.greetingAvatar, { overflow: 'hidden', position: 'relative' }]}
+                onPress={() =>
+                  pickAndUpdateProfileAvatar({
+                    user,
+                    refreshUserProfile,
+                    onBusyChange: setUpdatingAvatar,
+                  })
+                }
+                disabled={updatingAvatar}
+                activeOpacity={0.8}
+              >
+                {updatingAvatar ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (user?.image_url || user?.user_metadata?.image_url || user?.user_metadata?.avatar_url) ? (
+                  <Image
+                    source={{ uri: user?.image_url || user?.user_metadata?.image_url || user?.user_metadata?.avatar_url }}
+                    style={{ width: 50, height: 50, borderRadius: 25 }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Text style={styles.greetingAvatarText}>
+                    {(user?.name || user?.displayName || user?.full_name || user?.email || 'A').charAt(0).toUpperCase()}
+                  </Text>
+                )}
+              </TouchableOpacity>
               <View style={styles.greetingText}>
                 <Text style={styles.headerSubtitle}>asalamu alaikum warahamatullahi wabarakatuhu 👋</Text>
                 <Text style={styles.headerTitle} numberOfLines={1}>
@@ -418,7 +445,11 @@ export default function AdminDashboardScreen({ navigation }) {
             <TouchableOpacity
               key={index}
               style={styles.actionCard}
-              onPress={() => navigation.navigate(item.screen)}
+              onPress={() =>
+                item.screen === 'AZAN_SETTINGS'
+                  ? setShowAzanSettings(true)
+                  : navigation.navigate(item.screen)
+              }
               activeOpacity={0.8}
             >
               <View style={[styles.actionIconWrap, { backgroundColor: `${item.color}15` }]}>
@@ -435,6 +466,11 @@ export default function AdminDashboardScreen({ navigation }) {
         </TouchableOpacity>
 
       </ScrollView>
+
+      <AzanSettingsModal
+        visible={showAzanSettings}
+        onClose={() => setShowAzanSettings(false)}
+      />
     </SafeAreaView>
   );
 }
