@@ -59,7 +59,7 @@ export const TAFSEER_EDITION_STORAGE_KEY = 'quran_tafseer_edition_v1';
 /**
  * Strips basic HTML tags from Tafsir API responses into clean readable paragraphs.
  */
-function formatTafseerText(raw) {
+export function formatTafseerText(raw) {
   if (!raw || typeof raw !== 'string') return '';
   return raw
     .replace(/<br\s*\/?>/gi, '\n')
@@ -79,7 +79,7 @@ function formatTafseerText(raw) {
 }
 
 /**
- * Fetches Ayah Tafseer (Ibn Kathir or Taiseer-ur-Rahman) with AsyncStorage caching.
+ * Fetches Ayah Tafseer (Ibn Kathir or Taiseer-ur-Rahman) with offline & file caching.
  * Any edition with a `sourceSlug` is dynamically transliterated from Urdu to Roman English.
  */
 export async function fetchAyahTafseer(
@@ -97,6 +97,26 @@ export async function fetchAyahTafseer(
     const cached = await getFileCacheItem(cacheKey);
     if (cached) {
       return cached;
+    }
+  } catch (_) {}
+
+  // Check full-Surah offline pack (stored per-Surah for fast 114-file offline access)
+  const targetLookupSlug = edition?.sourceSlug || slug;
+  try {
+    const surahPackRaw = await getFileCacheItem(`quran_tafseer_surah_${targetLookupSlug}_${s}_v1`);
+    if (surahPackRaw) {
+      const surahMap = JSON.parse(surahPackRaw);
+      const entryText = surahMap?.[String(a)] || '';
+      if (entryText) {
+        if (edition?.sourceSlug) {
+          const romanText = transliterateUrduToRoman(entryText);
+          if (romanText) {
+            setFileCacheItem(cacheKey, romanText).catch(() => {});
+            return romanText;
+          }
+        }
+        return entryText;
+      }
     }
   } catch (_) {}
 

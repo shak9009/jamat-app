@@ -1,7 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { getHadithBookById, HADITH_BOOKS } from '../data/hadithBooks';
-import { getFileCacheItem, setFileCacheItem } from './fileCacheService';
+import { getChapterUrduTitle } from '../data/hadithChapterTitles';
+import { HADITH_OFFLINE_SECTIONS_META } from '../data/hadithOfflineMetadata';
+import { getFileCacheItem, setFileCacheItem, setOfflineDataItem } from './fileCacheService';
 import { transliterateUrduToRoman } from '../utils/romanTransliterator';
 
 const HADITH_CDN_BASE = 'https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1';
@@ -58,6 +60,7 @@ function normalizeHadithRecord({
   araItem,
   bookMeta,
   sectionTitle,
+  sectionUrduTitle,
   index,
 }) {
   const base = engItem || urdItem || araItem || {};
@@ -84,16 +87,22 @@ function normalizeHadithRecord({
   const refBook = reference.book ?? '-';
   const refHadith = reference.hadith ?? hadithNumber;
   const referenceLine = `${bookMeta.name} • Book ${refBook}, Hadith ${refHadith}`;
+  const urduBookName = bookMeta.urduTitle || bookMeta.name;
+  const resolvedSectionUrdu = sectionUrduTitle || getChapterUrduTitle(sectionTitle, bookMeta);
+  const urduReferenceLine = `${urduBookName} • کتاب ${refBook}، حدیث ${refHadith}`;
 
   return {
     id: `${bookMeta.id}-${hadithNumber}-${index}`,
     bookId: bookMeta.id,
     bookName: bookMeta.name,
+    bookUrduName: urduBookName,
     sectionTitle: sectionTitle || '',
+    sectionUrduTitle: resolvedSectionUrdu,
     hadithNumber,
     arabicNumber,
     reference: { book: refBook, hadith: refHadith },
     referenceLine,
+    urduReferenceLine,
     englishText: engText,
     urduText: urdText,
     arabicText: araText,
@@ -157,29 +166,46 @@ export async function fetchHadithInfo() {
 
   const fresh = await fetchJsonSafe(`${HADITH_CDN_BASE}/info.json`);
   if (fresh && typeof fresh === 'object') {
-    setFileCacheItem(INFO_CACHE_KEY, JSON.stringify(fresh)).catch(() => {});
+    setOfflineDataItem(INFO_CACHE_KEY, JSON.stringify(fresh)).catch(() => {});
     return fresh;
   }
-  return {};
+
+  // Full offline fallback bundled for all 10 books
+  const fallback = {};
+  Object.keys(HADITH_OFFLINE_SECTIONS_META || {}).forEach((bk) => {
+    fallback[bk] = { metadata: HADITH_OFFLINE_SECTIONS_META[bk] };
+  });
+  return fallback;
 }
 
 export async function fetchHadithBookSections(bookId) {
   const bookMeta = getHadithBookById(bookId);
-  const allInfo = await fetchHadithInfo();
-  const meta = allInfo?.[bookId]?.metadata || {};
+  const bundledMeta = HADITH_OFFLINE_SECTIONS_META?.[bookId] || {};
+  let meta = bundledMeta;
+
+  try {
+    const allInfo = await fetchHadithInfo();
+    const remoteMeta = allInfo?.[bookId]?.metadata;
+    if (remoteMeta?.sections && Object.keys(remoteMeta.sections).length > 0) {
+      meta = remoteMeta;
+    }
+  } catch (_) {}
+
   const sectionsMap = meta.sections || {};
   const detailsMap = meta.section_details || meta.section_detail || {};
 
   const entries = Object.keys(sectionsMap)
     .map((key) => {
       const num = Number(key);
-      const title = String(sectionsMap[key] || '').trim();
+      const rawTitle = String(sectionsMap[key] || '').trim();
+      const title = rawTitle || (key === '0' ? 'Introduction' : `Chapter ${key}`);
       const det = detailsMap[key] || {};
       return {
         sectionNumber: key,
         sortOrder: Number.isNaN(num) ? 9999 : num,
-        title: title || (key === '0' ? 'Introduction' : `Chapter ${key}`),
-        rawTitle: title,
+        title,
+        urduTitle: getChapterUrduTitle(title, bookMeta),
+        rawTitle,
         firstHadith: det.hadithnumber_first ?? null,
         lastHadith: det.hadithnumber_last ?? null,
       };
@@ -193,6 +219,7 @@ export async function fetchHadithBookSections(bookId) {
         sectionNumber: '1',
         sortOrder: 1,
         title: bookMeta.name,
+        urduTitle: bookMeta.urduTitle || bookMeta.name,
         rawTitle: bookMeta.name,
         firstHadith: 1,
         lastHadith: bookMeta.approxCount || 40,
@@ -244,6 +271,7 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
           araItem: araMap.get(key) || null,
           bookMeta,
           sectionTitle: sectionMeta?.title || '',
+          sectionUrduTitle: sectionMeta?.urduTitle || '',
           index: idx,
         });
       });
@@ -281,6 +309,8 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
     sectionMeta?.title ||
     (engJson?.metadata?.section && Object.values(engJson.metadata.section)[0]) ||
     '';
+  const sectionUrduName =
+    sectionMeta?.urduTitle || getChapterUrduTitle(sectionName, bookMeta);
 
   const normalized = primaryList.map((item, idx) => {
     const key = String(item.hadithnumber ?? idx + 1);
@@ -290,6 +320,7 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
       araItem: araMap.get(key) || araList[idx] || null,
       bookMeta,
       sectionTitle: sectionName,
+      sectionUrduTitle: sectionUrduName,
       index: idx,
     });
   });
@@ -345,6 +376,7 @@ export async function fetchAllZaeefHadithsInBook(bookId) {
       araItem: araMap.get(key) || null,
       bookMeta,
       sectionTitle: 'Separated Zaeef Collection',
+      sectionUrduTitle: getChapterUrduTitle('Separated Zaeef Collection', bookMeta),
       index: idx,
     });
   });
@@ -469,7 +501,7 @@ function buildHadithHtmlDocument({ title, subtitle, items }) {
           </span>
         </div>
         <div style="font-size:12px;color:#555;margin-bottom:10px;">
-          <strong>Reference:</strong> ${escapeHtml(h.referenceLine)}${gradesList ? `<br/><strong>Grades:</strong> ${escapeHtml(gradesList)}` : ''}
+          <strong>Reference:</strong> ${escapeHtml(h.referenceLine)}${h.urduReferenceLine ? `<br/><span dir="rtl" style="display:block;text-align:right;font-size:13.5px;color:#0a3d1f;margin-top:2px;">${escapeHtml(h.urduReferenceLine)}${h.sectionUrduTitle ? ` — ${escapeHtml(h.sectionUrduTitle)}` : ''}</span>` : ''}${gradesList ? `<br/><strong>Grades:</strong> ${escapeHtml(gradesList)}` : ''}
         </div>
         ${h.arabicText ? `<p dir="rtl" style="font-size:20px;line-height:1.9;text-align:right;color:#0a3d1f;margin:10px 0;">${escapeHtml(h.arabicText)}</p>` : ''}
         ${h.englishText ? `<p style="font-size:14px;line-height:1.6;color:#222;"><strong>English:</strong> ${escapeHtml(h.englishText)}</p>` : ''}
@@ -532,4 +564,37 @@ export async function exportHadithsToFile({ hadiths, bookMeta, title, filterLabe
 
 export function getGradedBooksList() {
   return HADITH_BOOKS.filter((b) => b.hasZaeefGrades);
+}
+
+/**
+ * Downloads all 10 canonical Hadith books offline sequentially into documentDirectory.
+ */
+export async function downloadAllHadithBooksOffline(onProgress) {
+  const manifest = await getOfflineBooksManifest();
+  const total = HADITH_BOOKS.length;
+  let completed = 0;
+
+  for (const book of HADITH_BOOKS) {
+    if (!manifest[book.id]) {
+      await downloadBookOffline(book.id, (bookPct) => {
+        const overall = Math.round(((completed + bookPct / 100) / total) * 100);
+        onProgress?.({
+          percent: Math.min(99, overall),
+          currentIndex: completed + 1,
+          total,
+          bookName: book.shortName,
+          bookUrdu: book.urduTitle,
+        });
+      });
+    }
+    completed += 1;
+    onProgress?.({
+      percent: Math.round((completed / total) * 100),
+      currentIndex: completed,
+      total,
+      bookName: book.shortName,
+      bookUrdu: book.urduTitle,
+    });
+  }
+  return getOfflineBooksManifest();
 }

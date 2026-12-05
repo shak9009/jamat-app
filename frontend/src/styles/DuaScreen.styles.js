@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { URDU_FONT_FAMILY } from '../constants/fonts';
 
 const styles = StyleSheet.create({
   container: {
@@ -98,10 +99,20 @@ const styles = StyleSheet.create({
     color: '#1a252f',
     marginBottom: 2,
   },
+  duaUrduTitle: {
+    fontFamily: URDU_FONT_FAMILY,
+    fontSize: 15.5,
+    color: '#1b6b3c',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    marginTop: 2,
+    includeFontPadding: true,
+  },
   duaArabicTitle: {
     fontSize: 14,
     color: '#0a3d1f',
     fontWeight: '600',
+    marginTop: 2,
   },
   headerActions: {
     flexDirection: 'row',
@@ -151,6 +162,24 @@ const styles = StyleSheet.create({
     color: '#2c3e50',
     lineHeight: 21,
     fontWeight: '400',
+  },
+  urduTranslationBox: {
+    backgroundColor: '#f4f9f5',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+    borderRightWidth: 3,
+    borderRightColor: '#1b6b3c',
+  },
+  urduTranslationText: {
+    fontFamily: URDU_FONT_FAMILY,
+    fontSize: 16,
+    lineHeight: 30,
+    color: '#111827',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
   },
   referenceRow: {
     flexDirection: 'row',

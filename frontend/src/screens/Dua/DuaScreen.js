@@ -13,6 +13,8 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DUA_CATEGORIES, DUAS_LIST } from '../../data/duaData';
 import { quranAudioService } from '../../services/quranAudioService';
+import { resolveDuaAudioUri, getOfflineLibraryStatus } from '../../services/offlineLibraryService';
+import OfflineLibraryModal from '../../components/OfflineLibraryModal';
 import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
@@ -21,6 +23,8 @@ function DuaScreenComponent({ navigation }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [tasbihCounts, setTasbihCounts] = useState({});
   const [favorites, setFavorites] = useState([]);
+  const [showOfflineModal, setShowOfflineModal] = useState(false);
+  const [duaAudioOffline, setDuaAudioOffline] = useState(false);
 
   // Audio player state
   const [audioStatus, setAudioStatus] = useState({
@@ -34,6 +38,9 @@ function DuaScreenComponent({ navigation }) {
 
   useEffect(() => {
     loadSavedState();
+    getOfflineLibraryStatus()
+      .then((st) => setDuaAudioOffline(Boolean(st?.duaAudio?.downloaded)))
+      .catch(() => {});
 
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
@@ -113,16 +120,21 @@ function DuaScreenComponent({ navigation }) {
 
   const handleToggleAudio = async (dua) => {
     if (!dua.audioUrl) return;
+    const targetUri = await resolveDuaAudioUri(dua.audioUrl);
+    const isSame =
+      audioStatus.metadata?.duaId === dua.id ||
+      audioStatus.url === dua.audioUrl ||
+      audioStatus.url === targetUri;
 
-    if (audioStatus.url === dua.audioUrl && audioStatus.isPlaying) {
+    if (isSame && audioStatus.isPlaying) {
       await quranAudioService.pause();
-    } else if (audioStatus.url === dua.audioUrl && !audioStatus.isPlaying) {
+    } else if (isSame && !audioStatus.isPlaying) {
       await quranAudioService.resume();
     } else {
-      await quranAudioService.play(dua.audioUrl, {
+      await quranAudioService.play(targetUri, {
         duaId: dua.id,
         title: dua.title,
-        arabicTitle: dua.arabicTitle,
+        arabicTitle: dua.urduTitle || dua.arabicTitle,
         reciter: 'Sheikh Mishary Rashid Alafasy',
       });
     }
@@ -130,13 +142,13 @@ function DuaScreenComponent({ navigation }) {
 
   const handleShareDua = async (dua) => {
     try {
-      const message = `${dua.arabicTitle}\n\n${dua.arabic}\n\nTransliteration:\n${dua.transliteration}\n\nTranslation:\n"${dua.translation}"\n\nReference: ${dua.reference}\n\n— Jamait App`;
+      const message = `${dua.arabicTitle}${dua.urduTitle ? `\n${dua.urduTitle}` : ''}\n\n${dua.arabic}\n\nTransliteration:\n${dua.transliteration}\n\nEnglish:\n"${dua.translation}"${dua.urduTranslation ? `\n\nاردو:\n${dua.urduTranslation}` : ''}\n\nReference: ${dua.reference}\n\n— Jamait App`;
       await Share.share({ message });
     } catch (_) {}
   };
 
   const handleCopyDua = async (dua) => {
-    const textToCopy = `${dua.arabic}\n\n"${dua.translation}"\n(${dua.reference})`;
+    const textToCopy = `${dua.arabic}\n\n"${dua.translation}"${dua.urduTranslation ? `\n\n${dua.urduTranslation}` : ''}\n(${dua.reference})`;
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(textToCopy);
@@ -146,7 +158,7 @@ function DuaScreenComponent({ navigation }) {
     Toast.show({
       type: 'success',
       text1: 'Dua Copied 📋',
-      text2: 'Arabic text & translation copied.',
+      text2: 'Arabic, Urdu & English translation copied.',
       position: 'top',
       visibilityTime: 1800,
     });
@@ -164,13 +176,26 @@ function DuaScreenComponent({ navigation }) {
 
     // Search query
     if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
+      const rawQ = searchQuery.trim();
+      const q = rawQ.toLowerCase();
       const matchTitle = dua.title?.toLowerCase().includes(q);
-      const matchArabicTitle = dua.arabicTitle?.includes(q);
-      const matchArabic = dua.arabic?.includes(q);
+      const matchUrduTitle = dua.urduTitle?.includes(rawQ);
+      const matchArabicTitle = dua.arabicTitle?.includes(rawQ);
+      const matchArabic = dua.arabic?.includes(rawQ);
+      const matchRoman = dua.transliteration?.toLowerCase().includes(q);
       const matchTrans = dua.translation?.toLowerCase().includes(q);
+      const matchUrduTrans = dua.urduTranslation?.includes(rawQ);
       const matchRef = dua.reference?.toLowerCase().includes(q);
-      return matchTitle || matchArabicTitle || matchArabic || matchTrans || matchRef;
+      return (
+        matchTitle ||
+        matchUrduTitle ||
+        matchArabicTitle ||
+        matchArabic ||
+        matchRoman ||
+        matchTrans ||
+        matchUrduTrans ||
+        matchRef
+      );
     }
 
     return true;
@@ -178,8 +203,10 @@ function DuaScreenComponent({ navigation }) {
 
   const currentCounts = (tasbihCounts && typeof tasbihCounts === 'object') ? tasbihCounts : {};
   const renderDuaItem = ({ item }) => {
-    const isPlaying = audioStatus.url === item.audioUrl && audioStatus.isPlaying;
-    const isBuffering = audioStatus.url === item.audioUrl && audioStatus.isBuffering;
+    const isSameTrack =
+      audioStatus.metadata?.duaId === item.id || audioStatus.url === item.audioUrl;
+    const isPlaying = isSameTrack && audioStatus.isPlaying;
+    const isBuffering = isSameTrack && audioStatus.isBuffering;
     const isFav = currentFavs.includes(item.id);
     const count = currentCounts[item.id] || 0;
     const target = item.recommendedCount || 1;
@@ -191,6 +218,9 @@ function DuaScreenComponent({ navigation }) {
         <View style={styles.cardHeader}>
           <View style={styles.headerLeft}>
             <Text style={styles.duaTitle}>{item.title}</Text>
+            {!!item.urduTitle && (
+              <Text style={styles.duaUrduTitle}>{item.urduTitle}</Text>
+            )}
             <Text style={styles.duaArabicTitle}>{item.arabicTitle}</Text>
           </View>
 
@@ -242,6 +272,13 @@ function DuaScreenComponent({ navigation }) {
         <View style={styles.translationBox}>
           <Text style={styles.translationText}>"{item.translation}"</Text>
         </View>
+
+        {/* Urdu Translation */}
+        {!!item.urduTranslation && (
+          <View style={styles.urduTranslationBox}>
+            <Text style={styles.urduTranslationText}>{item.urduTranslation}</Text>
+          </View>
+        )}
 
         {/* Hadith / Quran Reference */}
         {item.reference ? (
@@ -388,6 +425,40 @@ function DuaScreenComponent({ navigation }) {
         />
       </View>
 
+      {/* Offline Duas + Audio Manager Banner */}
+      <TouchableOpacity
+        onPress={() => setShowOfflineModal(true)}
+        activeOpacity={0.8}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          backgroundColor: duaAudioOffline ? '#dcfce7' : '#eef6f0',
+          marginHorizontal: 14,
+          marginTop: 10,
+          marginBottom: 2,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: duaAudioOffline ? '#86efac' : '#c9e2d2',
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+          <Ionicons
+            name={duaAudioOffline ? 'checkmark-circle' : 'cloud-download-outline'}
+            size={17}
+            color="#1b6b3c"
+          />
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a3d1f', flex: 1 }} numberOfLines={1}>
+            {duaAudioOffline
+              ? `All ${DUAS_LIST.length} Duas + Audio Offline Ready`
+              : `${DUAS_LIST.length} Duas Text Offline • Download Audio & Quran/Hadees`}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color="#1b6b3c" />
+      </TouchableOpacity>
+
       {/* Dua List */}
       <FlatList
         data={filteredDuas}
@@ -451,6 +522,11 @@ function DuaScreenComponent({ navigation }) {
           </View>
         </View>
       ) : null}
+      <OfflineLibraryModal
+        visible={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        onStatusUpdated={(st) => setDuaAudioOffline(Boolean(st?.duaAudio?.downloaded))}
+      />
     </View>
   );
 }

@@ -271,10 +271,12 @@ export default function HadithDetailScreen({ route }) {
 
   const filteredSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const rawQ = searchQuery.trim();
     if (!q) return sections;
     return sections.filter(
       (s) =>
         s.title.toLowerCase().includes(q) ||
+        (s.urduTitle && s.urduTitle.includes(rawQ)) ||
         String(s.sectionNumber) === q ||
         (numericJumpMatch && s.sectionNumber === numericJumpMatch.sectionNumber)
     );
@@ -312,6 +314,12 @@ export default function HadithDetailScreen({ route }) {
 
         <View style={styles.referenceBox}>
           <Text style={styles.referenceText}>Ref: {item.referenceLine}</Text>
+          {!!item.urduReferenceLine && (
+            <Text style={styles.referenceUrduText}>
+              {item.urduReferenceLine}
+              {item.sectionUrduTitle ? ` • ${item.sectionUrduTitle}` : ''}
+            </Text>
+          )}
           {!!scholarGradesStr && (
             <Text style={styles.gradesSubText}>{scholarGradesStr}</Text>
           )}
@@ -401,12 +409,24 @@ export default function HadithDetailScreen({ route }) {
             <HadithBookCover book={bookMeta} width={54} height={78} resizeMode="stretch" />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={styles.topBookTitle} numberOfLines={1}>{bookMeta.name}</Text>
+            <View style={styles.topBookTitleRow}>
+              <Text style={styles.topBookTitle} numberOfLines={1}>{bookMeta.name}</Text>
+              {!!bookMeta.urduTitle && (
+                <Text style={styles.topBookUrduTitle} numberOfLines={1}>
+                  {bookMeta.urduTitle}
+                </Text>
+              )}
+            </View>
             <Text style={styles.topBookSub} numberOfLines={1}>
               {viewMode === 'chapters'
                 ? `${bookMeta.author} • ${sections.length} Chapters`
                 : selectedSection?.title || bookMeta.name}
             </Text>
+            {viewMode !== 'chapters' && !!selectedSection?.urduTitle && (
+              <Text style={styles.topBookUrduSub} numberOfLines={1}>
+                {selectedSection.urduTitle}
+              </Text>
+            )}
 
             <View style={styles.topActionsRow}>
               {viewMode !== 'chapters' && sections.length > 1 && (
@@ -519,7 +539,7 @@ export default function HadithDetailScreen({ route }) {
                       <Ionicons name="warning" size={22} color="#b45309" />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.zaeefQuickTitle}>
-                          Separated Zaeef (Weak) Ahadith
+                          Separated Zaeef (Weak) Ahadith • ضعیف احادیث (الگ)
                         </Text>
                         <Text style={styles.zaeefQuickSub}>
                           Tap to view all Zaeef narrations separated in {bookMeta.shortName}
@@ -541,6 +561,11 @@ export default function HadithDetailScreen({ route }) {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.sectionTitle} numberOfLines={2}>{item.title}</Text>
+                    {!!item.urduTitle && (
+                      <Text style={styles.sectionUrduTitle} numberOfLines={2}>
+                        {item.urduTitle}
+                      </Text>
+                    )}
                     {item.firstHadith !== null && item.lastHadith !== null && (
                       <Text style={styles.sectionRange}>
                         Hadith #{item.firstHadith} – #{item.lastHadith}
@@ -680,6 +705,11 @@ export default function HadithDetailScreen({ route }) {
             <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800', marginTop: 14 }}>
               {bookMeta.name}
             </Text>
+            {!!bookMeta.urduTitle && (
+              <Text style={[styles.topBookUrduTitle, { marginTop: 4, fontSize: 18 }]}>
+                {bookMeta.urduTitle}
+              </Text>
+            )}
             <Text style={{ color: '#ccebd7', fontSize: 12.5, marginTop: 4 }}>
               Tap anywhere to close
             </Text>

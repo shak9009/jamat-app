@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import styles from '../../styles/HadithBooksScreen.styles';
 import { HADITH_BOOKS } from '../../data/hadithBooks';
 import HadithBookCover from '../../components/HadithBookCover';
+import OfflineLibraryModal from '../../components/OfflineLibraryModal';
 import {
   getOfflineBooksManifest,
   downloadBookOffline,
@@ -27,6 +28,7 @@ export default function HadithBooksScreen({ navigation }) {
   const [offlineManifest, setOfflineManifest] = useState({});
   const [downloadingMap, setDownloadingMap] = useState({}); // { [bookId]: pct }
   const [previewBook, setPreviewBook] = useState(null);
+  const [showOfflineModal, setShowOfflineModal] = useState(false);
 
   useEffect(() => {
     refreshOfflineManifest();
@@ -204,12 +206,28 @@ export default function HadithBooksScreen({ navigation }) {
       <View style={styles.container}>
         <View style={styles.heroBanner}>
           <View style={{ flex: 1, paddingRight: 10 }}>
-            <Text style={styles.heroTitle}>Hadith Kutub Library</Text>
+            <Text style={styles.heroTitle}>Hadith Kutub Library • کتبِ احادیث</Text>
             <Text style={styles.heroSub}>
               English, Roman English & Urdu • Number References • Zaeef Separated • Offline Download
             </Text>
           </View>
-          <Ionicons name="library" size={34} color="#d4af37" />
+          <TouchableOpacity
+            onPress={() => setShowOfflineModal(true)}
+            activeOpacity={0.8}
+            style={{
+              backgroundColor: 'rgba(255,255,255,0.16)',
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderRadius: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="cloud-download-outline" size={22} color="#d4af37" />
+            <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700', marginTop: 2 }}>
+              All Offline
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.searchWrap}>
@@ -311,6 +329,11 @@ export default function HadithBooksScreen({ navigation }) {
               <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800', marginTop: 14 }}>
                 {previewBook.name}
               </Text>
+              {!!previewBook.urduTitle && (
+                <Text style={[styles.bookUrduName, { color: '#fde047', fontSize: 18, marginTop: 4 }]}>
+                  {previewBook.urduTitle}
+                </Text>
+              )}
               <Text style={{ color: '#ccebd7', fontSize: 12.5, marginTop: 4 }}>
                 Tap anywhere to close
               </Text>
@@ -318,6 +341,15 @@ export default function HadithBooksScreen({ navigation }) {
           )}
         </TouchableOpacity>
       </Modal>
+
+      <OfflineLibraryModal
+        visible={showOfflineModal}
+        onClose={() => {
+          setShowOfflineModal(false);
+          refreshOfflineManifest();
+        }}
+        onStatusUpdated={() => refreshOfflineManifest()}
+      />
     </SafeAreaView>
   );
 }

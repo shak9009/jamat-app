@@ -57,6 +57,7 @@ import {
 } from '../../services/hifzStorageService';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
+import OfflineLibraryModal from '../../components/OfflineLibraryModal';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
@@ -301,6 +302,7 @@ function QuranScreenComponent({ navigation }) {
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {}, manualCount: 0 });
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
+  const [showOfflineModal, setShowOfflineModal] = useState(false);
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
@@ -866,6 +868,34 @@ function QuranScreenComponent({ navigation }) {
         />
       </TouchableOpacity>
 
+      {/* Full Offline Download Manager (Quran + Hadees + Dua) */}
+      <TouchableOpacity
+        style={[
+          styles.lastReadPill,
+          {
+            marginTop: 8,
+            paddingVertical: 9,
+            backgroundColor: '#f7fbf8',
+            borderColor: '#c9e2d2',
+          },
+        ]}
+        onPress={() => setShowOfflineModal(true)}
+        activeOpacity={0.8}
+      >
+        <View style={styles.lastReadIconCircle}>
+          <Ionicons name="cloud-download-outline" size={15} color="#1b6b3c" />
+        </View>
+        <View style={{ flex: 1, marginLeft: 10 }}>
+          <Text style={[styles.lastReadText, { fontSize: 12.5 }]} numberOfLines={1}>
+            Download Offline Full Data (Quran • Hadees • Dua)
+          </Text>
+          <Text style={[styles.lastReadLabel, { marginTop: 1 }]} numberOfLines={1}>
+            114 Surahs • 604 Mushaf Pages • 10 Hadith Kutub • Dua Audio
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#1b6b3c" />
+      </TouchableOpacity>
+
       {/* Filter Tabs */}
       <View style={styles.filtersContainer}>
         {[
@@ -1118,6 +1148,12 @@ function QuranScreenComponent({ navigation }) {
             });
           }
         }}
+      />
+
+      <OfflineLibraryModal
+        visible={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        selectedTafseerId={tafseerEdition}
       />
     </View>
   );
