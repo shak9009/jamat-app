@@ -175,6 +175,10 @@ export default StyleSheet.create({
     color: '#1d72b8',
     backgroundColor: '#e0f2fe',
   },
+  wordSpanSelected: {
+    color: '#92400e',
+    backgroundColor: '#fef3c7',
+  },
   wordSpanMistake: {
     color: '#dc2626',
     textDecorationLine: 'underline',

@@ -58,7 +58,6 @@ import {
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
-import TafseerAudioModal from '../../components/TafseerAudioModal';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
@@ -304,7 +303,6 @@ function QuranScreenComponent({ navigation }) {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
-  const [showTafseerAudioModal, setShowTafseerAudioModal] = useState(false);
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
@@ -898,34 +896,6 @@ function QuranScreenComponent({ navigation }) {
         <Ionicons name="chevron-forward" size={18} color="#1b6b3c" />
       </TouchableOpacity>
 
-      {/* Famous Tafseer Audio Strip: Ibn Kathir MP3 & Taiseer-ur-Rahman */}
-      <TouchableOpacity
-        style={[
-          styles.lastReadPill,
-          {
-            marginTop: 8,
-            paddingVertical: 9,
-            backgroundColor: '#fefce8',
-            borderColor: '#fde047',
-          },
-        ]}
-        onPress={() => setShowTafseerAudioModal(true)}
-        activeOpacity={0.8}
-      >
-        <View style={[styles.lastReadIconCircle, { backgroundColor: '#fef9c3' }]}>
-          <Ionicons name="headset" size={15} color="#854d0e" />
-        </View>
-        <View style={{ flex: 1, marginLeft: 10 }}>
-          <Text style={[styles.lastReadText, { fontSize: 12.5, color: '#713f12' }]} numberOfLines={1}>
-            Tafseer Ibn Kathir Audio • تفسیر ابن کثیر آڈیو
-          </Text>
-          <Text style={[styles.lastReadLabel, { marginTop: 1, color: '#a16207' }]} numberOfLines={1}>
-            Complete 114 Surah Urdu MP3s • Ayah Audio • Save Offline
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color="#854d0e" />
-      </TouchableOpacity>
-
       {/* Filter Tabs */}
       <View style={styles.filtersContainer}>
         {[
@@ -1184,11 +1154,6 @@ function QuranScreenComponent({ navigation }) {
         visible={showOfflineModal}
         onClose={() => setShowOfflineModal(false)}
         selectedTafseerId={tafseerEdition}
-      />
-
-      <TafseerAudioModal
-        visible={showTafseerAudioModal}
-        onClose={() => setShowTafseerAudioModal(false)}
       />
     </View>
   );

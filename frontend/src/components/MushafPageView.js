@@ -176,6 +176,7 @@ export default function MushafPageView({
   onPressHeaderSurah,
   onPressHeaderJuz,
   activeAyahKey = null,
+  selectedWordKey = null,
 }) {
   const { width: windowWidth } = useWindowDimensions();
   const [linesWidth, setLinesWidth] = useState(0);
@@ -476,6 +477,8 @@ export default function MushafPageView({
               !token.isEndMarker && Boolean(mistakesState?.words?.[wordKey]);
             const isMarked = isWordMarked || (!token.isEndMarker && isAyahMarked);
             const isAyahActive = activeAyahKey === ayahKey;
+            const isWordSelected =
+              !token.isEndMarker && Boolean(selectedWordKey && selectedWordKey === wordKey);
             const isSajdah = isSajdahAyah(token.surahNumber, token.ayahNumber);
 
             const rawDisplayWord =
@@ -506,7 +509,11 @@ export default function MushafPageView({
                   });
                 }
               } else {
-                onPressAyah?.(token.surahNumber, token.ayahNumber);
+                onPressAyah?.(token.surahNumber, token.ayahNumber, {
+                  ...token,
+                  displayWord,
+                  wordKey,
+                });
               }
             };
 
@@ -554,8 +561,9 @@ export default function MushafPageView({
                       fontFamily: effectiveFont,
                       fontSize: effectiveLineFontSize,
                     },
-                    isSajdah && !isAyahActive && !isMarked && styles.wordSpanSajdah,
-                    isAyahActive && styles.wordSpanActive,
+                    isSajdah && !isAyahActive && !isWordSelected && !isMarked && styles.wordSpanSajdah,
+                    isAyahActive && !isWordSelected && styles.wordSpanActive,
+                    isWordSelected && !isMarked && styles.wordSpanSelected,
                     isMarked && styles.wordSpanMistake,
                   ]}
                 >

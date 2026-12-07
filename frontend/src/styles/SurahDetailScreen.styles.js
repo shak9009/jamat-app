@@ -363,6 +363,10 @@ export default StyleSheet.create({
     color: '#1d72b8',
     fontWeight: 'bold',
   },
+  wordTextSelected: {
+    color: '#92400e',
+    backgroundColor: '#fef3c7',
+  },
   wordTextMistake: {
     color: '#dc2626',
     textDecorationLine: 'underline',

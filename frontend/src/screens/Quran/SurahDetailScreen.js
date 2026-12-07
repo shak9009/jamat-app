@@ -20,6 +20,7 @@ import {
   getActiveWordIndex,
   QURAN_TRANSLATIONS,
   DEFAULT_TRANSLATIONS,
+  SURAHS_LIST,
 } from '../../data/quranData';
 import { quranAudioService } from '../../services/quranAudioService';
 import {
@@ -71,7 +72,8 @@ import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
-import TafseerAudioModal from '../../components/TafseerAudioModal';
+import WordTranslationBanner from '../../components/WordTranslationBanner';
+import { lookupTappedWordMeaning } from '../../services/wordTranslationService';
 import MushafPageView from '../../components/MushafPageView';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import PinchZoomView from '../../components/PinchZoomView';
@@ -109,7 +111,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [showMushafPagePicker, setShowMushafPagePicker] = useState(false);
   const [tafseerTarget, setTafseerTarget] = useState(null);
-  const [showTafseerAudioModal, setShowTafseerAudioModal] = useState(false);
+  const [tappedWordData, setTappedWordData] = useState(null);
+  const [loadingWordMeaning, setLoadingWordMeaning] = useState(false);
+  const [selectedWordKey, setSelectedWordKey] = useState(null);
+  const wordLookupIdRef = useRef(0);
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
   const [favoriteAyahs, setFavoriteAyahs] = useState({});
@@ -853,6 +858,55 @@ function SurahDetailScreenComponent({ route, navigation }) {
     });
   };
 
+  const handleInspectWord = async ({
+    targetSurahNumber = surahNumber,
+    ayahNumber,
+    wordIndex,
+    wordText,
+    romanText = '',
+  }) => {
+    const sNum = Number(targetSurahNumber);
+    const aNum = Number(ayahNumber);
+    const sMeta = SURAHS_LIST.find((s) => s.number === sNum);
+    const sName = sNum === Number(surahNumber) ? surahName : sMeta?.englishName || `Surah ${sNum}`;
+    const wKey = `${sNum}:${aNum}:${wordIndex}`;
+    const lookupId = wordLookupIdRef.current + 1;
+    wordLookupIdRef.current = lookupId;
+
+    setSelectedWordKey(wKey);
+    setLoadingWordMeaning(true);
+    setTappedWordData({
+      surahNumber: sNum,
+      ayahNumber: aNum,
+      surahName: sName,
+      arabic: wordText || '',
+      transliteration: romanText || '',
+      english: '',
+      urdu: '',
+    });
+
+    const meaning = await lookupTappedWordMeaning({
+      surahNumber: sNum,
+      ayahNumber: aNum,
+      wordIndex,
+      wordText,
+    });
+
+    if (wordLookupIdRef.current !== lookupId) return;
+    setLoadingWordMeaning(false);
+    setTappedWordData((prev) => ({
+      ...(prev || {}),
+      surahNumber: sNum,
+      ayahNumber: aNum,
+      surahName: sName,
+      arabic: wordText || meaning.arabic || '',
+      transliteration: meaning.transliteration || prev?.transliteration || '',
+      english: meaning.english || '',
+      urdu: meaning.urdu || '',
+      offlineUnavailable: Boolean(meaning.offlineUnavailable),
+    }));
+  };
+
   const getOrderedTranslations = (ayah) => {
     if (!ayah) return [];
     const map = {
@@ -1125,29 +1179,32 @@ function SurahDetailScreenComponent({ route, navigation }) {
             >
               {words.map((word, wIdx) => {
                 const isWordActive = wIdx === activeWordIdx;
-                const isWordMarked = Boolean(
-                  mistakesState?.words?.[
-                    makeWordMistakeKey(surahNumber, item.numberInSurah, wIdx)
-                  ]
-                );
+                const wKey = makeWordMistakeKey(surahNumber, item.numberInSurah, wIdx);
+                const isWordSelected = selectedWordKey === wKey;
+                const isWordMarked = Boolean(mistakesState?.words?.[wKey]);
                 const isMistake = isWordMarked || isAyahMarked;
                 return (
                   <Text
                     key={`w-${item.numberInSurah}-${wIdx}`}
-                    onPress={
+                    onPress={() =>
                       hifzMode
-                        ? () =>
-                            handleToggleWordMistake({
-                              ayahNumber: item.numberInSurah,
-                              wordIndex: wIdx,
-                              wordText: word,
-                            })
-                        : undefined
+                        ? handleToggleWordMistake({
+                            ayahNumber: item.numberInSurah,
+                            wordIndex: wIdx,
+                            wordText: word,
+                          })
+                        : handleInspectWord({
+                            targetSurahNumber: surahNumber,
+                            ayahNumber: item.numberInSurah,
+                            wordIndex: wIdx,
+                            wordText: word,
+                          })
                     }
                     style={[
                       styles.wordText,
-                      isSajdah && !isWordActive && !isMistake && styles.wordTextSajdah,
-                      isWordActive && styles.wordTextActive,
+                      isSajdah && !isWordActive && !isWordSelected && !isMistake && styles.wordTextSajdah,
+                      isWordActive && !isWordSelected && styles.wordTextActive,
+                      isWordSelected && !isMistake && styles.wordTextSelected,
                       isMistake && styles.wordTextMistake,
                     ]}
                   >
@@ -1156,10 +1213,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 );
               })}
               <Text
-                onPress={
+                onPress={() =>
                   hifzMode
-                    ? () => handleToggleAyahMistake({ ayahNumber: item.numberInSurah })
-                    : undefined
+                    ? handleToggleAyahMistake({ ayahNumber: item.numberInSurah })
+                    : handlePlayAyahAudio(item)
                 }
                 style={[
                   styles.ayahEndSymbol,
@@ -1393,17 +1450,6 @@ function SurahDetailScreenComponent({ route, navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.urduAudioBtn, { borderColor: '#fde047', backgroundColor: '#fefce8' }]}
-            onPress={() => setShowTafseerAudioModal(true)}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="headset-outline" size={15} color="#854d0e" />
-            <Text style={[styles.urduAudioBtnText, { color: '#713f12' }]} numberOfLines={1}>
-              Ibn Kathir Audio
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
             style={styles.settingsTriggerBtn}
             onPress={() => setShowSettingsModal(true)}
             activeOpacity={0.8}
@@ -1590,6 +1636,44 @@ return (
     </View>
     )}
 
+    <WordTranslationBanner
+      wordData={tappedWordData}
+      loading={loadingWordMeaning}
+      arabicFontFamily={selectedFont}
+      onClose={() => {
+        setTappedWordData(null);
+        setSelectedWordKey(null);
+        setLoadingWordMeaning(false);
+      }}
+      onPlayAyah={() => {
+        if (!tappedWordData) return;
+        const sNum = Number(tappedWordData.surahNumber);
+        const aNum = Number(tappedWordData.ayahNumber);
+        if (sNum === Number(surahNumber)) {
+          const target = surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum);
+          if (target) handlePlayAyahAudio(target);
+        } else {
+          const recId = playWithTranslationRef.current
+            ? getArabicQariId(selectedReciter)
+            : selectedReciter;
+          const url = getAyahAudioUrlForReciter(sNum, aNum, recId);
+          quranAudioService.play(url, {
+            surahNumber: sNum,
+            surahName: tappedWordData.surahName,
+            ayahNumber: aNum,
+            reciter: getReciterById(recId).shortName,
+          });
+        }
+      }}
+      onOpenTafseer={() => {
+        if (!tappedWordData) return;
+        setTafseerTarget({
+          surahNumber: tappedWordData.surahNumber,
+          ayahNumber: tappedWordData.ayahNumber,
+        });
+      }}
+    />
+
     {/* Surah Content */}
     {loading ? (
       <View style={styles.loadingContainer}>
@@ -1675,14 +1759,6 @@ return (
                 >
                   <Ionicons name={hifzMode ? 'create' : 'create-outline'} size={13} color={hifzMode ? '#ffffff' : '#dc2626'} />
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.hifzModeBtn, { paddingVertical: 5, paddingHorizontal: 8, borderColor: '#fde047', backgroundColor: '#fefce8' }]}
-                  onPress={() => setShowTafseerAudioModal(true)}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="headset-outline" size={13} color="#854d0e" />
-                </TouchableOpacity>
               </View>
 
               {/* Finger-Drag & Pinch-to-Zoom Full Mushaf Stage */}
@@ -1732,7 +1808,17 @@ return (
                         mistakesState={mistakesState}
                         onToggleWordMistake={handleToggleWordMistake}
                         onToggleAyahMistake={handleToggleAyahMistake}
-                        onPressAyah={(sNum, aNum) => {
+                        onPressAyah={(sNum, aNum, token) => {
+                          if (token && !token.isEndMarker) {
+                            handleInspectWord({
+                              targetSurahNumber: sNum,
+                              ayahNumber: aNum,
+                              wordIndex: token.wordIndex,
+                              wordText: token.displayWord || token.arabic || token.text,
+                              romanText: token.roman || '',
+                            });
+                            return;
+                          }
                           const target = surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum);
                           if (target) handlePlayAyahAudio(target);
                         }}
@@ -1743,6 +1829,7 @@ return (
                         activeAyahKey={
                           playingAyahNumber ? makeAyahMistakeKey(surahNumber, playingAyahNumber) : null
                         }
+                        selectedWordKey={selectedWordKey}
                       />
                     </ScrollView>
                   </SwipePageView>
@@ -1886,62 +1973,55 @@ return (
                 mistakesState?.ayahs?.[makeAyahMistakeKey(surahNumber, ayah.numberInSurah)]
               );
               const isSajdah = isSajdahAyah(surahNumber, ayah.numberInSurah);
-              const ayahWordPrefix = `${surahNumber}:${ayah.numberInSurah}:`;
-              const hasWordMistakeInAyah = Object.keys(mistakesState?.words || {}).some((k) =>
-                k.startsWith(ayahWordPrefix)
-              );
-              const needsPerWordSpans = hifzMode || isAyahPlaying || hasWordMistakeInAyah;
-
-              const words = needsPerWordSpans ? cleanText.trim().split(/\s+/) : null;
-              const activeWordIdx = (isAyahPlaying && audioStatus.duration > 0 && words)
+              const words = cleanText.trim().split(/\s+/).filter(Boolean);
+              const activeWordIdx = (isAyahPlaying && audioStatus.duration > 0 && words.length > 0)
                 ? getActiveWordIndex(words, audioStatus.currentTime || 0, audioStatus.duration || 1)
                 : -1;
 
               return (
                 <React.Fragment key={`full-ayah-${ayah.numberInSurah}`}>
                   <Text
-                    onPress={!needsPerWordSpans ? () => handlePlayAyahAudio(ayah) : undefined}
                     style={[
                       styles.continuousAyahSpan,
                       isSajdah && !isAyahActive && styles.continuousAyahSajdah,
                       isAyahActive && styles.continuousAyahActive,
-                      !needsPerWordSpans && isSajdah && !isAyahMarked && styles.wordTextSajdah,
-                      !needsPerWordSpans && isAyahMarked && styles.wordTextMistake,
                     ]}
                   >
-                    {needsPerWordSpans
-                      ? words.map((word, wIdx) => {
-                          const isWordActive = wIdx === activeWordIdx;
-                          const isWordMarked = Boolean(
-                            mistakesState?.words?.[
-                              makeWordMistakeKey(surahNumber, ayah.numberInSurah, wIdx)
-                            ]
-                          );
-                          const isMistake = isWordMarked || isAyahMarked;
-                          return (
-                            <Text
-                              key={`fw-${ayah.numberInSurah}-${wIdx}`}
-                              onPress={() =>
-                                hifzMode
-                                  ? handleToggleWordMistake({
-                                      ayahNumber: ayah.numberInSurah,
-                                      wordIndex: wIdx,
-                                      wordText: word,
-                                    })
-                                  : handlePlayAyahAudio(ayah)
-                              }
-                              style={[
-                                styles.wordText,
-                                isSajdah && !isWordActive && !isMistake && styles.wordTextSajdah,
-                                isWordActive && styles.wordTextActive,
-                                isMistake && styles.wordTextMistake,
-                              ]}
-                            >
-                              {wIdx < words.length - 1 ? `${word} ` : word}
-                            </Text>
-                          );
-                        })
-                      : cleanText}
+                    {words.map((word, wIdx) => {
+                      const isWordActive = wIdx === activeWordIdx;
+                      const wKey = makeWordMistakeKey(surahNumber, ayah.numberInSurah, wIdx);
+                      const isWordSelected = selectedWordKey === wKey;
+                      const isWordMarked = Boolean(mistakesState?.words?.[wKey]);
+                      const isMistake = isWordMarked || isAyahMarked;
+                      return (
+                        <Text
+                          key={`fw-${ayah.numberInSurah}-${wIdx}`}
+                          onPress={() =>
+                            hifzMode
+                              ? handleToggleWordMistake({
+                                  ayahNumber: ayah.numberInSurah,
+                                  wordIndex: wIdx,
+                                  wordText: word,
+                                })
+                              : handleInspectWord({
+                                  targetSurahNumber: surahNumber,
+                                  ayahNumber: ayah.numberInSurah,
+                                  wordIndex: wIdx,
+                                  wordText: word,
+                                })
+                          }
+                          style={[
+                            styles.wordText,
+                            isSajdah && !isWordActive && !isWordSelected && !isMistake && styles.wordTextSajdah,
+                            isWordActive && !isWordSelected && styles.wordTextActive,
+                            isWordSelected && !isMistake && styles.wordTextSelected,
+                            isMistake && styles.wordTextMistake,
+                          ]}
+                        >
+                          {wIdx < words.length - 1 ? `${word} ` : word}
+                        </Text>
+                      );
+                    })}
                   </Text>
                   <Text
                     style={[
@@ -2231,12 +2311,6 @@ return (
         setMistakesState(cleared);
         Toast.show({ type: 'success', text1: 'All Hifz mistakes cleared' });
       }}
-    />
-
-    <TafseerAudioModal
-      visible={showTafseerAudioModal}
-      onClose={() => setShowTafseerAudioModal(false)}
-      initialSurahNumber={surahNumber}
     />
   </View>
 );
