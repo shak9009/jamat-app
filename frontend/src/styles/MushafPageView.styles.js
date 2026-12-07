@@ -115,21 +115,24 @@ export default StyleSheet.create({
   bismillahRow: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 1,
+    paddingVertical: 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#e4d8be',
   },
   bismillahText: {
     color: '#0a3d1f',
     textAlign: 'center',
+    includeFontPadding: true,
+    paddingVertical: 3,
+    paddingHorizontal: 4,
   },
   mushafLineRow: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#dfd3b9',
     width: '100%',
     justifyContent: 'center',
-    paddingVertical: 1.5,
-    paddingHorizontal: 4,
+    paddingVertical: 0.5,
+    paddingHorizontal: 2,
     overflow: 'visible',
   },
   justifiedLineContainer: {
@@ -148,7 +151,8 @@ export default StyleSheet.create({
     writingDirection: 'rtl',
     color: '#111827',
     includeFontPadding: true,
-    paddingVertical: 0,
+    paddingVertical: 3,
+    paddingHorizontal: 3,
   },
   romanLineText: {
     width: '100%',
