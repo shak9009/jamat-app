@@ -71,6 +71,7 @@ import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
+import TafseerAudioModal from '../../components/TafseerAudioModal';
 import MushafPageView from '../../components/MushafPageView';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import PinchZoomView from '../../components/PinchZoomView';
@@ -108,6 +109,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [showMushafPagePicker, setShowMushafPagePicker] = useState(false);
   const [tafseerTarget, setTafseerTarget] = useState(null);
+  const [showTafseerAudioModal, setShowTafseerAudioModal] = useState(false);
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
   const [favoriteAyahs, setFavoriteAyahs] = useState({});
@@ -1391,6 +1393,17 @@ function SurahDetailScreenComponent({ route, navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity
+            style={[styles.urduAudioBtn, { borderColor: '#fde047', backgroundColor: '#fefce8' }]}
+            onPress={() => setShowTafseerAudioModal(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="headset-outline" size={15} color="#854d0e" />
+            <Text style={[styles.urduAudioBtnText, { color: '#713f12' }]} numberOfLines={1}>
+              Tafseer Audio
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             style={styles.settingsTriggerBtn}
             onPress={() => setShowSettingsModal(true)}
             activeOpacity={0.8}
@@ -2210,6 +2223,12 @@ return (
         setMistakesState(cleared);
         Toast.show({ type: 'success', text1: 'All Hifz mistakes cleared' });
       }}
+    />
+
+    <TafseerAudioModal
+      visible={showTafseerAudioModal}
+      onClose={() => setShowTafseerAudioModal(false)}
+      initialSurahNumber={surahNumber}
     />
   </View>
 );

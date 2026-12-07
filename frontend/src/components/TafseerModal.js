@@ -16,6 +16,7 @@ import {
   DEFAULT_TAFSEER_ID,
   fetchAyahTafseer,
 } from '../services/tafseerService';
+import { tafseerAudioService } from '../services/tafseerAudioService';
 
 const TAFSEER_FONT_SIZE_KEY = 'tafseer_font_size_v1';
 const DEFAULT_TAFSEER_FONT_SIZE = 17;
@@ -37,9 +38,15 @@ export default function TafseerModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [tafseerFontSize, setTafseerFontSize] = useState(DEFAULT_TAFSEER_FONT_SIZE);
   const [isPinching, setIsPinching] = useState(false);
+  const [audioState, setAudioState] = useState(() => tafseerAudioService.getState());
 
   const activeEdition =
     TAFSEER_EDITIONS.find((e) => e.id === tafseerEdition) || TAFSEER_EDITIONS[0];
+
+  useEffect(() => {
+    const unsub = tafseerAudioService.subscribe(setAudioState);
+    return unsub;
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem(TAFSEER_FONT_SIZE_KEY)
@@ -91,6 +98,55 @@ export default function TafseerModal({
     };
   }, [visible, surahNumber, ayah?.numberInSurah, activeEdition.id]);
 
+  const isThisAyahPlaying =
+    audioState.active &&
+    audioState.mode === 'ayah_tts' &&
+    Number(audioState.surahNumber) === Number(surahNumber) &&
+    Number(audioState.ayahNumber) === Number(ayah?.numberInSurah) &&
+    audioState.editionId === activeEdition.id;
+
+  const isThisSurahMp3Playing =
+    audioState.active &&
+    audioState.mode === 'surah_mp3' &&
+    Number(audioState.surahNumber) === Number(surahNumber);
+
+  const formatAudioTime = (sec) => {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+  };
+
+  const handleToggleAyahAudio = async () => {
+    if (isThisAyahPlaying) {
+      if (audioState.isPlaying) await tafseerAudioService.pause();
+      else await tafseerAudioService.resume();
+      return;
+    }
+    await tafseerAudioService.playAyahTafseer({
+      surahNumber,
+      ayahNumber: ayah?.numberInSurah || 1,
+      editionId: activeEdition.id,
+      displayedText: content,
+    });
+  };
+
+  const handleToggleSurahMp3 = async () => {
+    if (isThisSurahMp3Playing) {
+      if (audioState.isPlaying) await tafseerAudioService.pause();
+      else await tafseerAudioService.resume();
+      return;
+    }
+    await tafseerAudioService.playIbnKathirSurahMp3(surahNumber);
+  };
+
+  const handleCycleRate = async () => {
+    const rates = [0.75, 1.0, 1.25, 1.5];
+    const idx = rates.findIndex((r) => Math.abs(r - (audioState.playbackRate || 1)) < 0.05);
+    const next = rates[(idx + 1) % rates.length];
+    await tafseerAudioService.setRate(next);
+  };
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
@@ -133,6 +189,127 @@ export default function TafseerModal({
                 </TouchableOpacity>
               );
             })}
+          </View>
+
+          {/* Audio Tafseer Player (Ibn Kathir Urdu MP3 & Spoken Taiseer-ur-Rahman / Ibn Kathir) */}
+          <View style={styles.audioBar}>
+            <View style={styles.audioActionsRow}>
+              <TouchableOpacity
+                style={styles.audioPrimaryBtn}
+                onPress={handleToggleAyahAudio}
+                disabled={loading || !content}
+                activeOpacity={0.8}
+              >
+                {isThisAyahPlaying && audioState.isLoading ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons
+                    name={isThisAyahPlaying && audioState.isPlaying ? 'pause' : 'volume-high'}
+                    size={16}
+                    color="#ffffff"
+                  />
+                )}
+                <Text style={styles.audioPrimaryBtnText} numberOfLines={1}>
+                  {isThisAyahPlaying && audioState.isPlaying
+                    ? 'Pause Ayah Audio'
+                    : 'Listen Ayah Tafseer'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.audioSecondaryBtn}
+                onPress={handleToggleSurahMp3}
+                activeOpacity={0.8}
+              >
+                {isThisSurahMp3Playing && audioState.isLoading ? (
+                  <ActivityIndicator size="small" color="#1b6b3c" />
+                ) : (
+                  <Ionicons
+                    name={isThisSurahMp3Playing && audioState.isPlaying ? 'pause' : 'headset-outline'}
+                    size={15}
+                    color="#1b6b3c"
+                  />
+                )}
+                <Text style={styles.audioSecondaryBtnText} numberOfLines={1}>
+                  {isThisSurahMp3Playing && audioState.isPlaying
+                    ? 'Pause Surah Audio'
+                    : 'Ibn Kathir Surah MP3'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {audioState.active && (
+              <View style={styles.audioActivePanel}>
+                <TouchableOpacity
+                  style={styles.audioCircleBtn}
+                  onPress={() =>
+                    audioState.isPlaying
+                      ? tafseerAudioService.pause()
+                      : tafseerAudioService.resume()
+                  }
+                >
+                  <Ionicons
+                    name={audioState.isPlaying ? 'pause' : 'play'}
+                    size={16}
+                    color="#ffffff"
+                  />
+                </TouchableOpacity>
+
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0a3d1f' }} numberOfLines={1}>
+                    {audioState.title}
+                  </Text>
+                  <Text style={{ fontSize: 10.5, color: '#375a45' }} numberOfLines={1}>
+                    {audioState.mode === 'surah_mp3'
+                      ? `${formatAudioTime(audioState.currentTime)} / ${formatAudioTime(
+                          audioState.duration
+                        )} • Urdu Audiobook`
+                      : audioState.subtitle}
+                  </Text>
+                </View>
+
+                {audioState.mode === 'ayah_tts' && audioState.totalChunks > 1 && (
+                  <>
+                    <TouchableOpacity
+                      style={styles.audioMiniChip}
+                      onPress={() => tafseerAudioService.skipChunk(-1)}
+                    >
+                      <Ionicons name="play-skip-back" size={13} color="#0a3d1f" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.audioMiniChip}
+                      onPress={() => tafseerAudioService.skipChunk(1)}
+                    >
+                      <Ionicons name="play-skip-forward" size={13} color="#0a3d1f" />
+                    </TouchableOpacity>
+                  </>
+                )}
+
+                {audioState.mode === 'surah_mp3' && (
+                  <TouchableOpacity
+                    style={styles.audioMiniChip}
+                    onPress={() =>
+                      tafseerAudioService.seekSeconds((audioState.currentTime || 0) + 15)
+                    }
+                  >
+                    <Text style={styles.audioMiniChipText}>+15s</Text>
+                  </TouchableOpacity>
+                )}
+
+                <TouchableOpacity style={styles.audioMiniChip} onPress={handleCycleRate}>
+                  <Text style={styles.audioMiniChipText}>
+                    {Number(audioState.playbackRate || 1).toFixed(2).replace(/\.00$/, '.0')}x
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.audioMiniChip, { borderColor: '#fecaca', backgroundColor: '#fef2f2' }]}
+                  onPress={() => tafseerAudioService.stop()}
+                >
+                  <Ionicons name="stop" size={13} color="#dc2626" />
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           <PinchZoomView
