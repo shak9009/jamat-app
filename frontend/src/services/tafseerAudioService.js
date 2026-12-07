@@ -192,7 +192,7 @@ function hashString(str) {
 export function getTtsLangForEdition(editionId = DEFAULT_TAFSEER_ID) {
   if (editionId === 'en-tafisr-ibn-kathir') return 'en';
   if (editionId === 'ar-tafsir-ibn-kathir') return 'ar';
-  // Taiseer-ur-Rahman (Urdu/Roman) and Ibn Kathir (Urdu/Roman) both speak crisp Urdu
+  // Urdu and Roman editions of Ibn Kathir speak natural Urdu
   return 'ur';
 }
 
@@ -446,8 +446,8 @@ class TafseerAudioCoordinator {
   }
 
   /**
-   * Speaks an Ayah's Tafseer (Taiseer-ur-Rahman or Ibn Kathir) sentence by sentence.
-   * For Roman editions, automatically reads the underlying Urdu text cleanly in Urdu voice.
+   * Speaks an Ayah's Tafseer Ibn Kathir sentence by sentence.
+   * For Roman Ibn Kathir, automatically reads the underlying Urdu text cleanly in Urdu voice.
    */
   async playAyahTafseer({
     surahNumber,
@@ -455,7 +455,11 @@ class TafseerAudioCoordinator {
     editionId = DEFAULT_TAFSEER_ID,
     displayedText = '',
   }) {
-    const editionMeta = TAFSEER_EDITIONS.find((e) => e.id === editionId) || TAFSEER_EDITIONS[0];
+    const resolvedId =
+      String(editionId || '').includes('as-saadi') || String(editionId || '').includes('taiseer')
+        ? 'ur-tafseer-ibn-e-kaseer'
+        : editionId;
+    const editionMeta = TAFSEER_EDITIONS.find((e) => e.id === resolvedId) || TAFSEER_EDITIONS[0];
     const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
     const speechEditionId = editionMeta.sourceSlug || editionMeta.id;
     const lang = getTtsLangForEdition(editionMeta.id);

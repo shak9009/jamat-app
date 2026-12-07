@@ -917,10 +917,10 @@ function QuranScreenComponent({ navigation }) {
         </View>
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text style={[styles.lastReadText, { fontSize: 12.5, color: '#713f12' }]} numberOfLines={1}>
-            Tafseer Audio — Ibn Kathir & Taiseer-ur-Rahman
+            Tafseer Ibn Kathir Audio • تفسیر ابن کثیر آڈیو
           </Text>
           <Text style={[styles.lastReadLabel, { marginTop: 1, color: '#a16207' }]} numberOfLines={1}>
-            Full Surah Urdu MP3s (Ibn Kathir) • Spoken Ayah Tafseer (Taiseer)
+            Complete 114 Surah Urdu MP3s • Ayah Audio • Save Offline
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color="#854d0e" />

@@ -34,7 +34,7 @@ export default function TafseerAudioModal({
   onClose,
   initialSurahNumber = 1,
 }) {
-  const [activeTafseerTab, setActiveTafseerTab] = useState('ibn_kathir'); // 'ibn_kathir' | 'taiseer'
+  const [playModeTab, setPlayModeTab] = useState('surah_mp3'); // 'surah_mp3' | 'ayah_audio'
   const [searchQuery, setSearchQuery] = useState('');
   const [audioState, setAudioState] = useState(() => tafseerAudioService.getState());
   const [offlineMap, setOfflineMap] = useState({});
@@ -71,7 +71,7 @@ export default function TafseerAudioModal({
       },
       ...SURAHS_LIST,
     ];
-    const items = activeTafseerTab === 'ibn_kathir' ? base : SURAHS_LIST;
+    const items = playModeTab === 'surah_mp3' ? base : SURAHS_LIST;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return items;
     return items.filter(
@@ -81,7 +81,7 @@ export default function TafseerAudioModal({
         s.englishNameTranslation.toLowerCase().includes(q) ||
         s.name.includes(searchQuery.trim())
     );
-  }, [activeTafseerTab, searchQuery]);
+  }, [playModeTab, searchQuery]);
 
   const handlePlayIbnKathirSurah = async (surahNum) => {
     try {
@@ -99,25 +99,25 @@ export default function TafseerAudioModal({
       Toast.show({
         type: 'error',
         text1: 'Audio Error',
-        text2: err?.message || 'Could not play Tafseer audio.',
+        text2: err?.message || 'Could not play Tafseer Ibn Kathir audio.',
       });
     }
   };
 
-  const handlePlayAyahTafseer = async (surahItem, editionId) => {
+  const handlePlayAyahIbnKathir = async (surahItem) => {
     const rawAyah = parseInt(ayahInputMap[surahItem.number] || '1', 10) || 1;
     const ayahNum = Math.max(1, Math.min(surahItem.numberOfAyahs || 1, rawAyah));
     try {
       const ok = await tafseerAudioService.playAyahTafseer({
         surahNumber: surahItem.number,
         ayahNumber: ayahNum,
-        editionId,
+        editionId: 'ur-tafseer-ibn-e-kaseer',
       });
       if (!ok) {
         Toast.show({
           type: 'info',
           text1: 'Unavailable',
-          text2: `Tafseer audio unavailable for ${surahItem.englishName} (${surahItem.number}:${ayahNum}).`,
+          text2: `Tafseer Ibn Kathir audio unavailable for ${surahItem.englishName} (${surahItem.number}:${ayahNum}).`,
         });
       }
     } catch (err) {
@@ -163,18 +163,16 @@ export default function TafseerAudioModal({
       audioState.mode === 'surah_mp3' &&
       Number(audioState.surahNumber) === Number(item.number);
 
-    const targetEdition =
-      activeTafseerTab === 'taiseer' ? 'ur-tafsir-as-saadi-urdu' : 'ur-tafseer-ibn-e-kaseer';
-
     const isAyahAudioPlaying =
       audioState.active &&
       audioState.mode === 'ayah_tts' &&
       Number(audioState.surahNumber) === Number(item.number) &&
-      audioState.editionId === targetEdition;
+      audioState.editionId === 'ur-tafseer-ibn-e-kaseer';
 
     const ayahVal = ayahInputMap[item.number] ?? '1';
     const isDownloadingThis = downloadingSurah === item.number;
     const isSavedOffline = Boolean(offlineMap[item.number]);
+    const isCurrentHighlight = Number(item.number) === Number(initialSurahNumber);
 
     return (
       <View
@@ -184,7 +182,8 @@ export default function TafseerAudioModal({
           padding: 12,
           marginBottom: 10,
           borderWidth: 1,
-          borderColor: isSurahMp3Playing || isAyahAudioPlaying ? '#1b6b3c' : '#e1ece4',
+          borderColor:
+            isSurahMp3Playing || isAyahAudioPlaying || isCurrentHighlight ? '#1b6b3c' : '#e1ece4',
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -193,12 +192,12 @@ export default function TafseerAudioModal({
               width: 34,
               height: 34,
               borderRadius: 10,
-              backgroundColor: '#eef6f0',
+              backgroundColor: isCurrentHighlight ? '#1b6b3c' : '#eef6f0',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0a3d1f' }}>
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: isCurrentHighlight ? '#fff' : '#0a3d1f' }}>
               {item.number === 0 ? 'Intro' : item.number}
             </Text>
           </View>
@@ -224,7 +223,7 @@ export default function TafseerAudioModal({
           </Text>
         </View>
 
-        {activeTafseerTab === 'ibn_kathir' ? (
+        {playModeTab === 'surah_mp3' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
             <TouchableOpacity
               onPress={() => handlePlayIbnKathirSurah(item.number)}
@@ -252,7 +251,7 @@ export default function TafseerAudioModal({
               <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
                 {isSurahMp3Playing && audioState.isPlaying
                   ? 'Pause Urdu Audio'
-                  : 'Play Full Surah Audio (Urdu)'}
+                  : 'Play Ibn Kathir Audio (Urdu)'}
               </Text>
             </TouchableOpacity>
 
@@ -318,7 +317,7 @@ export default function TafseerAudioModal({
             </View>
 
             <TouchableOpacity
-              onPress={() => handlePlayAyahTafseer(item, 'ur-tafsir-as-saadi-urdu')}
+              onPress={() => handlePlayAyahIbnKathir(item)}
               style={{
                 flex: 1,
                 flexDirection: 'row',
@@ -342,8 +341,8 @@ export default function TafseerAudioModal({
               )}
               <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>
                 {isAyahAudioPlaying && audioState.isPlaying
-                  ? 'Pause Taiseer Audio'
-                  : 'Listen Taiseer-ur-Rahman (Urdu)'}
+                  ? 'Pause Ayah Audio'
+                  : 'Listen Ibn Kathir Ayah (Urdu)'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -377,10 +376,10 @@ export default function TafseerAudioModal({
           >
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={{ color: '#fff', fontSize: 16.5, fontWeight: '800' }}>
-                Tafseer Audio Library • تفسیر آڈیو
+                Tafseer Ibn Kathir Audio • تفسیر ابن کثیر
               </Text>
               <Text style={{ color: '#ccebd7', fontSize: 11.5, marginTop: 2 }}>
-                Tafseer Ibn Kathir (Urdu MP3) & Taiseer-ur-Rahman (Urdu Voice)
+                Complete 114 Surah Urdu MP3s & Ayah-by-Ayah Tafseer Audio
               </Text>
             </View>
             <TouchableOpacity
@@ -398,16 +397,16 @@ export default function TafseerAudioModal({
             </TouchableOpacity>
           </View>
 
-          {/* Scholar Switcher Tabs */}
+          {/* Mode Tabs (Surah MP3 vs Ayah Audio) */}
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 12 }}>
             <TouchableOpacity
-              onPress={() => setActiveTafseerTab('ibn_kathir')}
+              onPress={() => setPlayModeTab('surah_mp3')}
               style={{
                 flex: 1,
                 paddingVertical: 9,
                 paddingHorizontal: 10,
                 borderRadius: 12,
-                backgroundColor: activeTafseerTab === 'ibn_kathir' ? '#1b6b3c' : '#e6f0e9',
+                backgroundColor: playModeTab === 'surah_mp3' ? '#1b6b3c' : '#e6f0e9',
                 alignItems: 'center',
               }}
             >
@@ -415,30 +414,30 @@ export default function TafseerAudioModal({
                 style={{
                   fontSize: 12.5,
                   fontWeight: '800',
-                  color: activeTafseerTab === 'ibn_kathir' ? '#fff' : '#0a3d1f',
+                  color: playModeTab === 'surah_mp3' ? '#fff' : '#0a3d1f',
                 }}
               >
-                Tafseer Ibn Kathir (MP3)
+                Full Surah Audio (MP3)
               </Text>
               <Text
                 style={{
                   fontFamily: URDU_FONT_FAMILY,
                   fontSize: 13.5,
-                  color: activeTafseerTab === 'ibn_kathir' ? '#fde047' : '#1b6b3c',
+                  color: playModeTab === 'surah_mp3' ? '#fde047' : '#1b6b3c',
                 }}
               >
-                تفسیر ابن کثیر
+                مکمل سورت تفسیر آڈیو
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => setActiveTafseerTab('taiseer')}
+              onPress={() => setPlayModeTab('ayah_audio')}
               style={{
                 flex: 1,
                 paddingVertical: 9,
                 paddingHorizontal: 10,
                 borderRadius: 12,
-                backgroundColor: activeTafseerTab === 'taiseer' ? '#1b6b3c' : '#e6f0e9',
+                backgroundColor: playModeTab === 'ayah_audio' ? '#1b6b3c' : '#e6f0e9',
                 alignItems: 'center',
               }}
             >
@@ -446,19 +445,19 @@ export default function TafseerAudioModal({
                 style={{
                   fontSize: 12.5,
                   fontWeight: '800',
-                  color: activeTafseerTab === 'taiseer' ? '#fff' : '#0a3d1f',
+                  color: playModeTab === 'ayah_audio' ? '#fff' : '#0a3d1f',
                 }}
               >
-                Taiseer-ur-Rahman Audio
+                Ayah-by-Ayah Audio
               </Text>
               <Text
                 style={{
                   fontFamily: URDU_FONT_FAMILY,
                   fontSize: 13.5,
-                  color: activeTafseerTab === 'taiseer' ? '#fde047' : '#1b6b3c',
+                  color: playModeTab === 'ayah_audio' ? '#fde047' : '#1b6b3c',
                 }}
               >
-                تفسیر تیسیر الرحمن
+                آیت بہ آیت تفسیر آڈیو
               </Text>
             </TouchableOpacity>
           </View>
@@ -496,7 +495,7 @@ export default function TafseerAudioModal({
 
           <FlatList
             data={surahEntries}
-            keyExtractor={(s) => `${activeTafseerTab}-${s.number}`}
+            keyExtractor={(s) => `${playModeTab}-${s.number}`}
             renderItem={renderSurahItem}
             contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 100 }}
             initialNumToRender={12}

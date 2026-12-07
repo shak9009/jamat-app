@@ -1399,7 +1399,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
           >
             <Ionicons name="headset-outline" size={15} color="#854d0e" />
             <Text style={[styles.urduAudioBtnText, { color: '#713f12' }]} numberOfLines={1}>
-              Tafseer Audio
+              Ibn Kathir Audio
             </Text>
           </TouchableOpacity>
 
@@ -1674,6 +1674,14 @@ return (
                   activeOpacity={0.8}
                 >
                   <Ionicons name={hifzMode ? 'create' : 'create-outline'} size={13} color={hifzMode ? '#ffffff' : '#dc2626'} />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.hifzModeBtn, { paddingVertical: 5, paddingHorizontal: 8, borderColor: '#fde047', backgroundColor: '#fefce8' }]}
+                  onPress={() => setShowTafseerAudioModal(true)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="headset-outline" size={13} color="#854d0e" />
                 </TouchableOpacity>
               </View>
 

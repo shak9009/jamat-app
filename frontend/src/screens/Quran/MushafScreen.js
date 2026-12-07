@@ -63,7 +63,9 @@ import {
 import MushafPageView from '../../components/MushafPageView';
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
+import TafseerAudioModal from '../../components/TafseerAudioModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
+import { tafseerAudioService } from '../../services/tafseerAudioService';
 import PinchZoomView from '../../components/PinchZoomView';
 import SwipePageView from '../../components/SwipePageView';
 import ErrorBoundary from '../../components/ErrorBoundary';
@@ -109,6 +111,8 @@ function MushafScreenComponent({ route, navigation }) {
 
   // Selected Ayah quick sheet (when tapping an Ayah outside Hifz mode)
   const [tafseerTarget, setTafseerTarget] = useState(null);
+  const [showTafseerAudioModal, setShowTafseerAudioModal] = useState(false);
+  const [tafseerAudioState, setTafseerAudioState] = useState(() => tafseerAudioService.getState());
   const [activeAyahKey, setActiveAyahKey] = useState(null);
   const [selectedAyahAction, setSelectedAyahAction] = useState(null);
   const [mushafAudioStatus, setMushafAudioStatus] = useState({
@@ -126,6 +130,7 @@ function MushafScreenComponent({ route, navigation }) {
       loadPreferences();
       loadHifzMistakes().then(setMistakesState);
     });
+    const unsubscribeTafseerAudio = tafseerAudioService.subscribe(setTafseerAudioState);
 
     const unsubscribeAudio = quranAudioService.subscribeStatus((status) => {
       if (!status || typeof status !== 'object') return;
@@ -159,6 +164,7 @@ function MushafScreenComponent({ route, navigation }) {
     return () => {
       if (typeof unsubscribeFocus === 'function') unsubscribeFocus();
       if (typeof unsubscribeAudio === 'function') unsubscribeAudio();
+      if (typeof unsubscribeTafseerAudio === 'function') unsubscribeTafseerAudio();
       quranAudioService.stop();
     };
   }, []);
@@ -399,6 +405,12 @@ function MushafScreenComponent({ route, navigation }) {
       ? { ...current13Page, juzNumber: juz13 }
       : null;
 
+  const activePageFirstToken =
+    activePageObj?.lines?.[0]?.tokens?.[0] ||
+    activePageObj?.rows?.find((r) => r.tokens?.length)?.tokens?.[0] ||
+    null;
+  const activePageSurahNumber = activePageFirstToken?.surahNumber || 1;
+
   const canGoPrev = mushafMode === '15' ? page15 > 1 : juz13PageIndex > 0 || juz13 > 1;
   const canGoNext =
     mushafMode === '15'
@@ -541,7 +553,36 @@ function MushafScreenComponent({ route, navigation }) {
           activeOpacity={0.75}
         >
           <Text style={[styles.scriptChipText, showRomanEnglish && styles.scriptChipTextActive]}>
-            Roman English {showRomanEnglish ? '✓' : ''}
+            Roman {showRomanEnglish ? '✓' : ''}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[
+            styles.scriptChip,
+            {
+              flexDirection: 'row',
+              justifyContent: 'center',
+              gap: 4,
+              backgroundColor: tafseerAudioState.active ? '#1b6b3c' : '#fefce8',
+              borderColor: tafseerAudioState.active ? '#1b6b3c' : '#fde047',
+            },
+          ]}
+          onPress={() => setShowTafseerAudioModal(true)}
+          activeOpacity={0.75}
+        >
+          <Ionicons
+            name="headset"
+            size={13}
+            color={tafseerAudioState.active ? '#ffffff' : '#854d0e'}
+          />
+          <Text
+            style={[
+              styles.scriptChipText,
+              { color: tafseerAudioState.active ? '#ffffff' : '#713f12' },
+            ]}
+            numberOfLines={1}
+          >
+            Ibn Kathir
           </Text>
         </TouchableOpacity>
       </View>
@@ -674,17 +715,23 @@ function MushafScreenComponent({ route, navigation }) {
         )}
       </View>
 
-      {/* Active Ayah Audio Mini-Player with Close Button */}
-      {(activeAyahKey || mushafAudioStatus.isPlaying) && (
+      {/* Active Ayah / Tafseer Ibn Kathir Audio Mini-Player with Close Button */}
+      {(activeAyahKey || mushafAudioStatus.isPlaying || tafseerAudioState.active) && (
         <View style={styles.audioPlayerStrip}>
           <View style={{ flex: 1 }}>
             <Text style={styles.audioPlayerTitle} numberOfLines={1}>
-              {mushafAudioStatus?.metadata?.surahName
+              {tafseerAudioState.active
+                ? tafseerAudioState.title
+                : mushafAudioStatus?.metadata?.surahName
                 ? `${mushafAudioStatus.metadata.surahName} • Ayah ${mushafAudioStatus.metadata.ayahNumber || ''}`
                 : `Ayah ${activeAyahKey || ''} Playing`}
             </Text>
             <Text style={styles.audioPlayerSub} numberOfLines={1}>
-              {mushafAudioStatus.isBuffering
+              {tafseerAudioState.active
+                ? tafseerAudioState.isLoading
+                  ? 'Loading Ibn Kathir audio...'
+                  : tafseerAudioState.subtitle
+                : mushafAudioStatus.isBuffering
                 ? 'Loading audio...'
                 : mushafAudioStatus.isPlaying
                 ? `Reciting • ${mushafAudioStatus?.metadata?.reciter || 'Quran'}`
@@ -693,15 +740,26 @@ function MushafScreenComponent({ route, navigation }) {
           </View>
 
           <TouchableOpacity
-            onPress={handleToggleMushafAudio}
+            onPress={() => {
+              if (tafseerAudioState.active) {
+                if (tafseerAudioState.isPlaying) tafseerAudioService.pause();
+                else tafseerAudioService.resume();
+                return;
+              }
+              handleToggleMushafAudio();
+            }}
             style={styles.audioStripBtn}
             activeOpacity={0.8}
           >
-            {mushafAudioStatus.isBuffering ? (
+            {(tafseerAudioState.active ? tafseerAudioState.isLoading : mushafAudioStatus.isBuffering) ? (
               <ActivityIndicator size="small" color="#ffffff" />
             ) : (
               <Ionicons
-                name={mushafAudioStatus.isPlaying ? 'pause' : 'play'}
+                name={
+                  (tafseerAudioState.active ? tafseerAudioState.isPlaying : mushafAudioStatus.isPlaying)
+                    ? 'pause'
+                    : 'play'
+                }
                 size={16}
                 color="#ffffff"
               />
@@ -709,7 +767,13 @@ function MushafScreenComponent({ route, navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={handleStopMushafAudio}
+            onPress={() => {
+              if (tafseerAudioState.active) {
+                tafseerAudioService.stop();
+                return;
+              }
+              handleStopMushafAudio();
+            }}
             style={styles.audioCloseBtn}
             activeOpacity={0.8}
           >
@@ -818,6 +882,59 @@ function MushafScreenComponent({ route, navigation }) {
             >
               <Ionicons name="book-outline" size={19} color="#0a3d1f" />
               <Text style={styles.actionBtnText}>Read Tafseer</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionBtn, { backgroundColor: '#fefce8', borderColor: '#fde047' }]}
+              onPress={() => {
+                if (!selectedAyahAction) return;
+                const { surahNum, ayahNum } = selectedAyahAction;
+                setSelectedAyahAction(null);
+                tafseerAudioService
+                  .playAyahTafseer({
+                    surahNumber: surahNum,
+                    ayahNumber: ayahNum,
+                    editionId:
+                      tafseerEdition.includes('as-saadi') || tafseerEdition.includes('taiseer')
+                        ? 'ur-tafseer-ibn-e-kaseer'
+                        : tafseerEdition,
+                  })
+                  .catch(() => {
+                    Toast.show({
+                      type: 'error',
+                      text1: 'Audio Error',
+                      text2: 'Could not play Tafseer Ibn Kathir audio.',
+                    });
+                  });
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="volume-high-outline" size={19} color="#854d0e" />
+              <Text style={[styles.actionBtnText, { color: '#713f12' }]}>
+                Listen Ibn Kathir Ayah Audio (Urdu)
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionBtn, { backgroundColor: '#f0f7f2', borderColor: '#cde4d4' }]}
+              onPress={() => {
+                if (!selectedAyahAction) return;
+                const { surahNum } = selectedAyahAction;
+                setSelectedAyahAction(null);
+                tafseerAudioService.playIbnKathirSurahMp3(surahNum).catch(() => {
+                  Toast.show({
+                    type: 'error',
+                    text1: 'Audio Error',
+                    text2: 'Could not stream Tafseer Ibn Kathir Surah MP3.',
+                  });
+                });
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="headset-outline" size={19} color="#1b6b3c" />
+              <Text style={[styles.actionBtnText, { color: '#0a3d1f' }]}>
+                Listen Ibn Kathir Surah Audio (Urdu MP3)
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1143,6 +1260,11 @@ function MushafScreenComponent({ route, navigation }) {
             }
           }
         }}
+      />
+      <TafseerAudioModal
+        visible={showTafseerAudioModal}
+        onClose={() => setShowTafseerAudioModal(false)}
+        initialSurahNumber={activePageSurahNumber}
       />
     </View>
   );
