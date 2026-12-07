@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import styles from '../../styles/HadithDetailScreen.styles';
 import { getHadithBookById } from '../../data/hadithBooks';
+import { DEFAULT_QURAN_FONT, QURAN_FONTS } from '../../constants/fonts';
+import { sanitizeQuranText } from '../../utils/quranText';
 import HadithBookCover from '../../components/HadithBookCover';
 import PinchZoomView from '../../components/PinchZoomView';
 import {
@@ -24,10 +26,12 @@ import {
   getOfflineBooksManifest,
   downloadBookOffline,
   exportHadithsToFile,
+  translateEnglishHadithToRoman,
 } from '../../services/hadithService';
 
 const HADITH_LANGS_KEY = 'hadith_selected_langs_v1';
 const HADITH_FONT_SIZE_KEY = 'hadith_font_size_v1';
+const HADITH_ARABIC_FONT_KEY = 'hadith_arabic_font_v1';
 
 const DEFAULT_LANGS = {
   english: true,
@@ -54,7 +58,9 @@ export default function HadithDetailScreen({ route }) {
   ); // 'all' | 'authentic' | 'zaeef'
   const [enabledLangs, setEnabledLangs] = useState(DEFAULT_LANGS);
   const [fontSize, setFontSize] = useState(15);
+  const [arabicFont, setArabicFont] = useState(DEFAULT_QURAN_FONT);
   const [isPinching, setIsPinching] = useState(false);
+  const romanTranslatedIdsRef = useRef(new Set());
   const [isOffline, setIsOffline] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -72,9 +78,10 @@ export default function HadithDetailScreen({ route }) {
 
   const loadPreferences = async () => {
     try {
-      const [langsRaw, sizeRaw] = await Promise.all([
+      const [langsRaw, sizeRaw, fontRaw] = await Promise.all([
         AsyncStorage.getItem(HADITH_LANGS_KEY),
         AsyncStorage.getItem(HADITH_FONT_SIZE_KEY),
+        AsyncStorage.getItem(HADITH_ARABIC_FONT_KEY),
       ]);
       if (langsRaw) {
         const parsed = JSON.parse(langsRaw);
@@ -86,7 +93,17 @@ export default function HadithDetailScreen({ route }) {
         const sz = parseInt(sizeRaw, 10);
         if (!Number.isNaN(sz) && sz >= 12 && sz <= 30) setFontSize(sz);
       }
+      if (fontRaw && QURAN_FONTS.some((f) => f.fontFamily === fontRaw)) {
+        setArabicFont(fontRaw);
+      }
     } catch (_) {}
+  };
+
+  const handleCycleArabicFont = () => {
+    const idx = QURAN_FONTS.findIndex((f) => f.fontFamily === arabicFont);
+    const nextFont = QURAN_FONTS[(idx + 1) % QURAN_FONTS.length].fontFamily;
+    setArabicFont(nextFont);
+    AsyncStorage.setItem(HADITH_ARABIC_FONT_KEY, nextFont).catch(() => {});
   };
 
   const checkOfflineStatus = async () => {
@@ -282,11 +299,68 @@ export default function HadithDetailScreen({ route }) {
     );
   }, [sections, searchQuery, numericJumpMatch]);
 
+  // Background-translate English Hadith -> Roman English (never using Arabic Hadith as source)
+  useEffect(() => {
+    if (!enabledLangs.roman || !hadiths.length || viewMode === 'chapters') return;
+    let cancelled = false;
+
+    const pending = filteredHadiths
+      .filter(
+        (h) =>
+          h.romanSourceType !== 'english' &&
+          Boolean(h.englishText) &&
+          !romanTranslatedIdsRef.current.has(h.id)
+      )
+      .slice(0, 40);
+
+    if (pending.length === 0) return;
+    pending.forEach((h) => romanTranslatedIdsRef.current.add(h.id));
+
+    const runBatch = async () => {
+      for (let i = 0; i < pending.length; i += 4) {
+        if (cancelled) return;
+        const slice = pending.slice(i, i + 4);
+        const results = await Promise.all(
+          slice.map(async (item) => ({
+            id: item.id,
+            roman: await translateEnglishHadithToRoman(item.id, item.englishText),
+          }))
+        );
+        if (cancelled) return;
+        results.forEach((r) => {
+          if (!r.roman) romanTranslatedIdsRef.current.delete(r.id);
+        });
+        const updates = new Map(results.filter((r) => r.roman).map((r) => [r.id, r.roman]));
+        if (updates.size > 0) {
+          setHadiths((prev) =>
+            prev.map((h) =>
+              updates.has(h.id)
+                ? { ...h, romanText: updates.get(h.id), romanSourceType: 'english' }
+                : h
+            )
+          );
+        }
+      }
+    };
+
+    runBatch();
+    return () => {
+      cancelled = true;
+    };
+  }, [enabledLangs.roman, hadiths.length, viewMode, selectedSection?.sectionNumber, gradeFilter]);
+
   const renderHadithCard = ({ item }) => {
     const isZaeef = Boolean(item.authenticity?.isZaeef);
     const scholarGradesStr = (item.authenticity?.grades || [])
       .map((g) => `${g.name}: ${g.grade}`)
       .join(' • ');
+    const isNastaleeq = arabicFont === 'IndoPak-Nastaleeq';
+    const displayArabic = item.arabicText
+      ? sanitizeQuranText(item.arabicText, {
+          normalizeNastaleeq: isNastaleeq,
+          normalizeSukun: !isNastaleeq,
+        })
+      : '';
 
     return (
       <View style={[styles.hadithCard, isZaeef && styles.hadithCardZaeef]}>
@@ -325,14 +399,19 @@ export default function HadithDetailScreen({ route }) {
           )}
         </View>
 
-        {enabledLangs.arabic && !!item.arabicText && (
+        {enabledLangs.arabic && !!displayArabic && (
           <Text
+            allowFontScaling={false}
             style={[
               styles.arabicText,
-              { fontSize: Math.round(fontSize * 1.35), lineHeight: Math.round(fontSize * 2.4) },
+              {
+                fontFamily: arabicFont,
+                fontSize: Math.round(fontSize * (isNastaleeq ? 1.42 : 1.35)),
+                lineHeight: isNastaleeq ? undefined : Math.round(fontSize * 2.4),
+              },
             ]}
           >
-            {item.arabicText}
+            {displayArabic}
           </Text>
         )}
 
@@ -350,7 +429,7 @@ export default function HadithDetailScreen({ route }) {
           </View>
         )}
 
-        {enabledLangs.roman && !!item.romanText && (
+        {enabledLangs.roman && (!!item.romanText || !!item.englishText) && (
           <View style={styles.blockWrap}>
             <Text style={styles.langTag}>Roman English</Text>
             <Text
@@ -359,7 +438,7 @@ export default function HadithDetailScreen({ route }) {
                 { fontSize: Math.max(12, fontSize - 0.5), lineHeight: Math.round(fontSize * 1.52) },
               ]}
             >
-              {item.romanText}
+              {item.romanText || 'Translating from English Hadith...'}
             </Text>
           </View>
         )}
@@ -630,6 +709,19 @@ export default function HadithDetailScreen({ route }) {
                     </TouchableOpacity>
                   );
                 })}
+                <TouchableOpacity
+                  style={[styles.langChip, { borderColor: '#1b6b3c', backgroundColor: '#eef6f0' }]}
+                  onPress={handleCycleArabicFont}
+                >
+                  <Text style={[styles.langChipText, { color: '#0a3d1f' }]}>
+                    Font:{' '}
+                    {arabicFont === 'IndoPak-Nastaleeq'
+                      ? 'IndoPak Nastaleeq'
+                      : arabicFont === 'IndoPak-DigitalKhatt'
+                        ? 'Digital Khatt'
+                        : 'Amiri'}
+                  </Text>
+                </TouchableOpacity>
               </View>
             </View>
 

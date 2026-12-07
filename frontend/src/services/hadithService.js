@@ -71,9 +71,8 @@ function normalizeHadithRecord({
   const urdText = String(urdItem?.text || '').trim();
   const araText = String(araItem?.text || '').trim();
 
-  // Prefer transliterating Urdu for natural Roman Urdu/English; fall back to Arabic if Urdu edition unavailable
-  const romanSource = urdText || araText;
-  const romanText = romanSource ? transliterateUrduToRoman(romanSource) : '';
+  // Only derive initial Roman text from Urdu translation (never from Arabic Hadith)
+  const romanText = urdText ? transliterateUrduToRoman(urdText) : '';
 
   const mergedForGrade = {
     grades:
@@ -107,8 +106,62 @@ function normalizeHadithRecord({
     urduText: urdText,
     arabicText: araText,
     romanText,
+    romanSourceType: romanText ? 'urdu' : 'pending_english',
     authenticity,
   };
+}
+
+/**
+ * Translates an English Hadith into natural Roman Urdu/English via Urdu translation + transliteration.
+ * Never uses Arabic Hadith as source, and caches results permanently offline.
+ */
+export async function translateEnglishHadithToRoman(hadithId, englishText) {
+  const cleanEng = String(englishText || '').replace(/\s+/g, ' ').trim();
+  if (!hadithId || !cleanEng) return '';
+
+  const cacheKey = `hadith_roman_from_en_${hadithId}_v1`;
+  try {
+    const cached = await getFileCacheItem(cacheKey);
+    if (cached) return cached;
+  } catch (_) {}
+
+  try {
+    // Split long Hadith English paragraphs (> 900 chars) cleanly so query string stays valid
+    const snippet = cleanEng.slice(0, 1400);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ur&dt=t&q=${encodeURIComponent(
+      snippet
+    )}`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const json = await res.json();
+    const translatedUrdu = Array.isArray(json?.[0])
+      ? json[0].map((seg) => seg?.[0] || '').join('')
+      : '';
+    if (!translatedUrdu.trim()) return '';
+    const roman = transliterateUrduToRoman(translatedUrdu.trim());
+    if (roman) {
+      setOfflineDataItem(cacheKey, roman).catch(() => {});
+    }
+    return roman;
+  } catch (_) {
+    return '';
+  }
+}
+
+export async function hydrateCachedEnglishRoman(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return items;
+  return Promise.all(
+    items.map(async (item) => {
+      if (item.romanSourceType === 'english' && item.romanText) return item;
+      try {
+        const cached = await getFileCacheItem(`hadith_roman_from_en_${item.id}_v1`);
+        if (cached) {
+          return { ...item, romanText: cached, romanSourceType: 'english' };
+        }
+      } catch (_) {}
+      return item;
+    })
+  );
 }
 
 async function fetchJsonSafe(url) {
@@ -244,7 +297,7 @@ async function readOfflineBookEdition(bookId, editionPrefix) {
 
 export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = null) {
   const bookMeta = getHadithBookById(bookId);
-  const cacheKey = `hadith_sec_${bookId}_${sectionNumber}_v1`;
+  const cacheKey = `hadith_sec_${bookId}_${sectionNumber}_v2`;
 
   // 1. Prefer full-book offline store if downloaded
   const [offlineEng, offlineUrd, offlineAra] = await Promise.all([
@@ -263,7 +316,7 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
       const targetEng = engSlice.length > 0 ? engSlice : offlineEng.hadiths;
       const urdMap = new Map((offlineUrd?.hadiths || []).map((h) => [String(h.hadithnumber), h]));
       const araMap = new Map((offlineAra?.hadiths || []).map((h) => [String(h.hadithnumber), h]));
-      return targetEng.map((engItem, idx) => {
+      const sliced = targetEng.map((engItem, idx) => {
         const key = String(engItem.hadithnumber);
         return normalizeHadithRecord({
           engItem,
@@ -275,6 +328,7 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
           index: idx,
         });
       });
+      return hydrateCachedEnglishRoman(sliced);
     }
   }
 
@@ -283,7 +337,9 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
     const cachedRaw = await getFileCacheItem(cacheKey);
     if (cachedRaw) {
       const parsed = JSON.parse(cachedRaw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return hydrateCachedEnglishRoman(parsed);
+      }
     }
   } catch (_) {}
 
@@ -328,7 +384,7 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
   if (normalized.length > 0) {
     setFileCacheItem(cacheKey, JSON.stringify(normalized)).catch(() => {});
   }
-  return normalized;
+  return hydrateCachedEnglishRoman(normalized);
 }
 
 /**
@@ -337,13 +393,13 @@ export async function fetchHadithSection(bookId, sectionNumber, sectionMeta = nu
  */
 export async function fetchAllZaeefHadithsInBook(bookId) {
   const bookMeta = getHadithBookById(bookId);
-  const cacheKey = `hadith_zaeef_list_${bookId}_v1`;
+  const cacheKey = `hadith_zaeef_list_${bookId}_v2`;
 
   try {
     const cached = await getFileCacheItem(cacheKey);
     if (cached) {
       const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return hydrateCachedEnglishRoman(parsed);
     }
   } catch (_) {}
 
@@ -384,7 +440,7 @@ export async function fetchAllZaeefHadithsInBook(bookId) {
   if (result.length > 0) {
     setFileCacheItem(cacheKey, JSON.stringify(result)).catch(() => {});
   }
-  return result;
+  return hydrateCachedEnglishRoman(result);
 }
 
 /**
