@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.44, gapFactor: 0.46, endBaseFactor: 0.5 };
+    return { charFactor: 0.44, gapFactor: 0.5, endBaseFactor: 0.52 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.45, gapFactor: 0.44, endBaseFactor: 0.5 };
+    return { charFactor: 0.45, gapFactor: 0.48, endBaseFactor: 0.52 };
   }
-  return { charFactor: 0.49, gapFactor: 0.44, endBaseFactor: 0.52 };
+  return { charFactor: 0.49, gapFactor: 0.48, endBaseFactor: 0.54 };
 }
 
 function measureWeightedArabicWidth(cleanStr) {
@@ -481,6 +481,12 @@ export default function MushafPageView({
           .trim()
       : '';
 
+    // Reserve generous horizontal/vertical canvas per word based on Nastaleeq overhang (-0.6em)
+    // while pulling wrapper layout margins back slightly so visual word spacing stays natural
+    const glyphHPad = Math.max(10, Math.ceil(effectiveLineFontSize * 0.65));
+    const glyphVPad = Math.max(6, Math.ceil(effectiveLineFontSize * 0.36));
+    const touchMarginNeg = Math.max(4, glyphHPad - 4);
+
     const handleRowWidthLayout = (e) => {
       const measuredW = e.nativeEvent?.layout?.width || 0;
       if (measuredW > availableWidth - 2 && effectiveLineFontSize > 9) {
@@ -588,6 +594,10 @@ export default function MushafPageView({
                 return (
                   <TouchableOpacity
                     key={`${lineKey}-t-${idx}`}
+                    style={[
+                      styles.tokenTouchWrap,
+                      { marginHorizontal: -touchMarginNeg },
+                    ]}
                     onPress={handleTokenPress}
                     onLongPress={handleTokenLongPress}
                     delayLongPress={260}
@@ -603,6 +613,8 @@ export default function MushafPageView({
                           fontFamily: isNastaleeq ? 'Amiri-Regular' : effectiveFont,
                           fontWeight: 'normal',
                           fontSize: Math.max(11, Math.round(effectiveLineFontSize * 0.9)),
+                          paddingHorizontal: glyphHPad,
+                          paddingVertical: glyphVPad,
                         },
                         isSajdah && !isAyahMarked && styles.ayahEndSajdah,
                         isAyahMarked && styles.ayahEndMarked,
@@ -618,6 +630,10 @@ export default function MushafPageView({
               return (
                 <TouchableOpacity
                   key={`${lineKey}-t-${idx}`}
+                  style={[
+                    styles.tokenTouchWrap,
+                    { marginHorizontal: -touchMarginNeg },
+                  ]}
                   onPress={handleTokenPress}
                   onLongPress={handleTokenLongPress}
                   delayLongPress={260}
@@ -633,6 +649,8 @@ export default function MushafPageView({
                         fontFamily: effectiveFont,
                         fontSize: effectiveLineFontSize,
                         lineHeight: effectiveLineHeight,
+                        paddingHorizontal: glyphHPad,
+                        paddingVertical: glyphVPad,
                       },
                       isSajdah && !isAyahActive && !isWordSelected && !isMarked && styles.wordSpanSajdah,
                       isAyahActive && !isWordSelected && styles.wordSpanActive,
@@ -745,7 +763,7 @@ export default function MushafPageView({
           style={[styles.linesBox, shouldFillVerticalRows && { flex: 1 }]}
           onLayout={(e) => {
             const w = e.nativeEvent?.layout?.width;
-            const innerW = w ? Math.max(220, w - 16) : 0;
+            const innerW = w ? Math.max(200, w - 32) : 0;
             if (innerW && Math.abs(innerW - linesWidth) > 2) {
               setLinesWidth(innerW);
             }
