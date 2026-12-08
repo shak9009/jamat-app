@@ -19,30 +19,46 @@ import ChatScreen from './ChatScreen';
 
 export default function AskQuestionsScreen({ navigation, route }) {
   const { user, role } = useAuth();
-  const isAdmin = role === 'admin' || role === 'master_admin';
+  const isMasterAdmin = role === 'master_admin';
   const [chatList, setChatList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     navigation.setOptions({
-      title: isAdmin ? 'Manage Q&A Chats' : 'Jamait Q&A Support',
+      title: isMasterAdmin
+        ? 'Manage Q&A Chats'
+        : role === 'admin'
+          ? 'Contact Master Admin'
+          : 'Jamait Q&A Support',
       headerStyle: { backgroundColor: '#1b6b3c' },
       headerTintColor: '#fff',
     });
 
-    if (isAdmin) {
+    if (isMasterAdmin) {
       fetchChatList();
       const interval = setInterval(fetchChatList, 6000); // Polling every 6s for new incoming questions
       return () => clearInterval(interval);
     }
-  }, [isAdmin]);
+  }, [isMasterAdmin, role]);
 
   const fetchChatList = async () => {
+    if (!isMasterAdmin) {
+      setChatList([]);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+
       // 1. Try backend API first (uses Service Role Key to bypass RLS)
       try {
-        const res = await fetch(`${API_URL}/api/qa/chats`);
+        const res = await fetch(`${API_URL}/api/qa/chats`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
         const json = await res.json();
         if (res.ok && json.success && Array.isArray(json.chats)) {
           const normalizedChats = json.chats.map((c) => ({
@@ -61,7 +77,7 @@ export default function AskQuestionsScreen({ navigation, route }) {
         console.warn('Backend fetch QA chats warning, trying Supabase direct:', apiErr.message);
       }
 
-      // 2. Direct Supabase fallback
+      // 2. Direct Supabase fallback (Master Admin only)
       const { data, error } = await supabase
         .from('support_messages')
         .select('*')
@@ -87,6 +103,7 @@ export default function AskQuestionsScreen({ navigation, route }) {
         }
 
         const targetUser = userCache[targetUserId];
+        if (targetUser.role === 'master_admin') continue;
 
         if (!chatsMap.has(targetUserId)) {
           chatsMap.set(targetUserId, {
@@ -122,10 +139,10 @@ export default function AskQuestionsScreen({ navigation, route }) {
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchChatList();
-  }, [isAdmin]);
+  }, [isMasterAdmin]);
 
-  // If normal user, directly render the ChatScreen
-  if (!isAdmin) {
+  // Users AND regular admins chat directly with Master Admin only (cannot see other users' messages)
+  if (!isMasterAdmin) {
     return <ChatScreen route={route} navigation={navigation} />;
   }
 
@@ -187,9 +204,7 @@ export default function AskQuestionsScreen({ navigation, route }) {
     <View style={styles.container}>
       <View style={styles.adminBanner}>
         <Ionicons name="chatbubbles" size={20} color="#1b6b3c" />
-        <Text style={styles.adminBannerText}>
-          {role === 'master_admin' ? 'Master Admin Q&A Inbox' : 'Admin Q&A Inbox'}
-        </Text>
+        <Text style={styles.adminBannerText}>Master Admin Q&A Inbox</Text>
       </View>
 
       {loading && !refreshing ? (

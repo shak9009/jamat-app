@@ -607,10 +607,12 @@ DROP POLICY IF EXISTS "Allow users to read their own messages" ON public.support
 DROP POLICY IF EXISTS "Allow users to send messages" ON public.support_messages;
 DROP POLICY IF EXISTS "Allow admins to update messages" ON public.support_messages;
 
--- Users can read messages if they are the sender or the receiver
+-- Users & normal admins can read only their own messages; Master Admin can read all support messages
 CREATE POLICY "Allow users to read their own messages" ON public.support_messages
   FOR SELECT USING (
-    auth.uid()::text = sender_id::text OR auth.uid()::text = receiver_id::text
+    auth.uid()::text = sender_id::text OR
+    auth.uid()::text = receiver_id::text OR
+    EXISTS (SELECT 1 FROM public.users WHERE id::text = auth.uid()::text AND role = 'master_admin')
   );
 
 -- Users can insert messages if they are the sender
@@ -619,12 +621,12 @@ CREATE POLICY "Allow users to send messages" ON public.support_messages
     auth.uid()::text = sender_id::text
   );
 
--- Senders (to edit own messages), admins, and recipients (to mark as read / seen)
+-- Senders (to edit own messages), recipients, and Master Admin ONLY (to mark as read / seen)
 CREATE POLICY "Allow admins to update messages" ON public.support_messages
   FOR UPDATE USING (
     auth.uid()::text = sender_id::text OR
     auth.uid()::text = receiver_id::text OR
-    EXISTS (SELECT 1 FROM public.users WHERE id::text = auth.uid()::text AND (role = 'admin' OR role = 'master_admin'))
+    EXISTS (SELECT 1 FROM public.users WHERE id::text = auth.uid()::text AND role = 'master_admin')
   );
 
 -- Refresh schema cache

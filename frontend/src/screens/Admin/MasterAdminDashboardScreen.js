@@ -42,7 +42,11 @@ export default function MasterAdminDashboardScreen({ navigation }) {
     try {
       const qaFetchPromise = (async () => {
         try {
-          const qaRes = await fetch(`${API_URL}/api/qa/chats`);
+          const { data: { session } } = await supabase.auth.getSession();
+          const token = session?.access_token;
+          const qaRes = await fetch(`${API_URL}/api/qa/chats`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
           const qaJson = await qaRes.json();
           if (qaRes.ok && qaJson.success && Array.isArray(qaJson.chats)) {
             return qaJson.chats.filter(c => c.unreadCount > 0);

@@ -1,5 +1,6 @@
 const express = require('express');
 const { supabase } = require('../config/supabaseClient');
+const { verifyToken, requireAuth, requireMasterAdmin } = require('../middleware/authMiddleware');
 const CryptoJS = require('crypto-js');
 
 const rawSecret = process.env.CHAT_ENCRYPTION_KEY || process.env.EXPO_PUBLIC_ENCRYPTION_KEY || '';
@@ -84,11 +85,15 @@ function getPreviewSummary(decryptedText, imageUrl) {
 module.exports = function() {
   const router = express.Router();
 
+  // Authenticate all Q&A support routes so normal admins cannot access user conversations
+  router.use(verifyToken);
+  router.use(requireAuth);
+
   // ------------------------------------------------------------------
   // GET /api/qa/chats
-  // Returns all active chats grouped by user for admins
+  // Returns all active chats grouped by user (Master Admin ONLY)
   // ------------------------------------------------------------------
-  router.get('/chats', async (req, res) => {
+  router.get('/chats', requireMasterAdmin, async (req, res) => {
     try {
       const { data: messages, error } = await supabase
         .from('support_messages')
@@ -115,6 +120,7 @@ module.exports = function() {
         }
 
         const targetUser = userCache[targetUserId];
+        if (targetUser.role === 'master_admin') continue;
         const decryptedRaw = msg.text ? decryptText(msg.text) : '';
 
         if (!chatsMap.has(targetUserId)) {
@@ -146,10 +152,19 @@ module.exports = function() {
 
   // ------------------------------------------------------------------
   // GET /api/qa/messages
-  // Returns all messages for a specific user ID
+  // Returns all messages for a specific user ID (Master Admin) or own thread (User / Admin)
   // ------------------------------------------------------------------
   router.get('/messages', async (req, res) => {
-    const userId = req.query.userId;
+    const isMasterAdmin = req.user.role === 'master_admin';
+    const requestedUserId = req.query.userId;
+
+    if (!isMasterAdmin && requestedUserId && String(requestedUserId) !== String(req.user.id)) {
+      return res.status(403).json({ error: 'Forbidden: Only Master Admin can view user messages' });
+    }
+
+    const userId = isMasterAdmin ? requestedUserId : req.user.id;
+    const viewerIsMasterAdmin = isMasterAdmin && req.query.isAdmin === 'true';
+
     if (!userId) {
       return res.status(400).json({ error: 'userId is required' });
     }
@@ -172,7 +187,7 @@ module.exports = function() {
       if (req.query.markRead !== 'false' && data && data.length > 0) {
         const unreadIds = data
           .filter((m) =>
-            req.query.isAdmin === 'true'
+            viewerIsMasterAdmin
               ? m.sender_id === userId && !m.is_read
               : m.receiver_id === userId && m.sender_id !== userId && !m.is_read
           )
@@ -198,11 +213,10 @@ module.exports = function() {
   // Sends a support message (text, image, file, audio, or voice note)
   // ------------------------------------------------------------------
   router.post('/send', async (req, res) => {
-    const { sender_id, receiver_id, text, image_url, attachment } = req.body;
-
-    if (!sender_id) {
-      return res.status(400).json({ error: 'sender_id is required' });
-    }
+    const { receiver_id, text, image_url, attachment } = req.body;
+    const sender_id = req.user.id;
+    const isMasterAdmin = req.user.role === 'master_admin';
+    const resolvedReceiverId = isMasterAdmin ? (receiver_id || null) : null;
 
     const attachmentUrl = image_url || attachment?.url || null;
     if (!text && !attachmentUrl) {
@@ -220,7 +234,7 @@ module.exports = function() {
         .from('support_messages')
         .insert([{
           sender_id,
-          receiver_id: receiver_id || null,
+          receiver_id: resolvedReceiverId,
           text: encryptedText,
           image_url: attachmentUrl,
           is_read: false
@@ -249,10 +263,11 @@ module.exports = function() {
   // ------------------------------------------------------------------
   router.put('/messages/:id', async (req, res) => {
     const { id } = req.params;
-    const { sender_id, text } = req.body;
+    const { text } = req.body;
+    const sender_id = req.user.id;
 
-    if (!id || !sender_id) {
-      return res.status(400).json({ error: 'Message id and sender_id are required' });
+    if (!id) {
+      return res.status(400).json({ error: 'Message id is required' });
     }
 
     const nextText = typeof text === 'string' ? text.trim() : '';
@@ -310,7 +325,7 @@ module.exports = function() {
   // ------------------------------------------------------------------
   // POST /api/qa/mark-read
   // ------------------------------------------------------------------
-  router.post('/mark-read', async (req, res) => {
+  router.post('/mark-read', requireMasterAdmin, async (req, res) => {
     const { userId } = req.body;
     if (!userId) {
       return res.status(400).json({ error: 'userId is required' });

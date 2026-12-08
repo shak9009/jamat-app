@@ -53,14 +53,14 @@ function formatFileSize(bytes) {
 export default function ChatScreen({ route, navigation }) {
   const { user, role } = useAuth();
   const insets = useSafeAreaInsets();
-  const isAdmin = role === 'admin' || role === 'master_admin';
+  const isMasterAdmin = role === 'master_admin';
 
   const chatUserId = route?.params?.chatUserId;
-  const chatUserName = route?.params?.chatUserName || (isAdmin ? 'User' : 'Jamait Support');
+  const chatUserName = route?.params?.chatUserName || (isMasterAdmin ? 'User' : 'Master Admin Support');
   const chatUserEmail = route?.params?.chatUserEmail || '';
 
-  // The conversation is anchored around the user's ID
-  const activeUserId = isAdmin ? chatUserId : user?.id;
+  // Only Master Admin can inspect another user's thread; users & normal admins only see their own chat with Master Admin
+  const activeUserId = isMasterAdmin ? chatUserId : user?.id;
 
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -178,11 +178,17 @@ export default function ChatScreen({ route, navigation }) {
     const isFocused = navigation?.isFocused ? navigation.isFocused() : true;
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+
       // 1. Try Backend API first (Service Role Key bypasses RLS cleanly)
       let backendFetched = false;
       try {
         const response = await fetch(
-          `${API_URL}/api/qa/messages?userId=${activeUserId}&isAdmin=${isAdmin}&markRead=${isFocused}`
+          `${API_URL}/api/qa/messages?userId=${activeUserId}&isAdmin=${isMasterAdmin}&markRead=${isFocused}`,
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          }
         );
         const data = await response.json();
         if (response.ok && data.success && Array.isArray(data.messages)) {
@@ -221,7 +227,7 @@ export default function ChatScreen({ route, navigation }) {
         if (isFocused && data && data.length > 0) {
           const unread = data
             .filter((m) =>
-              isAdmin
+              isMasterAdmin
                 ? m.sender_id === activeUserId && !m.is_read
                 : m.receiver_id === activeUserId && m.sender_id !== activeUserId && !m.is_read
             )
@@ -451,9 +457,14 @@ export default function ChatScreen({ route, navigation }) {
     try {
       let updatedOnServer = false;
       try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
         const res = await fetch(`${API_URL}/api/qa/messages/${targetItem.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             sender_id: user.id,
             text: nextText,
@@ -546,7 +557,7 @@ export default function ChatScreen({ route, navigation }) {
     const optimisticMessage = {
       id: tempId,
       sender_id: user.id,
-      receiver_id: isAdmin ? activeUserId : null,
+      receiver_id: isMasterAdmin ? activeUserId : null,
       text: optimisticPayload,
       image_url: attachmentToSend?.uri || null,
       created_at: new Date().toISOString(),
@@ -592,13 +603,18 @@ export default function ChatScreen({ route, navigation }) {
         attachment: uploadedAttachment,
       });
 
-      const receiverId = isAdmin ? activeUserId : null;
+      const receiverId = isMasterAdmin ? activeUserId : null;
       let deliveredMessage = null;
 
       try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
         const response = await fetch(`${API_URL}/api/qa/send`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             sender_id: user.id,
             receiver_id: receiverId,
@@ -846,7 +862,7 @@ export default function ChatScreen({ route, navigation }) {
         >
           <View style={styles.bubbleHeaderRow}>
             <Text style={[styles.senderLabel, isMe ? styles.senderLabelRight : styles.senderLabelLeft]}>
-              {isMe ? 'You' : (isAdmin ? (chatUserName || 'User') : 'Jamait Support')}
+              {isMe ? 'You' : (isMasterAdmin ? (chatUserName || 'User') : 'Master Admin')}
             </Text>
             {isMe && !isPending && (
               <TouchableOpacity
@@ -916,8 +932,8 @@ export default function ChatScreen({ route, navigation }) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
-        {/* Header Info Banner for Admins */}
-        {isAdmin && (
+        {/* Header Info Banner for Master Admin */}
+        {isMasterAdmin && (
           <View style={styles.adminHeaderBanner}>
             <Ionicons name="person-circle" size={24} color="#1b6b3c" />
             <View style={{ flex: 1 }}>
@@ -948,12 +964,12 @@ export default function ChatScreen({ route, navigation }) {
                 <View style={styles.emptyContainer}>
                   <Ionicons name="chatbubbles-outline" size={54} color="#b2d8c0" />
                   <Text style={styles.emptyTitle}>
-                    {isAdmin ? 'No messages yet from this user' : 'Ask Your Question'}
+                    {isMasterAdmin ? 'No messages yet from this user' : 'Ask Master Admin'}
                   </Text>
                   <Text style={styles.emptySubtitle}>
-                    {isAdmin
+                    {isMasterAdmin
                       ? 'Reply here with text, photos, documents, audio, or voice messages.'
-                      : 'Send text, photos, files, audio, or voice messages. Jamait committee & Ulamas will reply directly.'}
+                      : 'Send text, photos, files, audio, or voice messages directly and privately to Master Admin.'}
                   </Text>
                 </View>
               }
@@ -1102,7 +1118,7 @@ export default function ChatScreen({ route, navigation }) {
                 placeholder={
                   editingMessage
                     ? 'Edit your message...'
-                    : (isAdmin ? 'Write reply to user...' : 'Ask your question here...')
+                    : (isMasterAdmin ? 'Write reply to user...' : 'Message Master Admin...')
                 }
                 placeholderTextColor="#999"
                 value={text}
