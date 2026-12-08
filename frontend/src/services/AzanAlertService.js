@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Asset } from 'expo-asset';
 import Toast from 'react-native-toast-message';
 
 let currentPlayer = null;
@@ -141,6 +142,25 @@ export async function setAzanAlertOffset(minutes) {
   }
 }
 
+let activeNudgeTimer = null;
+
+async function resolveLocalAzanSource() {
+  const moduleAsset = require('../../assets/azan.mp3');
+  try {
+    const asset = Asset.fromModule(moduleAsset);
+    if (!asset.localUri) {
+      await asset.downloadAsync();
+    }
+    const uri = asset.localUri || asset.uri;
+    if (uri) {
+      return { uri };
+    }
+  } catch (err) {
+    console.warn('Azan local asset resolve warning:', err?.message || err);
+  }
+  return moduleAsset;
+}
+
 /**
  * Play Azan voice audio (auto-stops strictly at 30 seconds)
  */
@@ -148,7 +168,7 @@ export async function playAzanSound() {
   if (isPlaybackStarting) return true;
   isPlaybackStarting = true;
   try {
-    await stopAzanSound();
+    await stopAzanSound({ dismissNotifications: false });
     await configureAudio();
 
     const audio = getAudioModule();
@@ -160,7 +180,7 @@ export async function playAzanSound() {
       return false;
     }
 
-    const audioSource = require('../../assets/azan.mp3');
+    const audioSource = await resolveLocalAzanSource();
     const player = audio.createAudioPlayer(audioSource, {
       updateInterval: 250,
       keepAudioSessionActive: true,
@@ -183,6 +203,19 @@ export async function playAzanSound() {
     if (player && typeof player.play === 'function') {
       player.play();
     }
+
+    if (activeNudgeTimer) {
+      clearTimeout(activeNudgeTimer);
+    }
+    activeNudgeTimer = setTimeout(() => {
+      try {
+        if (currentPlayer === player && !player.playing && typeof player.play === 'function') {
+          player.muted = false;
+          player.volume = 1.0;
+          player.play();
+        }
+      } catch (_) {}
+    }, 180);
 
     isAudioPlaying = true;
     playbackRemainingSeconds = AZAN_DURATION_SECONDS;
@@ -223,8 +256,12 @@ export async function playAzanSound() {
  * Immediately stop and release Azan audio, clearing 30s timers.
  * Pauses and mutes player immediately so playback halts instantly on click.
  */
-export async function stopAzanSound() {
+export async function stopAzanSound({ dismissNotifications = true } = {}) {
   // Clear auto-stop timers
+  if (activeNudgeTimer) {
+    clearTimeout(activeNudgeTimer);
+    activeNudgeTimer = null;
+  }
   if (autoStopTimer) {
     clearTimeout(autoStopTimer);
     autoStopTimer = null;
@@ -235,13 +272,15 @@ export async function stopAzanSound() {
   }
   playbackRemainingSeconds = 0;
 
-  // 1. Stop any active OS Azan notification sound too
-  try {
-    const { dismissAzanNotifications } = require('./NotificationService');
-    if (typeof dismissAzanNotifications === 'function') {
-      dismissAzanNotifications().catch(() => {});
-    }
-  } catch (_) {}
+  // 1. Stop any active OS Azan notification sound when dismissed by user
+  if (dismissNotifications) {
+    try {
+      const { dismissAzanNotifications } = require('./NotificationService');
+      if (typeof dismissAzanNotifications === 'function') {
+        dismissAzanNotifications().catch(() => {});
+      }
+    } catch (_) {}
+  }
 
   // 2. Grab and immediately null the module-level refs so any concurrent
   //    calls or 'didJustFinish' callbacks exit early via the guard check.

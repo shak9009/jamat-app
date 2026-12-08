@@ -14,6 +14,7 @@ import GlobalAzanFloatingBanner from './src/components/GlobalAzanFloatingBanner'
 import { AzanAlertPopup } from './src/components/AzanAlertModal';
 import {
   initializeNotifications,
+  scheduleAzanNotifications,
   subscribeAzanNotificationEvents,
 } from './src/services/NotificationService';
 import {
@@ -79,7 +80,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    initializeNotifications().catch(() => {});
+    initializeNotifications()
+      .then(() => scheduleAzanNotifications().catch(() => {}))
+      .catch(() => {});
 
     const unsubscribe = subscribeAzanNotificationEvents(async (alertData) => {
       if (!alertData) return;

@@ -20,15 +20,76 @@ import { QURAN_RECITERS } from '../data/quranReciters';
 import { PLAYBACK_SPEED_OPTIONS } from '../services/quranAudioService';
 import { TAFSEER_EDITIONS } from '../services/tafseerService';
 
+function EasyToggleCard({
+  icon,
+  title,
+  subtitle,
+  isOn,
+  onToggle,
+  activeColor = '#1b6b3c',
+}) {
+  return (
+    <TouchableOpacity
+      style={[
+        styles.chip,
+        {
+          width: '100%',
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingVertical: 11,
+          paddingHorizontal: 12,
+          marginBottom: 8,
+        },
+        isOn && styles.chipActive,
+      ]}
+      onPress={onToggle}
+      activeOpacity={0.78}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 8 }}>
+        <View
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            backgroundColor: isOn ? '#dcfce7' : '#e5e7eb',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name={icon} size={18} color={isOn ? activeColor : '#4b5563'} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.chipText, { fontSize: 13, fontWeight: '800' }, isOn && styles.chipTextActive]}>
+            {title}
+          </Text>
+          {!!subtitle && (
+            <Text style={[styles.reciterSubText, { fontSize: 11, marginTop: 2 }]} numberOfLines={2}>
+              {subtitle}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      <View
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          borderRadius: 14,
+          backgroundColor: isOn ? activeColor : '#9ca3af',
+        }}
+      >
+        <Text style={{ color: '#ffffff', fontSize: 11.5, fontWeight: '800' }}>
+          {isOn ? 'ON ✓' : 'OFF'}
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 /**
- * Unified Quran Settings Modal combining:
- * - Arabic Text Size slider
- * - Quran Font Style
- * - Surah Name Calligraphy Style (K7n4W / vnmnZ)
- * - Popular Qari / Reciter selection (Alafasy, Sudais, Shuraim, etc.)
- * - Playback Speed (0.75x - 2.0x)
- * - Multiple Translations selector
- * - Tafseer Ibn Kathir language
+ * Simple, Easy-to-Understand Quran Settings Modal
+ * Designed with clear icons, big ON/OFF switches, and simple labels so everyone can use it effortlessly.
  */
 export default function QuranSettingsModal({
   visible,
@@ -42,6 +103,12 @@ export default function QuranSettingsModal({
   onUpdateScriptType,
   showRomanEnglish = false,
   onUpdateRomanEnglish,
+  autoWordVoice = true,
+  onToggleAutoWordVoice,
+  hifzMode = false,
+  onToggleHifzMode,
+  totalMistakes = 0,
+  onOpenMistakesModal,
   surahFontStyle,
   onUpdateSurahFontStyle,
   selectedReciter,
@@ -69,16 +136,16 @@ export default function QuranSettingsModal({
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.sheet}>
-          {/* Header */}
+          {/* Simple Visual Header */}
           <View style={styles.header}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={styles.headerIconCircle}>
-                <Ionicons name="settings-outline" size={18} color="#1b6b3c" />
+                <Ionicons name="settings" size={19} color="#1b6b3c" />
               </View>
               <View>
-                <Text style={styles.title}>Quran Settings</Text>
+                <Text style={styles.title}>Quran Settings (آسان سیٹنگز)</Text>
                 <Text style={styles.subtitle}>
-                  Text Size • Font • Calligraphy • Qari • Speed • Translations
+                  Size • Roman English • Awaz • Qari • Tarjuma
                 </Text>
               </View>
             </View>
@@ -92,13 +159,13 @@ export default function QuranSettingsModal({
             contentContainerStyle={{ paddingBottom: 28 }}
             showsVerticalScrollIndicator={false}
           >
-            {/* 1. Arabic Text Size */}
+            {/* 1. Easy Text Size (Chota / Bada) */}
             {typeof onUpdateFontSize === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionHeaderRow}>
                   <View style={styles.sectionTitleWrap}>
-                    <Ionicons name="text-outline" size={15} color="#1b6b3c" />
-                    <Text style={styles.sectionTitle}>Arabic Text Size</Text>
+                    <Ionicons name="text-outline" size={16} color="#1b6b3c" />
+                    <Text style={styles.sectionTitle}>Hurf ka Size (حروف چھوٹے / بڑے)</Text>
                   </View>
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{localSliderSize}px</Text>
@@ -107,7 +174,7 @@ export default function QuranSettingsModal({
 
                 <View style={styles.sliderRow}>
                   <TouchableOpacity
-                    style={styles.stepperBtn}
+                    style={[styles.stepperBtn, { width: 52, borderRadius: 12 }]}
                     onPress={() => {
                       const next = Math.max(16, localSliderSize - 2);
                       setLocalSliderSize(next);
@@ -137,13 +204,13 @@ export default function QuranSettingsModal({
                       minimumTrackTintColor="#1b6b3c"
                       maximumTrackTintColor="#dce5df"
                       thumbTintColor="#1b6b3c"
-                      thumbSize={20}
-                      trackHeight={5}
+                      thumbSize={22}
+                      trackHeight={6}
                     />
                   </View>
 
                   <TouchableOpacity
-                    style={styles.stepperBtn}
+                    style={[styles.stepperBtn, { width: 52, borderRadius: 12 }]}
                     onPress={() => {
                       const next = Math.min(44, localSliderSize + 2);
                       setLocalSliderSize(next);
@@ -157,52 +224,128 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 2. Quran Script (Indo-Pak vs Uthmani) & Roman English */}
-            {(typeof onUpdateScriptType === 'function' || typeof onUpdateRomanEnglish === 'function') && (
+            {/* 2. Quick & Easy ON/OFF Switches (Roman English, Word Voice, Urdu Audio, Hifz) */}
+            {(typeof onUpdateRomanEnglish === 'function' ||
+              typeof onToggleAutoWordVoice === 'function' ||
+              typeof onUpdatePlayWithTranslation === 'function' ||
+              typeof onToggleHifzMode === 'function') && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
-                  <Ionicons name="globe-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Quran Script & Roman English</Text>
+                  <Ionicons name="options-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Asaan Reading & Awaz Options</Text>
                 </View>
-                <View style={styles.chipsWrap}>
-                  {typeof onUpdateScriptType === 'function' &&
-                    QURAN_SCRIPT_TYPES.map((sc) => {
-                      const isSelected = scriptType === sc.id;
-                      return (
-                        <TouchableOpacity
-                          key={sc.id}
-                          style={[styles.chip, isSelected && styles.chipActive]}
-                          onPress={() => onUpdateScriptType(sc.id)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
-                            {sc.name}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
 
-                  {typeof onUpdateRomanEnglish === 'function' && (
-                    <TouchableOpacity
-                      style={[styles.chip, showRomanEnglish && styles.chipActive]}
-                      onPress={() => onUpdateRomanEnglish(!showRomanEnglish)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.chipText, showRomanEnglish && styles.chipTextActive]}>
-                        Roman English: {showRomanEnglish ? 'ON' : 'OFF'}
+                {typeof onUpdateRomanEnglish === 'function' && (
+                  <EasyToggleCard
+                    icon="language"
+                    title="Roman English (رومن انگلش)"
+                    subtitle="Arabi ke neeche English letters me padhne ke liye ON karein"
+                    isOn={showRomanEnglish}
+                    onToggle={() => onUpdateRomanEnglish(!showRomanEnglish)}
+                  />
+                )}
+
+                {typeof onToggleAutoWordVoice === 'function' && (
+                  <EasyToggleCard
+                    icon="volume-high"
+                    title="Lafz Dabane Par Awaz (Word Voice)"
+                    subtitle="Kisi bhi lafz par tap karne par Arabi aur English awaz sunaye"
+                    isOn={autoWordVoice}
+                    onToggle={() => onToggleAutoWordVoice(!autoWordVoice)}
+                  />
+                )}
+
+                {typeof onUpdatePlayWithTranslation === 'function' && (
+                  <EasyToggleCard
+                    icon="headset"
+                    title="Quran + Urdu Tarjuma Awaz"
+                    subtitle="Har Ayat ki tilawat ke baad Urdu tarjuma sunaye"
+                    isOn={playWithTranslation}
+                    onToggle={() => onUpdatePlayWithTranslation(!playWithTranslation)}
+                  />
+                )}
+
+                {typeof onToggleHifzMode === 'function' && (
+                  <EasyToggleCard
+                    icon="create"
+                    title="Hifz Galti Check (حفظ چیک)"
+                    subtitle="Yaad karte waqt galti mark aur count karne ke liye ON karein"
+                    isOn={hifzMode}
+                    onToggle={() => onToggleHifzMode(!hifzMode)}
+                    activeColor="#dc2626"
+                  />
+                )}
+
+                {typeof onOpenMistakesModal === 'function' && totalMistakes > 0 && (
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        width: '100%',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: '#fef2f2',
+                        borderColor: '#fecaca',
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                      },
+                    ]}
+                    onPress={onOpenMistakesModal}
+                    activeOpacity={0.8}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Ionicons name="alert-circle" size={18} color="#dc2626" />
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#991b1b' }}>
+                        Hifz Galtiyan Dekhein ({totalMistakes})
                       </Text>
-                    </TouchableOpacity>
-                  )}
+                    </View>
+                    <Ionicons name="chevron-forward" size={16} color="#dc2626" />
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            {/* 3. Quran Likhai (Indo-Pak vs Uthmani) */}
+            {typeof onUpdateScriptType === 'function' && (
+              <View style={styles.section}>
+                <View style={styles.sectionTitleWrap}>
+                  <Ionicons name="book-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Quran Likhai (رسم الخط)</Text>
+                </View>
+                <View style={styles.twoColGrid}>
+                  {QURAN_SCRIPT_TYPES.map((sc) => {
+                    const isSelected = scriptType === sc.id;
+                    return (
+                      <TouchableOpacity
+                        key={sc.id}
+                        style={[styles.gridChip, isSelected && styles.chipActive, { minHeight: 46 }]}
+                        onPress={() => onUpdateScriptType(sc.id)}
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons
+                          name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+                          size={16}
+                          color={isSelected ? '#1b6b3c' : '#9ca3af'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
+                            {sc.id === 'indopak' ? 'Indo-Pak (پاک و ہند)' : 'Uthmani (عربی)'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </View>
             )}
 
-            {/* 3. Quran Font Style */}
+            {/* 4. Quran Font Style */}
             {typeof onUpdateFont === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
-                  <Ionicons name="color-wand-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Quran Script Font</Text>
+                  <Ionicons name="color-wand-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Arabi Font Style (خط)</Text>
                 </View>
                 <View style={styles.chipsWrap}>
                   {QURAN_FONTS.map((font) => {
@@ -224,12 +367,12 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 3. Surah Name Calligraphy */}
+            {/* 5. Surah Name Calligraphy */}
             {typeof onUpdateSurahFontStyle === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
-                  <Ionicons name="sparkles-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Surah Name Calligraphy</Text>
+                  <Ionicons name="sparkles-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Surah Heading Design</Text>
                 </View>
                 <View style={styles.chipsWrap}>
                   {SURAH_CALLIGRAPHY_FONTS.map((font) => {
@@ -251,13 +394,13 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 4. Audio Speed */}
+            {/* 6. Audio Speed */}
             {typeof onUpdatePlaybackRate === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionHeaderRow}>
                   <View style={styles.sectionTitleWrap}>
-                    <Ionicons name="speedometer-outline" size={15} color="#1b6b3c" />
-                    <Text style={styles.sectionTitle}>Recitation Speed</Text>
+                    <Ionicons name="speedometer-outline" size={16} color="#1b6b3c" />
+                    <Text style={styles.sectionTitle}>Tilawat ki Raftar (Speed)</Text>
                   </View>
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{playbackRate}x</Text>
@@ -274,7 +417,7 @@ export default function QuranSettingsModal({
                         activeOpacity={0.7}
                       >
                         <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
-                          {spd}x
+                          {spd === 1 ? '1x (Normal)' : `${spd}x`}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -283,47 +426,13 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 5. Reciter / Qari & Audio Translation */}
+            {/* 7. Reciter / Qari selection */}
             {typeof onUpdateReciter === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
-                  <Ionicons name="mic-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Reciter / Audio Translation</Text>
+                  <Ionicons name="mic-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Qari Sahab (قاری کی آواز)</Text>
                 </View>
-
-                {typeof onUpdatePlayWithTranslation === 'function' && (
-                  <TouchableOpacity
-                    style={[
-                      styles.chip,
-                      {
-                        width: '100%',
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 10,
-                        paddingVertical: 10,
-                        paddingHorizontal: 12,
-                      },
-                      playWithTranslation && styles.chipActive,
-                    ]}
-                    onPress={() => onUpdatePlayWithTranslation(!playWithTranslation)}
-                    activeOpacity={0.75}
-                  >
-                    <View style={{ flex: 1, paddingRight: 8 }}>
-                      <Text style={[styles.chipText, playWithTranslation && styles.chipTextActive]}>
-                        Quran + Urdu Translation Audio: {playWithTranslation ? 'ON' : 'OFF'}
-                      </Text>
-                      <Text style={styles.reciterSubText} numberOfLines={2}>
-                        Plays Arabic Tilawat followed by Fateh Muhammad Jalandhari per Ayah
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={playWithTranslation ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={18}
-                      color={playWithTranslation ? '#1b6b3c' : '#888'}
-                    />
-                  </TouchableOpacity>
-                )}
 
                 <View style={styles.twoColGrid}>
                   {QURAN_RECITERS.map((reciter) => {
@@ -356,14 +465,14 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 6. Multiple Translations */}
+            {/* 8. Multiple Translations */}
             {showTranslationsSection && typeof onToggleTranslation === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionHeaderRow}>
                   <View style={styles.sectionTitleWrap}>
-                    <Ionicons name="language-outline" size={15} color="#1b6b3c" />
+                    <Ionicons name="chatbox-ellipses-outline" size={16} color="#1b6b3c" />
                     <Text style={styles.sectionTitle}>
-                      Translations ({selectedTranslations.length} active)
+                      Tarjuma / Translation ({selectedTranslations.length} ON)
                     </Text>
                   </View>
                   {loadingTranslations && <ActivityIndicator size="small" color="#1b6b3c" />}
@@ -396,12 +505,12 @@ export default function QuranSettingsModal({
               </View>
             )}
 
-            {/* 7. Tafseer Edition & Language */}
+            {/* 9. Tafseer Edition & Language */}
             {typeof onUpdateTafseerEdition === 'function' && (
               <View style={styles.section}>
                 <View style={styles.sectionTitleWrap}>
-                  <Ionicons name="book-outline" size={15} color="#1b6b3c" />
-                  <Text style={styles.sectionTitle}>Tafseer Book & Language</Text>
+                  <Ionicons name="library-outline" size={16} color="#1b6b3c" />
+                  <Text style={styles.sectionTitle}>Tafseer Ibn Kathir (تفسیر)</Text>
                 </View>
                 <View style={styles.chipsWrap}>
                   {TAFSEER_EDITIONS.map((ed) => {
@@ -425,7 +534,7 @@ export default function QuranSettingsModal({
           </ScrollView>
 
           <TouchableOpacity style={styles.doneBtn} onPress={onClose} activeOpacity={0.85}>
-            <Text style={styles.doneBtnText}>Done</Text>
+            <Text style={styles.doneBtnText}>Theek Hai (Done)</Text>
           </TouchableOpacity>
         </View>
       </View>

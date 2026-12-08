@@ -113,6 +113,51 @@ export const initializeNotifications = async () => {
   await requestPermissions();
 };
 
+/**
+ * Schedules a 3-second test Azan notification so users can verify both
+ * notification delivery and automatic 30s Azan voice playback.
+ */
+export const scheduleTestAzanNotification = async (delaySeconds = 3) => {
+  try {
+    const notif = await getNotifications();
+    if (!notif || typeof notif.scheduleNotificationAsync !== 'function') return false;
+
+    const granted = await requestPermissions();
+    if (!granted) return false;
+    await setupNotificationChannel();
+
+    const intervalType = notif.SchedulableTriggerInputTypes?.TIME_INTERVAL || 'timeInterval';
+    await notif.scheduleNotificationAsync({
+      content: {
+        title: '🕌 Test Azaan Alert',
+        body: 'Azaan voice ab chalegi (Test notification).',
+        sound: AZAN_SOUND_FILE,
+        priority: notif.AndroidNotificationPriority?.MAX || 'max',
+        autoDismiss: true,
+        vibrate: [0, 300, 200, 300],
+        data: {
+          type: 'azan_alert',
+          prayerName: 'Azaan Test',
+          masjidName: 'Jamait App',
+          timeStr: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          offsetMinutes: 0,
+          isExactTime: true,
+        },
+      },
+      trigger: {
+        type: intervalType,
+        seconds: Math.max(2, Number(delaySeconds) || 3),
+        repeats: false,
+        channelId: CHANNEL_ID,
+      },
+    });
+    return true;
+  } catch (err) {
+    console.warn('[NotificationService] test notification error:', err?.message);
+    return false;
+  }
+};
+
 export const dismissAzanNotifications = async (specificIdentifier = null) => {
   try {
     const notif = await getNotifications();

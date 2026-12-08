@@ -1418,65 +1418,17 @@ function SurahDetailScreenComponent({ route, navigation }) {
           })}
         </View>
 
-        {/* Quick Control Strip: Hifz Listening + Mistake Count + Unified Settings */}
-        <View style={styles.quickActionStrip}>
+        {/* Clean Single Settings Trigger (All reading, Roman, audio & Hifz toggles live inside Settings) */}
+        <View style={[styles.quickActionStrip, { justifyContent: 'center' }]}>
           <TouchableOpacity
-            style={[styles.hifzModeBtn, hifzMode && styles.hifzModeBtnActive]}
-            onPress={() => setHifzMode((v) => !v)}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name={hifzMode ? 'create' : 'create-outline'}
-              size={15}
-              color={hifzMode ? '#ffffff' : '#dc2626'}
-            />
-            <Text style={[styles.hifzModeBtnText, hifzMode && { color: '#ffffff' }]}>
-              {hifzMode ? 'Hifz ON' : 'Hifz Mode'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.urduAudioBtn,
-              playWithTranslation && styles.urduAudioBtnActive,
-            ]}
-            onPress={handleToggleUrduAudio}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name={playWithTranslation ? 'volume-high' : 'language-outline'}
-              size={14}
-              color={playWithTranslation ? '#ffffff' : '#1b6b3c'}
-            />
-            <Text
-              style={[
-                styles.urduAudioBtnText,
-                playWithTranslation && { color: '#ffffff' },
-              ]}
-              numberOfLines={1}
-            >
-              {playWithTranslation ? 'Quran+Urdu ON' : '+ Urdu Audio'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.mistakeCountBtn}
-            onPress={() => setShowMistakesModal(true)}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="alert-circle-outline" size={15} color="#dc2626" />
-            <Text style={styles.mistakeCountBtnText}>
-              Count ({surahMistakesCount}/{getTotalMistakeCount(mistakesState)})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.settingsTriggerBtn}
+            style={[styles.settingsTriggerBtn, { paddingHorizontal: 14, paddingVertical: 7 }]}
             onPress={() => setShowSettingsModal(true)}
             activeOpacity={0.8}
           >
-            <Ionicons name="settings-outline" size={15} color="#1b6b3c" />
-            <Text style={styles.settingsTriggerText}>Settings</Text>
+            <Ionicons name="settings-outline" size={16} color="#1b6b3c" />
+            <Text style={styles.settingsTriggerText}>
+              Settings (Size • Roman • Qari • Tarjuma)
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -1820,11 +1772,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   </View>
 
                   <TouchableOpacity
-                    style={[styles.hifzModeBtn, hifzMode && styles.hifzModeBtnActive, { paddingVertical: 5, paddingHorizontal: 8 }]}
-                    onPress={() => setHifzMode((v) => !v)}
+                    style={[styles.settingsTriggerBtn, { paddingVertical: 5, paddingHorizontal: 8 }]}
+                    onPress={() => setShowSettingsModal(true)}
                     activeOpacity={0.8}
                   >
-                    <Ionicons name={hifzMode ? 'create' : 'create-outline'} size={13} color={hifzMode ? '#ffffff' : '#dc2626'} />
+                    <Ionicons name="settings-outline" size={14} color="#1b6b3c" />
                   </TouchableOpacity>
                 </View>
 
@@ -2263,6 +2215,21 @@ function SurahDetailScreenComponent({ route, navigation }) {
         onUpdateScriptType={updateScriptType}
         showRomanEnglish={showRomanEnglish || selectedTranslations.includes('en.transliteration')}
         onUpdateRomanEnglish={updateShowRomanEnglish}
+        autoWordVoice={autoWordVoice}
+        onToggleAutoWordVoice={async (nextVal) => {
+          const enabled = Boolean(nextVal);
+          autoWordVoiceRef.current = enabled;
+          setAutoWordVoice(enabled);
+          await setWordAutoVoiceEnabled(enabled);
+          if (!enabled) stopWordVoice();
+        }}
+        hifzMode={hifzMode}
+        onToggleHifzMode={(nextVal) => setHifzMode(Boolean(nextVal))}
+        totalMistakes={getTotalMistakeCount(mistakesState)}
+        onOpenMistakesModal={() => {
+          setShowSettingsModal(false);
+          setShowMistakesModal(true);
+        }}
         surahFontStyle={surahFontStyle}
         onUpdateSurahFontStyle={updateSurahFontStyle}
         selectedReciter={selectedReciter}

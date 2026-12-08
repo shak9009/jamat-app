@@ -286,115 +286,65 @@ export default function MushafPageView({
   }, [mode, pageData]);
 
   // Base line layout:
-  // - Mode 13 packs every line edge-to-edge greedily so full lines complete before wrapping and ayahs flow seamlessly.
-  // - Mode 15 preserves authentic 15-line boundaries.
+  // Both 13-Line and 15-Line Mushaf pack every line greedily edge-to-edge so full lines
+  // complete from right border to left border before wrapping, with continuous Ayahs.
   const { basePackedSegments, pageFitFontSize, totalVisualLineCount } = useMemo(() => {
     const preferredMax = mode === '13' ? 22 : 20;
+    const minAllowedFont = mode === '13' ? 13 : 12;
     const widthAllowance = Math.max(200, availableWidth - 4);
 
-    if (mode === '13') {
-      const prepared = segments.map((seg) => {
-        if (seg.type !== 'textBlock') return seg;
-        const tokenUnits = seg.tokens.map((t) =>
-          estimateTokenUnits(t, scriptType, effectiveFont)
-        );
-        return { ...seg, tokenUnits };
-      });
-
-      const targetBudgetLines = Math.max(1, originalTextLineCount);
-      let heightLimitFont = preferredMax;
-      if (!showRomanEnglish && minPageHeight > 0) {
-        const chromeHeight =
-          74 + bannerCounts.headers * 64 + bannerCounts.bismillahs * 28;
-        const linesBudgetHeight = Math.max(220, minPageHeight - chromeHeight);
-        const perLineHeight = linesBudgetHeight / targetBudgetLines;
-        const fontHeightRatio =
-          effectiveFont === 'IndoPak-Nastaleeq' ? 2.02 : 1.98;
-        heightLimitFont = Math.floor((perLineHeight - 2) / fontHeightRatio);
-      }
-
-      const startFont = Math.max(13, Math.min(preferredMax, heightLimitFont));
-      let chosenFont = startFont;
-      let chosenPacked = null;
-      let chosenTotalLines = targetBudgetLines;
-
-      for (let f = startFont; f >= 13; f -= 1) {
-        const lineCapacity = Math.max(6, widthAllowance / Math.max(12, f));
-        let totalLines = 0;
-        const candidate = prepared.map((seg) => {
-          if (seg.type !== 'textBlock') return seg;
-          const packedLines = packTokensByBudget(seg.tokens, lineCapacity, seg.tokenUnits);
-          totalLines += packedLines.length;
-          return {
-            type: 'textBlock',
-            tokens: seg.tokens,
-            tokenUnits: seg.tokenUnits,
-            lines: packedLines,
-          };
-        });
-        chosenFont = f;
-        chosenPacked = candidate;
-        chosenTotalLines = totalLines;
-        if (totalLines <= Math.max(targetBudgetLines, 13)) {
-          break;
-        }
-      }
-
-      return {
-        basePackedSegments: chosenPacked || prepared,
-        pageFitFontSize: chosenFont,
-        totalVisualLineCount: Math.max(1, chosenTotalLines),
-      };
-    }
-
-    const packed15 = segments.map((seg) => {
+    const prepared = segments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
       const tokenUnits = seg.tokens.map((t) =>
         estimateTokenUnits(t, scriptType, effectiveFont)
       );
-      return {
-        type: 'textBlock',
-        tokens: seg.tokens,
-        tokenUnits,
-        lines: packTokensIntoTargetLines(
-          seg.tokens,
-          seg.targetLines,
-          scriptType,
-          effectiveFont
-        ),
-      };
+      return { ...seg, tokenUnits };
     });
 
-    let maxUnits = 10;
-    let totalVisualLines = 0;
-    for (const seg of packed15) {
-      if (seg.type !== 'textBlock') continue;
-      for (const ln of seg.lines || []) {
-        totalVisualLines += 1;
-        if (ln.units > maxUnits) maxUnits = ln.units;
-      }
-    }
-    const lineCount = Math.max(1, totalVisualLines || originalTextLineCount);
-    const widthFitFont = Math.floor((availableWidth - 4) / Math.max(6, maxUnits));
-
-    let heightFitFont = preferredMax;
+    const targetBudgetLines = Math.max(1, originalTextLineCount);
+    const modeDefaultMaxLines = mode === '13' ? 13 : 15;
+    let heightLimitFont = preferredMax;
     if (!showRomanEnglish && minPageHeight > 0) {
       const chromeHeight =
         74 + bannerCounts.headers * 64 + bannerCounts.bismillahs * 28;
       const linesBudgetHeight = Math.max(220, minPageHeight - chromeHeight);
-      const perLineHeight = linesBudgetHeight / lineCount;
+      const perLineHeight = linesBudgetHeight / targetBudgetLines;
       const fontHeightRatio =
-        effectiveFont === 'IndoPak-Nastaleeq' ? 2.08 : 2.02;
-      heightFitFont = Math.floor((perLineHeight - 3) / fontHeightRatio);
+        effectiveFont === 'IndoPak-Nastaleeq' ? 2.02 : 1.98;
+      heightLimitFont = Math.floor((perLineHeight - 2) / fontHeightRatio);
+    }
+
+    const startFont = Math.max(minAllowedFont, Math.min(preferredMax, heightLimitFont));
+    let chosenFont = startFont;
+    let chosenPacked = null;
+    let chosenTotalLines = targetBudgetLines;
+
+    for (let f = startFont; f >= minAllowedFont; f -= 1) {
+      const lineCapacity = Math.max(6, widthAllowance / Math.max(11, f));
+      let totalLines = 0;
+      const candidate = prepared.map((seg) => {
+        if (seg.type !== 'textBlock') return seg;
+        const packedLines = packTokensByBudget(seg.tokens, lineCapacity, seg.tokenUnits);
+        totalLines += packedLines.length;
+        return {
+          type: 'textBlock',
+          tokens: seg.tokens,
+          tokenUnits: seg.tokenUnits,
+          lines: packedLines,
+        };
+      });
+      chosenFont = f;
+      chosenPacked = candidate;
+      chosenTotalLines = totalLines;
+      if (totalLines <= Math.max(targetBudgetLines, modeDefaultMaxLines)) {
+        break;
+      }
     }
 
     return {
-      basePackedSegments: packed15,
-      pageFitFontSize: Math.max(
-        12,
-        Math.min(preferredMax, widthFitFont, Math.max(13, heightFitFont))
-      ),
-      totalVisualLineCount: lineCount,
+      basePackedSegments: chosenPacked || prepared,
+      pageFitFontSize: chosenFont,
+      totalVisualLineCount: Math.max(1, chosenTotalLines),
     };
   }, [
     availableWidth,
@@ -515,7 +465,7 @@ export default function MushafPageView({
     const shouldJustify =
       !isFatihahLine &&
       tokens.length >= 4 &&
-      (fillRatio >= 0.72 || mode === '15');
+      fillRatio >= 0.7;
 
     // Omit explicit lineHeight on IndoPak-Nastaleeq so Android uses full Nastaleeq ascent/descent without clipping diacritics
     const effectiveLineHeight = isNastaleeq

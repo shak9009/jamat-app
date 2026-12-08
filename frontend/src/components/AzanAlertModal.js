@@ -17,6 +17,7 @@ import {
 import {
   getNotificationPermissionStatus,
   requestPermissions,
+  scheduleTestAzanNotification,
 } from '../services/NotificationService';
 import Toast from 'react-native-toast-message';
 
@@ -189,6 +190,23 @@ export function AzanSettingsModal({ visible, onClose }) {
     }
   };
 
+  const handleTestNotification = async () => {
+    const ok = await scheduleTestAzanNotification(3);
+    if (ok) {
+      Toast.show({
+        type: 'success',
+        text1: 'Test Azaan 3s me aayega',
+        text2: 'Notification aane par Azaan ki awaz khud bajegi.',
+      });
+    } else {
+      Toast.show({
+        type: 'error',
+        text1: 'Notification Permission Required',
+        text2: 'Please allow notifications first.',
+      });
+    }
+  };
+
   if (!visible) return null;
 
   return (
@@ -240,28 +258,28 @@ export function AzanSettingsModal({ visible, onClose }) {
           {/* Toggle Switch */}
           <View style={styles.settingRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.settingLabel}>Automatic Azaan Alert</Text>
-              <Text style={styles.settingSub}>Plays voice before earliest prayer Azaan (30s)</Text>
+              <Text style={styles.settingLabel}>Azaan ki Awaz (Auto Alert)</Text>
+              <Text style={styles.settingSub}>Har namaz se pehle khud Azaan bajegi (30s)</Text>
             </View>
             <TouchableOpacity
               style={[styles.toggleBtn, enabled ? styles.toggleOn : styles.toggleOff]}
               onPress={toggleEnabled}
               activeOpacity={0.8}
             >
-              <Text style={styles.toggleText}>{enabled ? 'ON' : 'OFF'}</Text>
+              <Text style={styles.toggleText}>{enabled ? 'ON ✓' : 'OFF'}</Text>
             </TouchableOpacity>
           </View>
 
           {/* Timing Offset Options */}
           <View style={{ marginTop: 15 }}>
-            <Text style={styles.settingLabel}>Alert Timing</Text>
-            <Text style={styles.settingSub}>Choose when the alert sounds:</Text>
+            <Text style={styles.settingLabel}>Kab Bajana Hai? (Alert Timing)</Text>
+            <Text style={styles.settingSub}>Azaan se kitni der pehle awaz aaye:</Text>
 
             <View style={styles.offsetOptionsRow}>
               {[
-                { label: '2 Min Before', val: 2 },
-                { label: '5 Min Before', val: 5 },
-                { label: 'At Azaan Time', val: 0 },
+                { label: '2 Min Pehle', val: 2 },
+                { label: '5 Min Pehle', val: 5 },
+                { label: 'Waqt Par', val: 0 },
               ].map((opt) => (
                 <TouchableOpacity
                   key={opt.val}
@@ -291,8 +309,17 @@ export function AzanSettingsModal({ visible, onClose }) {
               style={{ marginRight: 8 }}
             />
             <Text style={styles.testBtnText}>
-              {isPlayingTest ? `Stop Voice (${testRemainingSeconds}s remaining)` : 'Test Azaan Voice (30s)'}
+              {isPlayingTest ? `Band Karein (${testRemainingSeconds}s)` : 'Azaan Awaz Check Karein (30s)'}
             </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.testBtn, { backgroundColor: '#0f766e', marginTop: 8 }]}
+            onPress={handleTestNotification}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="notifications-outline" size={19} color="#fff" style={{ marginRight: 8 }} />
+            <Text style={styles.testBtnText}>Notification + Azaan Test (3s)</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.doneBtn} onPress={onClose}>

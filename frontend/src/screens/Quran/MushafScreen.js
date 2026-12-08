@@ -585,22 +585,6 @@ function MushafScreenComponent({ route, navigation }) {
         </View>
 
         <View style={styles.toolbarActions}>
-          {/* Hifz Listening Mistake Toggle */}
-          <TouchableOpacity
-            style={[styles.toolBtn, hifzMode && styles.hifzBtnActive]}
-            onPress={() => setHifzMode((v) => !v)}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name={hifzMode ? 'create' : 'create-outline'}
-              size={15}
-              color={hifzMode ? '#ffffff' : '#dc2626'}
-            />
-            <Text style={[styles.toolBtnText, hifzMode ? { color: '#fff' } : { color: '#dc2626' }]}>
-              Hifz{totalMistakes > 0 ? ` (${totalMistakes})` : ''}
-            </Text>
-          </TouchableOpacity>
-
           {/* Surah / Para / Page Index Jump */}
           <TouchableOpacity
             style={styles.toolBtn}
@@ -608,10 +592,10 @@ function MushafScreenComponent({ route, navigation }) {
             activeOpacity={0.8}
           >
             <Ionicons name="list-outline" size={16} color="#0a3d1f" />
-            <Text style={styles.toolBtnText}>Index</Text>
+            <Text style={styles.toolBtnText}>Surah / Para</Text>
           </TouchableOpacity>
 
-          {/* Unified Settings */}
+          {/* Unified Settings (Roman English, Script, Size, Qari, Hifz, Word Voice) */}
           <TouchableOpacity
             style={styles.settingsIconBtn}
             onPress={() => setShowSettingsModal(true)}
@@ -620,37 +604,6 @@ function MushafScreenComponent({ route, navigation }) {
             <Ionicons name="settings-outline" size={18} color="#ffffff" />
           </TouchableOpacity>
         </View>
-      </View>
-
-      {/* Quick Script & Roman English Strip */}
-      <View style={styles.scriptStrip}>
-        <TouchableOpacity
-          style={[styles.scriptChip, scriptType === 'indopak' && styles.scriptChipActive]}
-          onPress={() => updateScriptType('indopak')}
-          activeOpacity={0.75}
-        >
-          <Text style={[styles.scriptChipText, scriptType === 'indopak' && styles.scriptChipTextActive]}>
-            Indo-Pak
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.scriptChip, scriptType === 'uthmani' && styles.scriptChipActive]}
-          onPress={() => updateScriptType('uthmani')}
-          activeOpacity={0.75}
-        >
-          <Text style={[styles.scriptChipText, scriptType === 'uthmani' && styles.scriptChipTextActive]}>
-            Uthmani
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.scriptChip, showRomanEnglish && styles.scriptChipActive]}
-          onPress={() => updateShowRomanEnglish(!showRomanEnglish)}
-          activeOpacity={0.75}
-        >
-          <Text style={[styles.scriptChipText, showRomanEnglish && styles.scriptChipTextActive]}>
-            Roman {showRomanEnglish ? '✓' : ''}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       <WordTranslationBanner
@@ -725,8 +678,8 @@ function MushafScreenComponent({ route, navigation }) {
         }}
       />
 
-      {/* Active Hifz Mode & Live Mistake Counter Banner */}
-      {(hifzMode || totalMistakes > 0) && (
+      {/* Active Hifz Mode & Live Mistake Counter Banner (only when Hifz ON in Settings) */}
+      {hifzMode && (
         <View style={styles.hifzBanner}>
           <TouchableOpacity
             style={{ flex: 1 }}
@@ -1234,6 +1187,21 @@ function MushafScreenComponent({ route, navigation }) {
         onUpdateScriptType={updateScriptType}
         showRomanEnglish={showRomanEnglish}
         onUpdateRomanEnglish={updateShowRomanEnglish}
+        autoWordVoice={autoWordVoice}
+        onToggleAutoWordVoice={async (nextVal) => {
+          const enabled = Boolean(nextVal);
+          autoWordVoiceRef.current = enabled;
+          setAutoWordVoice(enabled);
+          await setWordAutoVoiceEnabled(enabled);
+          if (!enabled) stopWordVoice();
+        }}
+        hifzMode={hifzMode}
+        onToggleHifzMode={(nextVal) => setHifzMode(Boolean(nextVal))}
+        totalMistakes={totalMistakes}
+        onOpenMistakesModal={() => {
+          setShowSettingsModal(false);
+          setShowMistakesModal(true);
+        }}
         surahFontStyle={surahFontStyle}
         onUpdateSurahFontStyle={async (fontId) => {
           setSurahFontStyle(fontId);

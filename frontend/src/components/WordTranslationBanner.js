@@ -118,7 +118,7 @@ export default function WordTranslationBanner({
               activeOpacity={0.8}
             >
               <Ionicons name="play" size={11} color="#ffffff" />
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>Ayah</Text>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>Puri Ayat</Text>
             </TouchableOpacity>
           )}
 
@@ -270,7 +270,7 @@ export default function WordTranslationBanner({
                   color: isBusyMode('word') ? '#ffffff' : '#0a3d1f',
                 }}
               >
-                Word Voice
+                Lafz Awaz
               </Text>
             </TouchableOpacity>
           )}
@@ -303,7 +303,7 @@ export default function WordTranslationBanner({
                   color: isBusyMode('english') ? '#ffffff' : '#713f12',
                 }}
               >
-                English Voice
+                English Awaz
               </Text>
             </TouchableOpacity>
           )}
@@ -336,7 +336,7 @@ export default function WordTranslationBanner({
                   color: isBusyMode('roman') ? '#ffffff' : '#1e40af',
                 }}
               >
-                Roman Voice
+                Roman Awaz
               </Text>
             </TouchableOpacity>
           )}
@@ -359,7 +359,7 @@ export default function WordTranslationBanner({
             >
               <Ionicons name="headset-outline" size={12} color="#374151" />
               <Text style={{ fontSize: 11, fontWeight: '700', color: '#374151' }}>
-                Ayah EN
+                Ayat English
               </Text>
             </TouchableOpacity>
           )}
