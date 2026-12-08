@@ -1,19 +1,52 @@
 /**
- * Complete Offline Collection of Authentic Islamic Duas from the Quran & Hisn al-Muslim.
- * Includes full Arabic text with Tashkeel, Urdu title & translation, Roman English transliteration,
- * English translation, Hadith/Quran references, and voice audio links.
+ * Complete Offline Collection of Authentic Islamic Duas from the Quran & Hisn al-Muslim (Ahle Hadees / Sahih Sunnah).
+ * Includes all 132 chapters (266 authentic Duas) of Hisnul Muslim + 34 curated Duas = 300 total offline Duas
+ * with full Arabic text with Tashkeel, Roman English transliteration, English & Urdu translations,
+ * Hadith/Quran references, repetition counts, and Arabic voice audio links.
  */
+import hisnulMuslimJson from './hisnulMuslimData.json';
 
 export const DUA_CATEGORIES = [
   { id: 'all', label: 'All Duas', urduLabel: 'تمام دعائیں', icon: 'grid-outline' },
+  { id: 'hisnul_muslim', label: 'Hisnul Muslim', urduLabel: 'حصن المسلم (اہل حدیث)', icon: 'book-outline' },
   { id: 'morning_evening', label: 'Morning & Evening', urduLabel: 'صبح و شام', icon: 'sunny-outline' },
   { id: 'daily', label: 'Daily Life', urduLabel: 'روزمرہ دعائیں', icon: 'time-outline' },
   { id: 'prayer', label: 'Prayer & Masjid', urduLabel: 'نماز و مسجد', icon: 'moon-outline' },
   { id: 'distress', label: 'Distress & Healing', urduLabel: 'پریشانی و شفا', icon: 'heart-outline' },
   { id: 'parents_travel', label: 'Parents & Travel', urduLabel: 'والدین و سفر', icon: 'airplane-outline' },
+  { id: 'hajj_fasting', label: 'Hajj & Fasting', urduLabel: 'حج و روزہ', icon: 'compass-outline' },
 ];
 
-export const DUAS_LIST = [
+export const HISNUL_CHAPTERS = Array.isArray(hisnulMuslimJson?.chapters)
+  ? hisnulMuslimJson.chapters
+  : [];
+
+export const HISNUL_MUSLIM_DUAS = HISNUL_CHAPTERS.flatMap((chapter) =>
+  (chapter.items || []).map((item, idx) => ({
+    id: `hm_${chapter.id}_${item.id}`,
+    category: chapter.category || 'daily',
+    isHisnulMuslim: true,
+    chapterId: chapter.id,
+    chapterTitle: chapter.title,
+    chapterArabicTitle: chapter.arabicTitle || '',
+    title:
+      chapter.items.length > 1
+        ? `${chapter.title} (${idx + 1}/${chapter.items.length})`
+        : chapter.title,
+    urduTitle: '',
+    arabicTitle: chapter.arabicTitle || '',
+    arabic: item.arabic || '',
+    transliteration: item.transliteration || '',
+    translation: item.translation || '',
+    urduTranslation: '',
+    reference: item.reference || `Hisn al-Muslim (Ch. ${chapter.id})`,
+    recommendedCount: item.repeat || 1,
+    audioUrl: item.audioUrl || chapter.audioUrl || '',
+    chapterAudioUrl: chapter.audioUrl || '',
+  }))
+);
+
+export const CURATED_DUAS = [
   // -------------------------------------------------------------
   // MORNING & EVENING
   // -------------------------------------------------------------
@@ -510,3 +543,5 @@ export const DUAS_LIST = [
     audioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/6227.mp3',
   },
 ];
+
+export const DUAS_LIST = [...CURATED_DUAS, ...HISNUL_MUSLIM_DUAS];

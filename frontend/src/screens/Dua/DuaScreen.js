@@ -11,7 +11,7 @@ import {
 import styles from '../../styles/DuaScreen.styles';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DUA_CATEGORIES, DUAS_LIST } from '../../data/duaData';
+import { DUA_CATEGORIES, DUAS_LIST, HISNUL_CHAPTERS } from '../../data/duaData';
 import { quranAudioService } from '../../services/quranAudioService';
 import { resolveDuaAudioUri, getOfflineLibraryStatus } from '../../services/offlineLibraryService';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
@@ -135,7 +135,9 @@ function DuaScreenComponent({ navigation }) {
         duaId: dua.id,
         title: dua.title,
         arabicTitle: dua.urduTitle || dua.arabicTitle,
-        reciter: 'Sheikh Mishary Rashid Alafasy',
+        reciter: dua.isHisnulMuslim
+          ? 'Hisnul Muslim • Arabic Voice'
+          : 'Sheikh Mishary Rashid Alafasy',
       });
     }
   };
@@ -168,10 +170,12 @@ function DuaScreenComponent({ navigation }) {
   const currentFavs = Array.isArray(favorites) ? favorites : [];
   const filteredDuas = (DUAS_LIST || []).filter((dua) => {
     // Category filter
-    if (selectedCategory !== 'all' && selectedCategory !== 'favorites') {
-      if (dua.category !== selectedCategory) return false;
+    if (selectedCategory === 'hisnul_muslim') {
+      if (!dua.isHisnulMuslim) return false;
     } else if (selectedCategory === 'favorites') {
       if (!currentFavs.includes(dua.id)) return false;
+    } else if (selectedCategory !== 'all') {
+      if (dua.category !== selectedCategory) return false;
     }
 
     // Search query
@@ -179,6 +183,7 @@ function DuaScreenComponent({ navigation }) {
       const rawQ = searchQuery.trim();
       const q = rawQ.toLowerCase();
       const matchTitle = dua.title?.toLowerCase().includes(q);
+      const matchChapter = dua.chapterTitle?.toLowerCase().includes(q);
       const matchUrduTitle = dua.urduTitle?.includes(rawQ);
       const matchArabicTitle = dua.arabicTitle?.includes(rawQ);
       const matchArabic = dua.arabic?.includes(rawQ);
@@ -186,15 +191,18 @@ function DuaScreenComponent({ navigation }) {
       const matchTrans = dua.translation?.toLowerCase().includes(q);
       const matchUrduTrans = dua.urduTranslation?.includes(rawQ);
       const matchRef = dua.reference?.toLowerCase().includes(q);
+      const matchHisnulTag = dua.isHisnulMuslim && (q.includes('hisnul') || q.includes('hisn') || q.includes('ahle'));
       return (
         matchTitle ||
+        matchChapter ||
         matchUrduTitle ||
         matchArabicTitle ||
         matchArabic ||
         matchRoman ||
         matchTrans ||
         matchUrduTrans ||
-        matchRef
+        matchRef ||
+        matchHisnulTag
       );
     }
 
@@ -217,6 +225,24 @@ function DuaScreenComponent({ navigation }) {
         {/* Card Header */}
         <View style={styles.cardHeader}>
           <View style={styles.headerLeft}>
+            {item.isHisnulMuslim && (
+              <View
+                style={{
+                  alignSelf: 'flex-start',
+                  backgroundColor: '#eef6f0',
+                  borderColor: '#b9d8c3',
+                  borderWidth: 1,
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  borderRadius: 6,
+                  marginBottom: 4,
+                }}
+              >
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0a3d1f' }}>
+                  Hisnul Muslim • Ch. {item.chapterId}
+                </Text>
+              </View>
+            )}
             <Text style={styles.duaTitle}>{item.title}</Text>
             {!!item.urduTitle && (
               <Text style={styles.duaUrduTitle}>{item.urduTitle}</Text>
@@ -452,8 +478,8 @@ function DuaScreenComponent({ navigation }) {
           />
           <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a3d1f', flex: 1 }} numberOfLines={1}>
             {duaAudioOffline
-              ? `All ${DUAS_LIST.length} Duas + Audio Offline Ready`
-              : `${DUAS_LIST.length} Duas Text Offline • Download Audio & Quran/Hadees`}
+              ? `All ${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Muslim Ch.) + Audio Offline`
+              : `${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Muslim Ch.) Offline • Download Audio`}
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={16} color="#1b6b3c" />
@@ -464,6 +490,9 @@ function DuaScreenComponent({ navigation }) {
         data={filteredDuas}
         keyExtractor={(item) => item.id}
         renderItem={renderDuaItem}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={9}
         contentContainerStyle={[
           styles.listContent,
           audioStatus?.isPlaying ? { paddingBottom: 110 } : null,

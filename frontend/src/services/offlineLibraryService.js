@@ -368,28 +368,33 @@ export async function downloadAllDuaAudioOffline(onProgress, cancelRef) {
   let totalBytes = 0;
   let downloadedCount = 0;
 
-  for (let i = 0; i < uniqueUrls.length; i += 1) {
+  for (let i = 0; i < uniqueUrls.length; i += 6) {
     if (cancelRef?.current) throw new Error('Cancelled');
-    const url = uniqueUrls[i];
-    const dest = `${DUA_AUDIO_DIR}${duaAudioFileName(url)}`;
-    try {
-      const existing = await FileSystem.getInfoAsync(dest);
-      if (existing.exists && (existing.size || 0) > 1000) {
-        totalBytes += existing.size || 0;
-        downloadedCount += 1;
-      } else {
-        const dl = await FileSystem.downloadAsync(url, dest);
-        if (dl.status >= 200 && dl.status < 400) {
-          const info = await FileSystem.getInfoAsync(dest);
-          totalBytes += info.size || 0;
-          downloadedCount += 1;
-        }
-      }
-    } catch (_) {}
+    const batch = uniqueUrls.slice(i, i + 6);
+    await Promise.all(
+      batch.map(async (url) => {
+        const dest = `${DUA_AUDIO_DIR}${duaAudioFileName(url)}`;
+        try {
+          const existing = await FileSystem.getInfoAsync(dest);
+          if (existing.exists && (existing.size || 0) > 1000) {
+            totalBytes += existing.size || 0;
+            downloadedCount += 1;
+          } else {
+            const dl = await FileSystem.downloadAsync(url, dest);
+            if (dl.status >= 200 && dl.status < 400) {
+              const info = await FileSystem.getInfoAsync(dest);
+              totalBytes += info.size || 0;
+              downloadedCount += 1;
+            }
+          }
+        } catch (_) {}
+      })
+    );
 
+    const doneSoFar = Math.min(uniqueUrls.length, i + batch.length);
     onProgress?.(
-      Math.round(((i + 1) / uniqueUrls.length) * 100),
-      `Downloading Dua Audio ${i + 1}/${uniqueUrls.length}...`
+      Math.round((doneSoFar / uniqueUrls.length) * 100),
+      `Downloading Dua Audio ${doneSoFar}/${uniqueUrls.length}...`
     );
   }
 
