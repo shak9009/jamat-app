@@ -2,27 +2,27 @@ import { StyleSheet } from 'react-native';
 
 export default StyleSheet.create({
   pageCard: {
-    backgroundColor: '#1b6b3c',
-    borderRadius: 14,
+    backgroundColor: '#14532d',
+    borderRadius: 12,
     padding: 4,
     marginBottom: 8,
-    borderWidth: 1.5,
-    borderColor: '#0a3d1f',
+    borderWidth: 2,
+    borderColor: '#b45309',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.12,
     shadowRadius: 6,
     elevation: 3,
   },
   pageInnerFrame: {
     flex: 1,
-    backgroundColor: '#fffdf7',
-    borderRadius: 10,
+    backgroundColor: '#fcf6e4',
+    borderRadius: 8,
     borderWidth: 1.5,
-    borderColor: '#d4af37',
-    paddingHorizontal: 7,
-    paddingTop: 6,
-    paddingBottom: 5,
+    borderColor: '#ca8a04',
+    paddingHorizontal: 6,
+    paddingTop: 5,
+    paddingBottom: 4,
   },
   pageHeader: {
     flexDirection: 'row',
@@ -80,12 +80,12 @@ export default StyleSheet.create({
     color: '#dc2626',
   },
   linesBox: {
-    borderWidth: 1,
-    borderColor: '#d9ccb2',
-    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#b5924c',
+    borderRadius: 4,
     paddingHorizontal: 3,
     paddingVertical: 1,
-    backgroundColor: '#fffef9',
+    backgroundColor: '#fffdf7',
   },
   surahBanner: {
     alignItems: 'center',
@@ -128,21 +128,28 @@ export default StyleSheet.create({
   },
   mushafLineRow: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#dfd3b9',
+    borderBottomColor: '#b8a87e',
     width: '100%',
     justifyContent: 'center',
     paddingVertical: 0.5,
     paddingHorizontal: 1,
     overflow: 'visible',
   },
-  justifiedLineContainer: {
+  rtlLineClipBox: {
     width: '100%',
-    alignItems: 'center',
+    flexDirection: 'row-reverse',
+    justifyContent: 'flex-start',
     overflow: 'visible',
+  },
+  rtlLineInner: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    flexWrap: 'nowrap',
   },
   tokenTextNoClip: {
     includeFontPadding: true,
-    paddingHorizontal: 1,
+    paddingHorizontal: 3,
+    marginHorizontal: -3,
     paddingVertical: 2,
   },
   unifiedLineText: {
@@ -186,7 +193,7 @@ export default StyleSheet.create({
     backgroundColor: '#fee2e2',
   },
   ayahEndMarker: {
-    color: '#1b6b3c',
+    color: '#14532d',
   },
   ayahEndSajdah: {
     color: '#0284c7',

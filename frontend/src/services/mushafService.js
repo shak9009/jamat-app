@@ -279,7 +279,7 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
  * Packs tokens into balanced horizontal lines (max 13 lines per page, reserving clean lines for Surah headers).
  */
 export function build13LinePagesFromVerses(verses) {
-  const MAX_LINE_UNITS = 14.4;
+  const MAX_LINE_UNITS = 15.8;
   const LINES_PER_PAGE = 13;
 
   const flatRows = [];
