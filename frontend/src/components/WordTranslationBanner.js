@@ -137,7 +137,7 @@ export default function WordTranslationBanner({
               activeOpacity={0.8}
             >
               <Ionicons name="book-outline" size={12} color="#1b6b3c" />
-              <Text style={{ fontSize: 11, fontWeight: '700', color: '#1b6b3c' }}>Tafseer</Text>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#1b6b3c' }}>Read Tafseer</Text>
             </TouchableOpacity>
           )}
 
@@ -221,8 +221,8 @@ export default function WordTranslationBanner({
               fontFamily: arabicFontFamily || 'IndoPak-Nastaleeq',
               fontSize: 24,
               color: '#0a3d1f',
-              paddingHorizontal: 4,
-              paddingVertical: 2,
+              paddingHorizontal: 6,
+              paddingVertical: 5,
               includeFontPadding: true,
             }}
           >

@@ -6,7 +6,7 @@ import {
 } from './quranReciters';
 import { sanitizeQuranText } from '../utils/quranText';
 
-async function fetchJsonWithTimeout(url, timeoutMs = 9000) {
+async function fetchJsonWithTimeout(url, timeoutMs = 7500) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
@@ -16,6 +16,34 @@ async function fetchJsonWithTimeout(url, timeoutMs = 9000) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+function raceFirstFulfilled(promises) {
+  return new Promise((resolve, reject) => {
+    let rejectedCount = 0;
+    let settled = false;
+    const total = promises.length;
+    if (total === 0) {
+      reject(new Error('No requests to race'));
+      return;
+    }
+    promises.forEach((p) => {
+      Promise.resolve(p).then(
+        (val) => {
+          if (!settled) {
+            settled = true;
+            resolve(val);
+          }
+        },
+        (err) => {
+          rejectedCount += 1;
+          if (!settled && rejectedCount >= total) {
+            reject(err || new Error('All requests failed'));
+          }
+        }
+      );
+    });
+  });
 }
 
 /**
@@ -376,83 +404,111 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
     } catch (_) {}
 
     if (!baseSurah) {
-      try {
+      const fetchPrimary = async () => {
         const json = await fetchJsonWithTimeout(
           `https://api.alquran.cloud/v1/surah/${surahNumber}/editions/quran-uthmani,en.sahih`,
-          9000
+          7000
         );
-
-        if (json.status === 'OK' && Array.isArray(json.data) && json.data.length >= 2) {
-          const arabicData = json.data[0];
-          const englishData = json.data[1];
-
-          const ayahs = (arabicData.ayahs || []).map((ayah, index) => {
-            const cleanedText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
-            const enText = englishData?.ayahs?.[index]?.text || '';
-            return {
-              number: ayah.number,
-              numberInSurah: ayah.numberInSurah,
-              text: cleanedText,
-              translation: enText,
-              translations: { 'en.sahih': enText },
-            };
-          });
-
-          baseSurah = {
-            number: arabicData.number,
-            name: arabicData.name,
-            englishName: arabicData.englishName,
-            englishNameTranslation: arabicData.englishNameTranslation,
-            revelationType: arabicData.revelationType,
-            numberOfAyahs: arabicData.numberOfAyahs,
-            ayahs,
-          };
-
-          try {
-            await setFileCacheItem(cacheKey, JSON.stringify(baseSurah));
-          } catch (_) {}
-        } else {
+        if (json.status !== 'OK' || !Array.isArray(json.data) || json.data.length < 2) {
           throw new Error('Primary Surah API returned invalid payload');
         }
-      } catch (primaryErr) {
-        // Fallback to Quran.com v4 API if AlQuran Cloud times out or is blocked
-        try {
-          const quranComJson = await fetchJsonWithTimeout(
-            `https://api.quran.com/api/v4/verses/by_chapter/${surahNumber}?translations=131&fields=text_uthmani&per_page=300`,
-            10000
-          );
-          const verses = quranComJson?.verses || [];
-          if (!verses.length) throw primaryErr;
-
-          const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
-          const ayahs = verses.map((v) => {
-            const numInSurah = v.verse_number || parseInt(String(v.verse_key || '').split(':')[1], 10) || 1;
-            const cleanedText = cleanAyahText(v.text_uthmani || '', surahNumber, numInSurah);
-            const enRaw = v.translations?.[0]?.text || '';
-            const enText = enRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-            return {
-              number: v.id || numInSurah,
-              numberInSurah: numInSurah,
-              text: cleanedText,
-              translation: enText,
-              translations: { 'en.sahih': enText },
-            };
-          });
-
-          baseSurah = {
-            number: Number(surahNumber),
-            name: surahMeta?.name || '',
-            englishName: surahMeta?.englishName || `Surah ${surahNumber}`,
-            englishNameTranslation: surahMeta?.englishNameTranslation || '',
-            revelationType: surahMeta?.revelationType || 'Meccan',
-            numberOfAyahs: surahMeta?.numberOfAyahs || ayahs.length,
-            ayahs,
+        const arabicData = json.data[0];
+        const englishData = json.data[1];
+        const ayahs = (arabicData.ayahs || []).map((ayah, index) => {
+          const cleanedText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
+          const enText = englishData?.ayahs?.[index]?.text || '';
+          return {
+            number: ayah.number,
+            numberInSurah: ayah.numberInSurah,
+            text: cleanedText,
+            translation: enText,
+            translations: { 'en.sahih': enText },
           };
+        });
+        return {
+          number: arabicData.number,
+          name: arabicData.name,
+          englishName: arabicData.englishName,
+          englishNameTranslation: arabicData.englishNameTranslation,
+          revelationType: arabicData.revelationType,
+          numberOfAyahs: arabicData.numberOfAyahs,
+          ayahs,
+        };
+      };
 
-          try {
-            await setFileCacheItem(cacheKey, JSON.stringify(baseSurah));
-          } catch (_) {}
-        } catch (err) {
+      const fetchFallback = async () => {
+        const quranComJson = await fetchJsonWithTimeout(
+          `https://api.quran.com/api/v4/verses/by_chapter/${surahNumber}?translations=131&fields=text_uthmani&per_page=300`,
+          7500
+        );
+        const verses = quranComJson?.verses || [];
+        if (!verses.length) throw new Error('Fallback Surah API returned empty verses');
+        const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
+        const ayahs = verses.map((v) => {
+          const numInSurah = v.verse_number || parseInt(String(v.verse_key || '').split(':')[1], 10) || 1;
+          const cleanedText = cleanAyahText(v.text_uthmani || '', surahNumber, numInSurah);
+          const enRaw = v.translations?.[0]?.text || '';
+          const enText = enRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+          return {
+            number: v.id || numInSurah,
+            numberInSurah: numInSurah,
+            text: cleanedText,
+            translation: enText,
+            translations: { 'en.sahih': enText },
+          };
+        });
+        return {
+          number: Number(surahNumber),
+          name: surahMeta?.name || '',
+          englishName: surahMeta?.englishName || `Surah ${surahNumber}`,
+          englishNameTranslation: surahMeta?.englishNameTranslation || '',
+          revelationType: surahMeta?.revelationType || 'Meccan',
+          numberOfAyahs: surahMeta?.numberOfAyahs || ayahs.length,
+          ayahs,
+        };
+      };
+
+      try {
+        baseSurah = await raceFirstFulfilled([fetchPrimary(), fetchFallback()]);
+        try {
+          await setFileCacheItem(cacheKey, JSON.stringify(baseSurah));
+        } catch (_) {}
+      } catch (err) {
+        // Emergency offline fallback from cached Mushaf word pack if available
+        try {
+          const wordsCached = await getFileCacheItem(`quran_surah_${surahNumber}_indopak_words_v2`);
+          if (wordsCached) {
+            const parsedVerses = JSON.parse(wordsCached);
+            if (Array.isArray(parsedVerses) && parsedVerses.length > 0) {
+              const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
+              baseSurah = {
+                number: Number(surahNumber),
+                name: surahMeta?.name || '',
+                englishName: surahMeta?.englishName || `Surah ${surahNumber}`,
+                englishNameTranslation: surahMeta?.englishNameTranslation || '',
+                revelationType: surahMeta?.revelationType || 'Meccan',
+                numberOfAyahs: surahMeta?.numberOfAyahs || parsedVerses.length,
+                ayahs: parsedVerses.map((v, idx) => {
+                  const numInSurah = v.verse_number || parseInt(String(v.verse_key || '').split(':')[1], 10) || idx + 1;
+                  const joined = (v.words || [])
+                    .filter((w) => w.char_type_name !== 'end')
+                    .map((w) => w.text_uthmani || w.text_indopak || w.text || '')
+                    .join(' ')
+                    .trim();
+                  return {
+                    number: v.id || numInSurah,
+                    numberInSurah: numInSurah,
+                    text: cleanAyahText(joined, surahNumber, numInSurah),
+                    translation: '',
+                    translations: { 'en.sahih': '' },
+                  };
+                }),
+              };
+            }
+          }
+        } catch (_) {}
+
+        if (!baseSurah) {
           console.error(`Error loading Surah ${surahNumber}:`, err);
           throw err;
         }

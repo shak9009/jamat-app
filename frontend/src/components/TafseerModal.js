@@ -157,7 +157,12 @@ export default function TafseerModal({
                       styles.ayahText,
                       {
                         fontSize: Math.round(tafseerFontSize * 1.24),
-                        lineHeight: Math.round(tafseerFontSize * 2.3),
+                        lineHeight:
+                          arabicFontFamily === 'IndoPak-Nastaleeq'
+                            ? undefined
+                            : Math.round(tafseerFontSize * 2.3),
+                        includeFontPadding: true,
+                        paddingVertical: 6,
                       },
                       arabicFontFamily ? { fontFamily: arabicFontFamily } : null,
                     ]}

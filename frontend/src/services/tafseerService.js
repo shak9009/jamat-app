@@ -1,6 +1,46 @@
 import { getFileCacheItem, setFileCacheItem } from './fileCacheService';
 import { transliterateUrduToRoman } from '../utils/romanTransliterator';
 
+async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function raceFirstFulfilled(promises) {
+  return new Promise((resolve, reject) => {
+    let rejectedCount = 0;
+    let settled = false;
+    const total = promises.length;
+    if (total === 0) {
+      reject(new Error('No requests to race'));
+      return;
+    }
+    promises.forEach((p) => {
+      Promise.resolve(p).then(
+        (val) => {
+          if (!settled) {
+            settled = true;
+            resolve(val);
+          }
+        },
+        (err) => {
+          rejectedCount += 1;
+          if (!settled && rejectedCount >= total) {
+            reject(err || new Error('All requests failed'));
+          }
+        }
+      );
+    });
+  });
+}
+
 export const TAFSEER_EDITIONS = [
   {
     id: 'ur-tafsir-as-saadi-urdu',
@@ -133,38 +173,39 @@ export async function fetchAyahTafseer(
   }
 
   try {
-    const url = `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@latest/tafsir/${slug}/${s}/${a}.json`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const json = await res.json();
+    const cdnFetch = async () => {
+      const json = await fetchJsonWithTimeout(
+        `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@latest/tafsir/${slug}/${s}/${a}.json`,
+        7500
+      );
       const cleaned = formatTafseerText(json?.text || '');
-      if (cleaned) {
-        try {
-          await setFileCacheItem(cacheKey, cleaned);
-        } catch (_) {}
-        return cleaned;
-      }
+      if (!cleaned) throw new Error('Empty CDN tafseer');
+      return cleaned;
+    };
+
+    const requests = [cdnFetch()];
+    if (edition?.quranComId) {
+      requests.push(
+        (async () => {
+          const fbJson = await fetchJsonWithTimeout(
+            `https://api.quran.com/api/v4/tafsirs/${edition.quranComId}/by_ayah/${s}:${a}`,
+            7500
+          );
+          const cleaned = formatTafseerText(fbJson?.tafsir?.text || '');
+          if (!cleaned) throw new Error('Empty Quran.com tafseer');
+          return cleaned;
+        })()
+      );
+    }
+
+    const cleaned = await raceFirstFulfilled(requests);
+    if (cleaned) {
+      try {
+        await setFileCacheItem(cacheKey, cleaned);
+      } catch (_) {}
+      return cleaned;
     }
   } catch (_) {}
-
-  // Fallback via Quran.com v4 Tafsir API when available for the edition
-  if (edition?.quranComId) {
-    try {
-      const fallbackRes = await fetch(
-        `https://api.quran.com/api/v4/tafsirs/${edition.quranComId}/by_ayah/${s}:${a}`
-      );
-      if (fallbackRes.ok) {
-        const fbJson = await fallbackRes.json();
-        const cleaned = formatTafseerText(fbJson?.tafsir?.text || '');
-        if (cleaned) {
-          try {
-            await setFileCacheItem(cacheKey, cleaned);
-          } catch (_) {}
-          return cleaned;
-        }
-      }
-    } catch (_) {}
-  }
 
   return '';
 }

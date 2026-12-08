@@ -327,6 +327,53 @@ function MushafScreenComponent({ route, navigation }) {
     });
   };
 
+  const assembleAyahTextFromPage = (surahNum, ayahNum) => {
+    const sNum = Number(surahNum);
+    const aNum = Number(ayahNum);
+    const lines = activePageObj?.lines || activePageObj?.rows || [];
+    const words = [];
+    for (const ln of lines) {
+      for (const tk of ln?.tokens || []) {
+        if (!tk?.isEndMarker && Number(tk.surahNumber) === sNum && Number(tk.ayahNumber) === aNum) {
+          const w = tk.displayWord || tk.textIndopak || tk.textUthmani || tk.text || '';
+          if (w) words.push(w);
+        }
+      }
+    }
+    return words.join(' ').trim();
+  };
+
+  const openAyahActionSheet = (surahNum, ayahNum, token = null) => {
+    const sNum = Number(surahNum);
+    const aNum = Number(ayahNum);
+    const surahMeta = SURAHS_LIST.find((s) => s.number === sNum);
+    const sName = surahMeta?.englishName || `Surah ${sNum}`;
+    const effectiveReciterId = playWithTranslationRef.current
+      ? getArabicQariId(selectedReciter)
+      : selectedReciter;
+    const reciter = getReciterById(effectiveReciterId);
+    const audioUrl = getAyahAudioUrlForReciter(sNum, aNum, effectiveReciterId);
+    const key = `${sNum}:${aNum}`;
+    const ayahText = assembleAyahTextFromPage(sNum, aNum);
+
+    setSelectedAyahAction({
+      surahNum: sNum,
+      ayahNum: aNum,
+      surahName: sName,
+      ayahText,
+      wordToken: token && !token.isEndMarker ? token : null,
+      reciterName: playWithTranslationRef.current
+        ? `${reciter.shortName} + Urdu (Jalandhari)`
+        : reciter.shortName,
+      audioUrl,
+      key,
+    });
+  };
+
+  const handleLongPressAyah = (surahNum, ayahNum, token = null) => {
+    openAyahActionSheet(surahNum, ayahNum, token);
+  };
+
   const handlePressAyah = async (surahNum, ayahNum, token = null) => {
     const sNum = Number(surahNum);
     const aNum = Number(ayahNum);
@@ -380,23 +427,7 @@ function MushafScreenComponent({ route, navigation }) {
       return;
     }
 
-    const effectiveReciterId = playWithTranslationRef.current
-      ? getArabicQariId(selectedReciter)
-      : selectedReciter;
-    const reciter = getReciterById(effectiveReciterId);
-    const audioUrl = getAyahAudioUrlForReciter(sNum, aNum, effectiveReciterId);
-    const key = `${sNum}:${aNum}`;
-
-    setSelectedAyahAction({
-      surahNum: sNum,
-      ayahNum: aNum,
-      surahName: sName,
-      reciterName: playWithTranslationRef.current
-        ? `${reciter.shortName} + Urdu (Jalandhari)`
-        : reciter.shortName,
-      audioUrl,
-      key,
-    });
+    openAyahActionSheet(sNum, aNum, null);
   };
 
   const handlePlaySelectedAyah = () => {
@@ -794,6 +825,7 @@ function MushafScreenComponent({ route, navigation }) {
                   onToggleWordMistake={handleToggleWord}
                   onToggleAyahMistake={handleToggleAyah}
                   onPressAyah={handlePressAyah}
+                  onLongPressAyah={handleLongPressAyah}
                   onPressMistakeBadge={() => setShowMistakesModal(true)}
                   onPressHeaderPage={() => openJumpModal('page')}
                   onPressHeaderSurah={() => openJumpModal('surah')}
@@ -928,29 +960,46 @@ function MushafScreenComponent({ route, navigation }) {
 
             <TouchableOpacity
               style={[styles.actionBtn, styles.actionBtnPrimary]}
-              onPress={handlePlaySelectedAyah}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="play-circle-outline" size={20} color="#ffffff" />
-              <Text style={styles.actionBtnPrimaryText}>Play Ayah</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.actionBtn}
               onPress={() => {
                 if (!selectedAyahAction) return;
-                const { surahNum, surahName, ayahNum } = selectedAyahAction;
+                const { surahNum, surahName, ayahNum, ayahText } = selectedAyahAction;
                 setSelectedAyahAction(null);
                 setTafseerTarget({
                   surahNumber: surahNum,
                   surahName,
-                  ayah: { numberInSurah: ayahNum, text: '' },
+                  ayah: { numberInSurah: ayahNum, text: ayahText || '' },
                 });
               }}
               activeOpacity={0.8}
             >
-              <Ionicons name="book-outline" size={19} color="#0a3d1f" />
-              <Text style={styles.actionBtnText}>Read Tafseer</Text>
+              <Ionicons name="book-outline" size={20} color="#ffffff" />
+              <Text style={styles.actionBtnPrimaryText}>Read Tafseer</Text>
+            </TouchableOpacity>
+
+            {!!selectedAyahAction?.wordToken && (
+              <TouchableOpacity
+                style={styles.actionBtn}
+                onPress={() => {
+                  const act = selectedAyahAction;
+                  setSelectedAyahAction(null);
+                  if (act?.wordToken) {
+                    handlePressAyah(act.surahNum, act.ayahNum, act.wordToken);
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="language-outline" size={19} color="#0a3d1f" />
+                <Text style={styles.actionBtnText}>Word Meaning & Voice</Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={handlePlaySelectedAyah}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="play-circle-outline" size={20} color="#0a3d1f" />
+              <Text style={styles.actionBtnText}>Play Ayah</Text>
             </TouchableOpacity>
 
             <TouchableOpacity

@@ -210,8 +210,9 @@ export default StyleSheet.create({
     color: '#0a3d1f',
     fontWeight: 'bold',
     textAlign: 'center',
-    lineHeight: 50,
-    paddingVertical: 4,
+    includeFontPadding: true,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
   },
 
   // Font Size Slider Card
@@ -349,7 +350,7 @@ export default StyleSheet.create({
     textAlign: 'center',
     writingDirection: 'rtl',
     color: '#0a3d1f',
-    lineHeight: 52,
+    includeFontPadding: true,
     marginBottom: 12,
     fontFamily: DEFAULT_QURAN_FONT,
   },
@@ -822,10 +823,11 @@ export default StyleSheet.create({
   },
   immersiveCalligraphy: {
     fontSize: 36,
-    lineHeight: 58,
+    lineHeight: 60,
+    paddingVertical: 4,
     color: '#0a3d1f',
     textAlign: 'center',
-    includeFontPadding: false,
+    includeFontPadding: true,
   },
   fullPageExpandBtn: {
     flexDirection: 'row',
@@ -934,7 +936,7 @@ export default StyleSheet.create({
     textAlign: 'center',
     writingDirection: 'rtl',
     color: '#0a3d1f',
-    lineHeight: 56,
+    includeFontPadding: true,
   },
   continuousAyahSpan: {
     color: '#0a3d1f',
@@ -946,7 +948,7 @@ export default StyleSheet.create({
   ayahEndSymbol: {
     color: '#1b6b3c',
     fontSize: 16,
-    includeFontPadding: false,
+    includeFontPadding: true,
   },
   fullTranslationCard: {
     width: '100%',
@@ -1199,5 +1201,73 @@ export default StyleSheet.create({
   },
   pagePickerChipTextActive: {
     color: '#ffffff',
+  },
+  actionOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+    padding: 12,
+  },
+  actionSheet: {
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 16,
+    gap: 10,
+  },
+  actionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#edf3ee',
+    gap: 10,
+  },
+  actionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0a3d1f',
+  },
+  actionSub: {
+    fontSize: 12,
+    color: '#555',
+    marginTop: 2,
+  },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#f3f8f4',
+    borderWidth: 1,
+    borderColor: '#d7e7dc',
+  },
+  actionBtnPrimary: {
+    backgroundColor: '#1b6b3c',
+    borderColor: '#1b6b3c',
+  },
+  actionBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0a3d1f',
+  },
+  actionBtnPrimaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  actionCancelBtn: {
+    marginTop: 2,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: '#f3f4f6',
+    alignItems: 'center',
+  },
+  actionCancelBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#374151',
   },
 });

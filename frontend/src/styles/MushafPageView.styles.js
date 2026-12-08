@@ -100,8 +100,8 @@ export default StyleSheet.create({
   },
   surahBannerCalligraphy: {
     fontSize: 24,
-    lineHeight: 46,
-    paddingVertical: 4,
+    lineHeight: 48,
+    paddingVertical: 6,
     color: '#0a3d1f',
     textAlign: 'center',
     includeFontPadding: true,
@@ -123,8 +123,8 @@ export default StyleSheet.create({
     color: '#0a3d1f',
     textAlign: 'center',
     includeFontPadding: true,
-    paddingVertical: 3,
-    paddingHorizontal: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
   },
   mushafLineRow: {
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -149,8 +149,8 @@ export default StyleSheet.create({
   },
   tokenTextNoClip: {
     includeFontPadding: true,
-    paddingHorizontal: 1.5,
-    paddingVertical: 3.5,
+    paddingHorizontal: 3.5,
+    paddingVertical: 5,
   },
   unifiedLineText: {
     width: '100%',

@@ -39,7 +39,7 @@ export function hasCachedMushaf15Page(pageNumber) {
   return MEMORY_15_RAW_CACHE.has(page);
 }
 
-async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
+async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
@@ -216,16 +216,24 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
   } catch (_) {}
 
   if (!allVerses) {
-    let page = 1;
-    let totalPages = 1;
-    const collected = [];
-    while (page <= totalPages) {
-      const json = await fetchJsonWithTimeout(
-        `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
-      );
-      if (Array.isArray(json?.verses)) collected.push(...json.verses);
-      totalPages = json?.pagination?.total_pages || 1;
-      page += 1;
+    const firstJson = await fetchJsonWithTimeout(
+      `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=1`
+    );
+    const collected = Array.isArray(firstJson?.verses) ? [...firstJson.verses] : [];
+    const totalPages = firstJson?.pagination?.total_pages || 1;
+    if (totalPages > 1) {
+      const restPromises = [];
+      for (let page = 2; page <= totalPages; page += 1) {
+        restPromises.push(
+          fetchJsonWithTimeout(
+            `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
+          )
+        );
+      }
+      const restResults = await Promise.all(restPromises);
+      for (const json of restResults) {
+        if (Array.isArray(json?.verses)) collected.push(...json.verses);
+      }
     }
     allVerses = collected;
     try {
@@ -254,16 +262,24 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
   } catch (_) {}
 
   if (!allVerses) {
-    let page = 1;
-    let totalPages = 1;
-    const collected = [];
-    while (page <= totalPages) {
-      const json = await fetchJsonWithTimeout(
-        `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
-      );
-      if (Array.isArray(json?.verses)) collected.push(...json.verses);
-      totalPages = json?.pagination?.total_pages || 1;
-      page += 1;
+    const firstJson = await fetchJsonWithTimeout(
+      `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=1`
+    );
+    const collected = Array.isArray(firstJson?.verses) ? [...firstJson.verses] : [];
+    const totalPages = firstJson?.pagination?.total_pages || 1;
+    if (totalPages > 1) {
+      const restPromises = [];
+      for (let page = 2; page <= totalPages; page += 1) {
+        restPromises.push(
+          fetchJsonWithTimeout(
+            `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
+          )
+        );
+      }
+      const restResults = await Promise.all(restPromises);
+      for (const json of restResults) {
+        if (Array.isArray(json?.verses)) collected.push(...json.verses);
+      }
     }
     allVerses = collected;
     try {
@@ -374,16 +390,44 @@ export function build13LinePagesFromVerses(verses) {
   }));
 }
 
-export async function fetchSurah15LinePages(surahNumber) {
+export async function fetchSurah15LinePages(surahNumber, onBatchLoaded = null) {
   const s = Math.max(1, Math.min(114, parseInt(surahNumber, 10) || 1));
   const [startPage, endPage] = SURAH_PAGE_RANGES[s - 1] || [1, 1];
   const pages = [];
-  for (let p = startPage; p <= endPage; p++) {
-    const pageData = await fetchMushaf15Page(p, {
-      onlySurahNumber: s,
-      skipPrefetch: true,
-    });
-    pages.push(pageData);
+
+  // Load first page immediately so Surah opens in <1s without blocking on all remaining pages
+  const firstPage = await fetchMushaf15Page(startPage, {
+    onlySurahNumber: s,
+    skipPrefetch: true,
+  });
+  pages.push(firstPage);
+  if (typeof onBatchLoaded === 'function') {
+    onBatchLoaded([...pages], { totalExpected: endPage - startPage + 1 });
   }
+
+  // Fetch remaining pages in parallel batches of 6
+  const BATCH_SIZE = 6;
+  for (let p = startPage + 1; p <= endPage; p += BATCH_SIZE) {
+    const batchNums = [];
+    for (let k = p; k < p + BATCH_SIZE && k <= endPage; k += 1) {
+      batchNums.push(k);
+    }
+    const batchResults = await Promise.all(
+      batchNums.map((pg) =>
+        fetchMushaf15Page(pg, {
+          onlySurahNumber: s,
+          skipPrefetch: true,
+        }).catch(() => null)
+      )
+    );
+    const valid = batchResults.filter(Boolean);
+    if (valid.length > 0) {
+      pages.push(...valid);
+      if (typeof onBatchLoaded === 'function') {
+        onBatchLoaded([...pages], { totalExpected: endPage - startPage + 1 });
+      }
+    }
+  }
+
   return pages;
 }

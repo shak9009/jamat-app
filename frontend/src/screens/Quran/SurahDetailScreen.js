@@ -117,7 +117,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [showMushafPagePicker, setShowMushafPagePicker] = useState(false);
+  const [selectedAyahAction, setSelectedAyahAction] = useState(null);
   const [tafseerTarget, setTafseerTarget] = useState(null);
+  const mushafLoadIdRef = useRef(0);
   const [tappedWordData, setTappedWordData] = useState(null);
   const [loadingWordMeaning, setLoadingWordMeaning] = useState(false);
   const [selectedWordKey, setSelectedWordKey] = useState(null);
@@ -451,25 +453,44 @@ function SurahDetailScreenComponent({ route, navigation }) {
   };
 
   const ensureMushafLoaded = async (targetMode) => {
+    const loadId = mushafLoadIdRef.current + 1;
+    mushafLoadIdRef.current = loadId;
+
     if (targetMode === '15line' && mushaf15Pages.length === 0) {
       setLoadingMushaf(true);
       try {
-        const pages = await fetchSurah15LinePages(surahNumber);
-        setMushaf15Pages(pages);
+        const pages = await fetchSurah15LinePages(surahNumber, (partialPages) => {
+          if (mushafLoadIdRef.current !== loadId) return;
+          setMushaf15Pages(partialPages);
+          setLoadingMushaf(false);
+        });
+        if (mushafLoadIdRef.current === loadId) {
+          setMushaf15Pages(pages);
+        }
       } catch (_) {
-        Toast.show({ type: 'error', text1: 'Could not load 15-Line pages' });
+        if (mushafLoadIdRef.current === loadId) {
+          Toast.show({ type: 'error', text1: 'Could not load 15-Line pages' });
+        }
       } finally {
-        setLoadingMushaf(false);
+        if (mushafLoadIdRef.current === loadId) {
+          setLoadingMushaf(false);
+        }
       }
     } else if (targetMode === '13line' && mushaf13Pages.length === 0) {
       setLoadingMushaf(true);
       try {
         const pages = await fetchSurahWordsFor13Line(surahNumber);
-        setMushaf13Pages(pages);
+        if (mushafLoadIdRef.current === loadId) {
+          setMushaf13Pages(pages);
+        }
       } catch (_) {
-        Toast.show({ type: 'error', text1: 'Could not load 13-Line pages' });
+        if (mushafLoadIdRef.current === loadId) {
+          Toast.show({ type: 'error', text1: 'Could not load 13-Line pages' });
+        }
       } finally {
-        setLoadingMushaf(false);
+        if (mushafLoadIdRef.current === loadId) {
+          setLoadingMushaf(false);
+        }
       }
     }
   };
@@ -575,18 +596,19 @@ function SurahDetailScreenComponent({ route, navigation }) {
     } catch (_) { }
   };
 
-  const loadSurah = async (translationIds = DEFAULT_TRANSLATIONS) => {
+  const loadSurah = async (savedIdsPromise = null) => {
     setLoading(true);
     setLoadError(false);
     setShowAllFullTranslations(false);
     try {
-      // Load base Arabic + English first so Surah opens immediately (instant for Surah 1 / cached)
+      // Load base Arabic + English immediately without blocking on AsyncStorage first
       const baseData = await fetchSurahDetails(surahNumber, DEFAULT_TRANSLATIONS);
       setSurahData(baseData);
       surahDataRef.current = baseData;
       setLoading(false);
 
-      const extraIds = Array.from(new Set(translationIds || [])).filter(
+      const resolvedIds = savedIdsPromise ? await savedIdsPromise : selectedTranslations;
+      const extraIds = Array.from(new Set(resolvedIds || [])).filter(
         (id) => id && id !== 'en.sahih'
       );
       if (extraIds.length > 0 && baseData?.ayahs) {
@@ -628,9 +650,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
   };
 
   useEffect(() => {
-    loadSavedTranslations().then((savedIds) => {
-      loadSurah(savedIds);
-    });
+    const savedTransPromise = loadSavedTranslations();
+    loadSurah(savedTransPromise);
     saveLastRead();
     loadSavedFontSize();
     loadSavedFont();
@@ -873,6 +894,29 @@ function SurahDetailScreenComponent({ route, navigation }) {
     });
   };
 
+  const handleOpenAyahOptions = (targetSurahNum = surahNumber, targetAyahNum = 1, token = null) => {
+    const sNum = Number(targetSurahNum);
+    const aNum = Number(targetAyahNum);
+    const sMeta = SURAHS_LIST.find((s) => s.number === sNum);
+    const sName = sNum === Number(surahNumber) ? surahName : sMeta?.englishName || `Surah ${sNum}`;
+    const ayahObj =
+      sNum === Number(surahNumber)
+        ? surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum) || {
+            numberInSurah: aNum,
+            text: '',
+          }
+        : { numberInSurah: aNum, text: '' };
+
+    setSelectedAyahAction({
+      surahNum: sNum,
+      ayahNum: aNum,
+      surahName: sName,
+      ayahObj,
+      wordToken: token && !token.isEndMarker ? token : null,
+      key: `${sNum}:${aNum}`,
+    });
+  };
+
   const handleInspectWord = async ({
     targetSurahNumber = surahNumber,
     ayahNumber,
@@ -1057,6 +1101,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   ? handleToggleAyahMistake({ ayahNumber: item.numberInSurah })
                   : handlePlayAyahAudio(item)
               }
+              onLongPress={() => handleOpenAyahOptions(surahNumber, item.numberInSurah)}
+              delayLongPress={260}
               activeOpacity={0.7}
             >
               <Text
@@ -1191,8 +1237,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 styles.arabicText,
                 {
                   fontSize: arabicFontSize,
-                  lineHeight: Math.round(arabicFontSize * 2.35),
-                  paddingVertical: 4,
+                  lineHeight:
+                    selectedFont === 'IndoPak-Nastaleeq'
+                      ? undefined
+                      : Math.round(arabicFontSize * 2.25),
+                  includeFontPadding: true,
+                  paddingVertical: 8,
+                  paddingHorizontal: 4,
                   fontFamily: selectedFont,
                 },
                 isThisAyahActive && styles.arabicTextActive,
@@ -1221,6 +1272,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
                           wordText: word,
                         })
                     }
+                    onLongPress={() =>
+                      handleOpenAyahOptions(surahNumber, item.numberInSurah, {
+                        wordIndex: wIdx,
+                        displayWord: word,
+                      })
+                    }
                     style={[
                       styles.wordText,
                       isSajdah && !isWordActive && !isWordSelected && !isMistake && styles.wordTextSajdah,
@@ -1239,6 +1296,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                     ? handleToggleAyahMistake({ ayahNumber: item.numberInSurah })
                     : handlePlayAyahAudio(item)
                 }
+                onLongPress={() => handleOpenAyahOptions(surahNumber, item.numberInSurah)}
                 style={[
                   styles.ayahEndSymbol,
                   {
@@ -1709,7 +1767,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
             Please check your internet connection and tap Retry.
           </Text>
           <TouchableOpacity
-            onPress={() => loadSurah(selectedTranslations)}
+            onPress={() => loadSurah(Promise.resolve(selectedTranslations))}
             style={styles.retryBtn}
             activeOpacity={0.8}
           >
@@ -1838,8 +1896,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
                               });
                               return;
                             }
-                            const target = surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum);
-                            if (target) handlePlayAyahAudio(target);
+                            handleOpenAyahOptions(sNum, aNum, null);
+                          }}
+                          onLongPressAyah={(sNum, aNum, token) => {
+                            handleOpenAyahOptions(sNum, aNum, token);
                           }}
                           onPressMistakeBadge={() => setShowMistakesModal(true)}
                           onPressHeaderPage={() => setShowMushafPagePicker(true)}
@@ -1978,8 +2038,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
                       styles.continuousArabicText,
                       {
                         fontSize: arabicFontSize + 2,
-                        lineHeight: Math.round((arabicFontSize + 2) * 2.35),
-                        paddingVertical: 4,
+                        lineHeight:
+                          selectedFont === 'IndoPak-Nastaleeq'
+                            ? undefined
+                            : Math.round((arabicFontSize + 2) * 2.25),
+                        includeFontPadding: true,
+                        paddingVertical: 8,
+                        paddingHorizontal: 4,
                         fontFamily: selectedFont,
                       },
                     ]}
@@ -2029,6 +2094,12 @@ function SurahDetailScreenComponent({ route, navigation }) {
                                         wordText: word,
                                       })
                                   }
+                                  onLongPress={() =>
+                                    handleOpenAyahOptions(surahNumber, ayah.numberInSurah, {
+                                      wordIndex: wIdx,
+                                      displayWord: word,
+                                    })
+                                  }
                                   style={[
                                     styles.wordText,
                                     isSajdah && !isWordActive && !isWordSelected && !isMistake && styles.wordTextSajdah,
@@ -2059,6 +2130,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                                 ? handleToggleAyahMistake({ ayahNumber: ayah.numberInSurah })
                                 : handlePlayAyahAudio(ayah)
                             }
+                            onLongPress={() => handleOpenAyahOptions(surahNumber, ayah.numberInSurah)}
                           >
                             {'\u00A0'}۝{toArabicDigits(ayah.numberInSurah)}
                             {isSajdah ? '\u00A0۩' : ''}{' '}
@@ -2254,6 +2326,137 @@ function SurahDetailScreenComponent({ route, navigation }) {
           } catch (_) { }
         }}
       />
+
+      {/* Long-Press Word / Ayah Options Sheet (Read Tafseer, Word Meaning, Play Ayah, Hifz Mark) */}
+      <Modal
+        visible={Boolean(selectedAyahAction)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedAyahAction(null)}
+      >
+        <TouchableOpacity
+          style={styles.actionOverlay}
+          activeOpacity={1}
+          onPress={() => setSelectedAyahAction(null)}
+        >
+          <TouchableOpacity
+            style={styles.actionSheet}
+            activeOpacity={1}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.actionHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.actionTitle}>
+                  Surah {selectedAyahAction?.surahName} ({selectedAyahAction?.key})
+                </Text>
+                <Text style={styles.actionSub}>
+                  {selectedAyahAction?.wordToken?.displayWord
+                    ? `Word: ${selectedAyahAction.wordToken.displayWord} • Reciter: ${activeReciter.shortName}`
+                    : `Reciter: ${activeReciter.shortName}`}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setSelectedAyahAction(null)}
+                style={styles.pagePickerCloseBtn}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="close" size={20} color="#333" />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.actionBtnPrimary]}
+              onPress={() => {
+                if (!selectedAyahAction) return;
+                const { surahNum, surahName: sName, ayahObj } = selectedAyahAction;
+                setSelectedAyahAction(null);
+                setTafseerTarget({
+                  surahNumber: surahNum,
+                  surahName: sName,
+                  ayah: ayahObj,
+                });
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="book-outline" size={20} color="#ffffff" />
+              <Text style={styles.actionBtnPrimaryText}>Read Tafseer</Text>
+            </TouchableOpacity>
+
+            {!!selectedAyahAction?.wordToken && (
+              <TouchableOpacity
+                style={styles.actionBtn}
+                onPress={() => {
+                  const act = selectedAyahAction;
+                  setSelectedAyahAction(null);
+                  if (act?.wordToken) {
+                    handleInspectWord({
+                      targetSurahNumber: act.surahNum,
+                      ayahNumber: act.ayahNum,
+                      wordIndex: act.wordToken.wordIndex,
+                      wordText:
+                        act.wordToken.displayWord || act.wordToken.arabic || act.wordToken.text || '',
+                      romanText: act.wordToken.roman || '',
+                    });
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="language-outline" size={19} color="#0a3d1f" />
+                <Text style={styles.actionBtnText}>Word Meaning & Voice</Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={() => {
+                const act = selectedAyahAction;
+                setSelectedAyahAction(null);
+                const target =
+                  act?.ayahObj?.text
+                    ? act.ayahObj
+                    : surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === act?.ayahNum) || {
+                        numberInSurah: act?.ayahNum || 1,
+                      };
+                handlePlayAyahAudio(target);
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="play-circle-outline" size={20} color="#0a3d1f" />
+              <Text style={styles.actionBtnText}>Play Ayah</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={() => {
+                const act = selectedAyahAction;
+                setSelectedAyahAction(null);
+                if (act) {
+                  handleToggleAyahMistake({ ayahNumber: act.ayahNum });
+                }
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="alert-circle-outline" size={19} color="#dc2626" />
+              <Text style={[styles.actionBtnText, { color: '#b91c1c' }]}>
+                {selectedAyahAction &&
+                mistakesState?.ayahs?.[
+                  makeAyahMistakeKey(selectedAyahAction.surahNum, selectedAyahAction.ayahNum)
+                ]
+                  ? 'Unmark Hifz Mistake'
+                  : 'Mark Hifz Mistake'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionCancelBtn}
+              onPress={() => setSelectedAyahAction(null)}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.actionCancelBtnText}>Close</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Tafseer Ibn Kathir Modal */}
       <TafseerModal

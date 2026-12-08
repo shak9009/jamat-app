@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.42, gapFactor: 0.32, endBaseFactor: 0.46 };
+    return { charFactor: 0.44, gapFactor: 0.46, endBaseFactor: 0.5 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.44, gapFactor: 0.28, endBaseFactor: 0.47 };
+    return { charFactor: 0.45, gapFactor: 0.44, endBaseFactor: 0.5 };
   }
-  return { charFactor: 0.48, gapFactor: 0.3, endBaseFactor: 0.49 };
+  return { charFactor: 0.49, gapFactor: 0.44, endBaseFactor: 0.52 };
 }
 
 function measureWeightedArabicWidth(cleanStr) {
@@ -182,6 +182,7 @@ export default function MushafPageView({
   onToggleWordMistake,
   onToggleAyahMistake,
   onPressAyah,
+  onLongPressAyah,
   onPressMistakeBadge,
   onPressHeaderPage,
   onPressHeaderSurah,
@@ -481,14 +482,13 @@ export default function MushafPageView({
       : '';
 
     const handleRowWidthLayout = (e) => {
-      if (isZoomedIn) return;
       const measuredW = e.nativeEvent?.layout?.width || 0;
-      if (measuredW > availableWidth - 2 && effectiveLineFontSize > 11) {
+      if (measuredW > availableWidth - 2 && effectiveLineFontSize > 9) {
         const shrinkBy = Math.max(
           1,
           Math.ceil((1 - (availableWidth - 2) / measuredW) * effectiveLineFontSize)
         );
-        const nextSize = Math.max(11, effectiveLineFontSize - shrinkBy);
+        const nextSize = Math.max(9, effectiveLineFontSize - shrinkBy);
         setLineFitSizes((prev) =>
           prev[lineKey] === nextSize ? prev : { ...prev, [lineKey]: nextSize }
         );
@@ -515,7 +515,7 @@ export default function MushafPageView({
                   : shouldJustify
                     ? 'space-between'
                     : 'flex-start',
-                gap: shouldJustify ? 4 : 6,
+                gap: shouldJustify ? 2 : 4,
               },
             ]}
           >
@@ -571,6 +571,14 @@ export default function MushafPageView({
                 }
               };
 
+              const handleTokenLongPress = () => {
+                onLongPressAyah?.(token.surahNumber, token.ayahNumber, {
+                  ...token,
+                  displayWord,
+                  wordKey,
+                });
+              };
+
               if (!token.isEndMarker && !displayWord) {
                 return null;
               }
@@ -581,6 +589,8 @@ export default function MushafPageView({
                   <TouchableOpacity
                     key={`${lineKey}-t-${idx}`}
                     onPress={handleTokenPress}
+                    onLongPress={handleTokenLongPress}
+                    delayLongPress={260}
                     activeOpacity={0.65}
                     hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
                   >
@@ -609,6 +619,8 @@ export default function MushafPageView({
                 <TouchableOpacity
                   key={`${lineKey}-t-${idx}`}
                   onPress={handleTokenPress}
+                  onLongPress={handleTokenLongPress}
+                  delayLongPress={260}
                   activeOpacity={0.65}
                   hitSlop={{ top: 3, bottom: 3, left: 1, right: 1 }}
                 >
