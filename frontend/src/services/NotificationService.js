@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getAzanAlertEnabled,
@@ -9,8 +9,8 @@ import { supabase } from '../config/supabaseClient';
 
 let Notifications = null;
 // Android 8+ caches NotificationChannel sound permanently by ID; bump channel ID from legacy channels
-const LEGACY_CHANNEL_IDS = ['azan_alerts', 'azan_alerts_v2'];
-const CHANNEL_ID = 'azan_alerts_v3';
+const LEGACY_CHANNEL_IDS = ['azan_alerts', 'azan_alerts_v2', 'azan_alerts_v3'];
+const CHANNEL_ID = 'azan_alerts_v4';
 const AZAN_SOUND_FILE = 'azan.mp3';
 const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
 const STALE_RESPONSE_WINDOW_MS = 15 * 60 * 1000;
@@ -95,7 +95,7 @@ export const setupNotificationChannel = async () => {
         lightColor: '#0a3d1f',
         sound: AZAN_SOUND_FILE,
         audioAttributes: {
-          usage: notif.AndroidAudioUsage?.NOTIFICATION ?? 5,
+          usage: notif.AndroidAudioUsage?.ALARM ?? 4,
           contentType: notif.AndroidAudioContentType?.SONIFICATION ?? 4,
         },
         enableVibrate: true,
@@ -323,30 +323,96 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
   let active = true;
   let receivedSub = null;
   let responseSub = null;
+  let appStateSub = null;
+  const handledIds = new Set();
+  let lastDispatchedPrayer = { key: '', ts: 0 };
+
+  const extractAlert = (notification) => {
+    const data = notification?.request?.content?.data;
+    if (data?.type !== 'azan_alert') return null;
+    return {
+      notificationId: notification?.request?.identifier || null,
+      prayerName: data.prayerName || 'Prayer',
+      masjidName: data.masjidName || 'Masjid',
+      timeStr: data.timeStr || '',
+      offsetMinutes: typeof data.offsetMinutes === 'number' ? data.offsetMinutes : 0,
+      isExactTime: Boolean(data.isExactTime),
+    };
+  };
+
+  const getNotificationTimestampMs = (notification) => {
+    const raw = notification?.date;
+    if (!raw) return null;
+    const num = Number(raw);
+    if (Number.isNaN(num)) return null;
+    return num < 1e12 ? num * 1000 : num;
+  };
+
+  const dispatchAlert = (alertData, source) => {
+    if (!active || !alertData) return;
+    if (alertData.notificationId) {
+      if (handledIds.has(alertData.notificationId)) return;
+      handledIds.add(alertData.notificationId);
+    }
+    const prayerKey = `${alertData.prayerName}:${alertData.timeStr}`;
+    const now = Date.now();
+    if (lastDispatchedPrayer.key === prayerKey && now - lastDispatchedPrayer.ts < 90000) {
+      return;
+    }
+    lastDispatchedPrayer = { key: prayerKey, ts: now };
+
+    if (typeof onAlertTriggered === 'function') {
+      onAlertTriggered(alertData, source);
+    }
+  };
+
+  const checkPendingAzanNotifications = async (notif) => {
+    if (!active || !notif) return;
+
+    if (typeof notif.getLastNotificationResponseAsync === 'function') {
+      try {
+        const lastResponse = await notif.getLastNotificationResponseAsync();
+        const notifDateMs = getNotificationTimestampMs(lastResponse?.notification);
+        const isRecent = !notifDateMs || (Date.now() - notifDateMs <= STALE_RESPONSE_WINDOW_MS);
+        const alertData = isRecent ? extractAlert(lastResponse?.notification) : null;
+        if (active && alertData) {
+          if (alertData.notificationId) {
+            dismissAzanNotifications(alertData.notificationId);
+          }
+          dispatchAlert(alertData, 'response');
+        }
+      } catch (_) {}
+    }
+
+    if (typeof notif.getPresentedNotificationsAsync === 'function') {
+      try {
+        const presented = await notif.getPresentedNotificationsAsync();
+        for (const item of presented || []) {
+          const alertData = extractAlert(item);
+          if (!alertData) continue;
+          const notifDateMs = getNotificationTimestampMs(item);
+          const isRecent = !notifDateMs || (Date.now() - notifDateMs <= STALE_RESPONSE_WINDOW_MS);
+          if (isRecent && active) {
+            if (alertData.notificationId) {
+              dismissAzanNotifications(alertData.notificationId);
+            }
+            dispatchAlert(alertData, 'presented');
+          }
+        }
+      } catch (_) {}
+    }
+  };
 
   (async () => {
     try {
       const notif = await getNotifications();
       if (!active || !notif) return;
 
-      const extractAlert = (notification) => {
-        const data = notification?.request?.content?.data;
-        if (data?.type !== 'azan_alert') return null;
-        return {
-          notificationId: notification?.request?.identifier || null,
-          prayerName: data.prayerName || 'Prayer',
-          masjidName: data.masjidName || 'Masjid',
-          timeStr: data.timeStr || '',
-          offsetMinutes: typeof data.offsetMinutes === 'number' ? data.offsetMinutes : 0,
-          isExactTime: Boolean(data.isExactTime),
-        };
-      };
-
       if (typeof notif.addNotificationReceivedListener === 'function') {
         receivedSub = notif.addNotificationReceivedListener((notification) => {
           const alertData = extractAlert(notification);
-          if (alertData && typeof onAlertTriggered === 'function') {
-            onAlertTriggered(alertData, 'received');
+          if (alertData) {
+            dispatchAlert(alertData, 'received');
           }
         });
       }
@@ -358,31 +424,18 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
             if (alertData.notificationId) {
               dismissAzanNotifications(alertData.notificationId);
             }
-            if (typeof onAlertTriggered === 'function') {
-              onAlertTriggered(alertData, 'response');
-            }
+            dispatchAlert(alertData, 'response');
           }
         });
       }
 
-      if (typeof notif.getLastNotificationResponseAsync === 'function') {
-        try {
-          const lastResponse = await notif.getLastNotificationResponseAsync();
-          const notifDateMs = lastResponse?.notification?.date
-            ? Number(lastResponse.notification.date) * (lastResponse.notification.date < 1e12 ? 1000 : 1)
-            : null;
-          const isRecent = !notifDateMs || (Date.now() - notifDateMs <= STALE_RESPONSE_WINDOW_MS);
-          const alertData = isRecent ? extractAlert(lastResponse?.notification) : null;
-          if (active && alertData) {
-            if (alertData.notificationId) {
-              dismissAzanNotifications(alertData.notificationId);
-            }
-            if (typeof onAlertTriggered === 'function') {
-              onAlertTriggered(alertData, 'response');
-            }
-          }
-        } catch (_) {}
-      }
+      await checkPendingAzanNotifications(notif);
+
+      appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          checkPendingAzanNotifications(notif).catch(() => {});
+        }
+      });
     } catch (subErr) {
       console.warn('[NotificationService] subscribe error:', subErr?.message);
     }
@@ -395,6 +448,9 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
     } catch (_) {}
     try {
       responseSub?.remove?.();
+    } catch (_) {}
+    try {
+      appStateSub?.remove?.();
     } catch (_) {}
   };
 };

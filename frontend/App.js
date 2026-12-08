@@ -1,6 +1,7 @@
 import 'react-native-get-random-values';
 import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator } from 'react-native';
+import { View, ActivityIndicator, AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthProvider } from './src/context/AuthContext';
 import { SettingsProvider } from './src/context/SettingsContext';
 import { RefreshProvider, useRefresh } from './src/context/RefreshContext';
@@ -11,8 +12,17 @@ import * as Updates from 'expo-updates';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import GlobalAzanFloatingBanner from './src/components/GlobalAzanFloatingBanner';
 import { AzanAlertPopup } from './src/components/AzanAlertModal';
-import { subscribeAzanNotificationEvents } from './src/services/NotificationService';
-import { playAzanSound, isAzanAudioPlaying, getAzanAlertEnabled } from './src/services/AzanAlertService';
+import {
+  initializeNotifications,
+  subscribeAzanNotificationEvents,
+} from './src/services/NotificationService';
+import {
+  playAzanSound,
+  isAzanAudioPlaying,
+  getAzanAlertEnabled,
+  checkAndTriggerEarliestAzan,
+  markAzanPrayerAlerted,
+} from './src/services/AzanAlertService';
 
 import Toast from 'react-native-toast-message';
 
@@ -69,9 +79,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    initializeNotifications().catch(() => {});
+
     const unsubscribe = subscribeAzanNotificationEvents(async (alertData) => {
       if (!alertData) return;
       setActiveAzanAlert(alertData);
+      await markAzanPrayerAlerted(alertData.prayerName);
       try {
         const enabled = await getAzanAlertEnabled();
         if (enabled && !isAzanAudioPlaying()) {
@@ -81,7 +94,32 @@ export default function App() {
         console.warn('[Azan] Failed to start Azan playback:', err?.message);
       }
     });
-    return unsubscribe;
+
+    const runWindowCheck = async () => {
+      try {
+        const cachedRaw = await AsyncStorage.getItem('cache_masjids_v1');
+        if (!cachedRaw) return;
+        const masjids = JSON.parse(cachedRaw);
+        if (!Array.isArray(masjids) || masjids.length === 0) return;
+        await checkAndTriggerEarliestAzan(masjids, (alertData) => {
+          if (alertData) setActiveAzanAlert(alertData);
+        });
+      } catch (_) {}
+    };
+
+    runWindowCheck();
+    const interval = setInterval(runWindowCheck, 25000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        runWindowCheck();
+      }
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+      clearInterval(interval);
+      appStateSub?.remove?.();
+    };
   }, []);
 
   if (!fontsLoaded && !fontError) {

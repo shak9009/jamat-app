@@ -4,6 +4,8 @@ import Toast from 'react-native-toast-message';
 let currentPlayer = null;
 let currentSubscription = null;
 let isAudioPlaying = false;
+let isPlaybackStarting = false;
+let lastMemoryAlertKey = null;
 let listeners = new Set();
 
 const STORAGE_KEY_ENABLED = 'azan_alert_enabled';
@@ -47,12 +49,35 @@ async function configureAudio() {
     if (audio && typeof audio.setAudioModeAsync === 'function') {
       await audio.setAudioModeAsync({
         playsInSilentMode: true,
+        interruptionMode: 'doNotMix',
         shouldPlayInBackground: true,
       });
+    }
+    if (audio && typeof audio.setIsAudioActiveAsync === 'function') {
+      await audio.setIsAudioActiveAsync(true);
     }
   } catch (err) {
     console.warn('Audio mode config error:', err?.message || err);
   }
+}
+
+function getLocalDateKey(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export async function markAzanPrayerAlerted(prayerName) {
+  if (!prayerName) return;
+  try {
+    const todayDateStr = getLocalDateKey();
+    const lower = String(prayerName).toLowerCase();
+    const prayerKey = lower.includes('jumu') ? 'jumuah' : lower;
+    const key = `${todayDateStr}_${prayerKey}`;
+    lastMemoryAlertKey = key;
+    await AsyncStorage.setItem(STORAGE_KEY_LAST_ALERTED, key);
+  } catch (_) {}
 }
 
 /**
@@ -120,6 +145,8 @@ export async function setAzanAlertOffset(minutes) {
  * Play Azan voice audio (auto-stops strictly at 30 seconds)
  */
 export async function playAzanSound() {
+  if (isPlaybackStarting) return true;
+  isPlaybackStarting = true;
   try {
     await stopAzanSound();
     await configureAudio();
@@ -134,8 +161,15 @@ export async function playAzanSound() {
     }
 
     const audioSource = require('../../assets/azan.mp3');
-    const player = audio.createAudioPlayer(audioSource);
+    const player = audio.createAudioPlayer(audioSource, {
+      updateInterval: 250,
+      keepAudioSessionActive: true,
+    });
     currentPlayer = player;
+    try {
+      player.muted = false;
+      player.volume = 1.0;
+    } catch (_) {}
 
     if (player && typeof player.addListener === 'function') {
       currentSubscription = player.addListener('playbackStatusUpdate', (status) => {
@@ -180,6 +214,8 @@ export async function playAzanSound() {
     playbackRemainingSeconds = 0;
     notifyListeners();
     return false;
+  } finally {
+    isPlaybackStarting = false;
   }
 }
 
@@ -311,7 +347,7 @@ export async function checkAndTriggerEarliestAzan(masjidsList = [], onTrigger = 
   const now = new Date();
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
   const currentDay = now.getDay();
-  const todayDateStr = now.toISOString().slice(0, 10);
+  const todayDateStr = getLocalDateKey(now);
 
   const prayers = [
     { name: 'Fajr', key: 'fajr' },
@@ -367,17 +403,24 @@ export async function checkAndTriggerEarliestAzan(masjidsList = [], onTrigger = 
   const isTimeForAlert = currentMinutes >= alertMinutes && currentMinutes <= earliestPrayer.targetMins;
 
   if (isTimeForAlert) {
+    if (lastMemoryAlertKey === alertUniqueKey) {
+      return null;
+    }
     // Check if already dismissed today
     const lastAlertedKey = await AsyncStorage.getItem(STORAGE_KEY_LAST_ALERTED);
     if (lastAlertedKey === alertUniqueKey) {
+      lastMemoryAlertKey = alertUniqueKey;
       return null; // Already dismissed / triggered for this prayer today
     }
 
     // Mark as alerted so it never triggers repeatedly ("ek baar off kar diya to band ho jana wo")
+    lastMemoryAlertKey = alertUniqueKey;
     await AsyncStorage.setItem(STORAGE_KEY_LAST_ALERTED, alertUniqueKey);
 
-    // Play Azan voice
-    await playAzanSound();
+    // Play Azan voice if not already started by notification listener
+    if (!isAudioPlaying && !isPlaybackStarting) {
+      await playAzanSound();
+    }
 
     const alertData = {
       prayerName: earliestPrayer.prayerName,
