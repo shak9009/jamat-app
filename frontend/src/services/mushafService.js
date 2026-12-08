@@ -41,11 +41,23 @@ export function hasCachedMushaf15Page(pageNumber) {
 
 async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try {
+        controller?.abort?.();
+      } catch (_) {}
+      reject(new Error(`Request timed out (${timeoutMs}ms)`));
+    }, timeoutMs);
+  });
+
   try {
-    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const fetchPromise = (async () => {
+      const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    })();
+    return await Promise.race([fetchPromise, timeoutPromise]);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -201,10 +213,12 @@ export async function fetchMushaf15Page(pageNumber, options = {}) {
 /**
  * Fetches all words for a Juz (1..30) or Surah (1..114) and builds 13-line Indo-Pak Mushaf pages.
  */
-export async function fetchJuzWordsFor13Line(juzNumber) {
+export async function fetchJuzWordsFor13Line(juzNumber, onBatchLoaded = null) {
   const juz = Math.max(1, Math.min(30, parseInt(juzNumber, 10) || 1));
   if (MEMORY_13_JUZ_CACHE.has(juz)) {
-    return MEMORY_13_JUZ_CACHE.get(juz);
+    const cachedPages = MEMORY_13_JUZ_CACHE.get(juz);
+    onBatchLoaded?.(cachedPages);
+    return cachedPages;
   }
 
   const cacheKey = `quran_juz_${juz}_indopak_words_v2`;
@@ -212,22 +226,32 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
   let allVerses = null;
   try {
     const cached = await getFileCacheItem(cacheKey);
-    if (cached) allVerses = JSON.parse(cached);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) allVerses = parsed;
+    }
   } catch (_) {}
 
   if (!allVerses) {
+    const CHUNK_SIZE = 50;
     const firstJson = await fetchJsonWithTimeout(
-      `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=1`
+      `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=${CHUNK_SIZE}&page=1`
     );
     const collected = Array.isArray(firstJson?.verses) ? [...firstJson.verses] : [];
     const totalPages = firstJson?.pagination?.total_pages || 1;
+
+    if (collected.length > 0 && typeof onBatchLoaded === 'function') {
+      const initialBuilt = build13LinePagesFromVerses(collected);
+      if (initialBuilt.length > 0) onBatchLoaded(initialBuilt);
+    }
+
     if (totalPages > 1) {
       const restPromises = [];
       for (let page = 2; page <= totalPages; page += 1) {
         restPromises.push(
           fetchJsonWithTimeout(
-            `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
-          )
+            `https://api.quran.com/api/v4/verses/by_juz/${juz}?words=true&word_fields=text_indopak,text_uthmani&per_page=${CHUNK_SIZE}&page=${page}`
+          ).catch(() => null)
         );
       }
       const restResults = await Promise.all(restPromises);
@@ -236,14 +260,15 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
       }
     }
     allVerses = collected;
-    try {
-      await setFileCacheItem(cacheKey, JSON.stringify(allVerses));
-    } catch (_) {}
+    if (allVerses.length > 0) {
+      setFileCacheItem(cacheKey, JSON.stringify(allVerses)).catch(() => {});
+    }
   }
 
   const built = build13LinePagesFromVerses(allVerses);
   if (built.length > 0) {
     MEMORY_13_JUZ_CACHE.set(juz, built);
+    onBatchLoaded?.(built);
   }
   return built;
 }
@@ -251,29 +276,39 @@ export async function fetchJuzWordsFor13Line(juzNumber) {
 /**
  * Fetches Indo-Pak & Uthmani words with Roman English for a single Surah (1..114) for 13-Line Mushaf view.
  */
-export async function fetchSurahWordsFor13Line(surahNumber) {
+export async function fetchSurahWordsFor13Line(surahNumber, onBatchLoaded = null) {
   const s = Math.max(1, Math.min(114, parseInt(surahNumber, 10) || 1));
   const cacheKey = `quran_surah_${s}_indopak_words_v2`;
 
   let allVerses = null;
   try {
     const cached = await getFileCacheItem(cacheKey);
-    if (cached) allVerses = JSON.parse(cached);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) allVerses = parsed;
+    }
   } catch (_) {}
 
   if (!allVerses) {
+    const CHUNK_SIZE = 50;
     const firstJson = await fetchJsonWithTimeout(
-      `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=1`
+      `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=${CHUNK_SIZE}&page=1`
     );
     const collected = Array.isArray(firstJson?.verses) ? [...firstJson.verses] : [];
     const totalPages = firstJson?.pagination?.total_pages || 1;
+
+    if (collected.length > 0 && typeof onBatchLoaded === 'function') {
+      const initialBuilt = build13LinePagesFromVerses(collected);
+      if (initialBuilt.length > 0) onBatchLoaded(initialBuilt);
+    }
+
     if (totalPages > 1) {
       const restPromises = [];
       for (let page = 2; page <= totalPages; page += 1) {
         restPromises.push(
           fetchJsonWithTimeout(
-            `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=150&page=${page}`
-          )
+            `https://api.quran.com/api/v4/verses/by_chapter/${s}?words=true&word_fields=text_indopak,text_uthmani&per_page=${CHUNK_SIZE}&page=${page}`
+          ).catch(() => null)
         );
       }
       const restResults = await Promise.all(restPromises);
@@ -282,12 +317,14 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
       }
     }
     allVerses = collected;
-    try {
-      await setFileCacheItem(cacheKey, JSON.stringify(allVerses));
-    } catch (_) {}
+    if (allVerses.length > 0) {
+      setFileCacheItem(cacheKey, JSON.stringify(allVerses)).catch(() => {});
+    }
   }
 
-  return build13LinePagesFromVerses(allVerses);
+  const built = build13LinePagesFromVerses(allVerses);
+  onBatchLoaded?.(built);
+  return built;
 }
 
 /**

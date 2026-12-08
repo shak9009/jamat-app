@@ -96,6 +96,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [surahData, setSurahData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [fullSurahVisibleCount, setFullSurahVisibleCount] = useState(25);
   const [showAllFullTranslations, setShowAllFullTranslations] = useState(false);
   const [viewMode, setViewMode] = useState(initialViewMode); // 'fullSurah' | 'ayahs' | '15line' | '13line'
   const [isImmersiveFullPage, setIsImmersiveFullPage] = useState(false);
@@ -120,6 +121,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [selectedAyahAction, setSelectedAyahAction] = useState(null);
   const [tafseerTarget, setTafseerTarget] = useState(null);
   const mushafLoadIdRef = useRef(0);
+  const surahLoadIdRef = useRef(0);
   const [tappedWordData, setTappedWordData] = useState(null);
   const [loadingWordMeaning, setLoadingWordMeaning] = useState(false);
   const [selectedWordKey, setSelectedWordKey] = useState(null);
@@ -479,7 +481,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
     } else if (targetMode === '13line' && mushaf13Pages.length === 0) {
       setLoadingMushaf(true);
       try {
-        const pages = await fetchSurahWordsFor13Line(surahNumber);
+        const pages = await fetchSurahWordsFor13Line(surahNumber, (partialPages) => {
+          if (mushafLoadIdRef.current !== loadId) return;
+          setMushaf13Pages(partialPages);
+          setLoadingMushaf(false);
+        });
         if (mushafLoadIdRef.current === loadId) {
           setMushaf13Pages(pages);
         }
@@ -597,24 +603,39 @@ function SurahDetailScreenComponent({ route, navigation }) {
   };
 
   const loadSurah = async (savedIdsPromise = null) => {
+    const loadId = surahLoadIdRef.current + 1;
+    surahLoadIdRef.current = loadId;
     setLoading(true);
     setLoadError(false);
+    setFullSurahVisibleCount(25);
     setShowAllFullTranslations(false);
+
+    // Hard failsafe timer so Surah open can never get stuck spinning indefinitely
+    const failsafeTimer = setTimeout(() => {
+      if (surahLoadIdRef.current === loadId && !surahDataRef.current?.ayahs?.length) {
+        setLoadError(true);
+        setLoading(false);
+      }
+    }, 10500);
+
     try {
       // Load base Arabic + English immediately without blocking on AsyncStorage first
       const baseData = await fetchSurahDetails(surahNumber, DEFAULT_TRANSLATIONS);
+      if (surahLoadIdRef.current !== loadId) return;
+      clearTimeout(failsafeTimer);
       setSurahData(baseData);
       surahDataRef.current = baseData;
       setLoading(false);
 
       const resolvedIds = savedIdsPromise ? await savedIdsPromise : selectedTranslations;
+      if (surahLoadIdRef.current !== loadId) return;
       const extraIds = Array.from(new Set(resolvedIds || [])).filter(
         (id) => id && id !== 'en.sahih'
       );
       if (extraIds.length > 0 && baseData?.ayahs) {
         fetchSurahTranslations(surahNumber, extraIds)
           .then((extraMap) => {
-            if (!extraMap || !Object.keys(extraMap).length) return;
+            if (surahLoadIdRef.current !== loadId || !extraMap || !Object.keys(extraMap).length) return;
             setSurahData((prev) => {
               if (!prev?.ayahs) return prev;
               const merged = {
@@ -639,6 +660,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
           .catch(() => { });
       }
     } catch (err) {
+      clearTimeout(failsafeTimer);
+      if (surahLoadIdRef.current !== loadId) return;
       setLoadError(true);
       setLoading(false);
       Toast.show({
@@ -1959,6 +1982,20 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   isImmersiveFullPage && styles.fullSurahScrollImmersive,
                 ]}
                 showsVerticalScrollIndicator={false}
+                scrollEventThrottle={120}
+                onScroll={(e) => {
+                  const totalAyahs = surahData?.ayahs?.length || 0;
+                  if (fullSurahVisibleCount >= totalAyahs) return;
+                  const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent || {};
+                  if (
+                    layoutMeasurement &&
+                    contentOffset &&
+                    contentSize &&
+                    layoutMeasurement.height + contentOffset.y >= contentSize.height - 520
+                  ) {
+                    setFullSurahVisibleCount((c) => Math.min(totalAyahs, c + 25));
+                  }
+                }}
               >
                 {!isImmersiveFullPage && renderSurahHeader()}
 
@@ -2049,7 +2086,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                       },
                     ]}
                   >
-                    {(surahData?.ayahs || []).map((ayah) => {
+                    {(surahData?.ayahs || []).slice(0, fullSurahVisibleCount).map((ayah) => {
                       const cleanText = cleanAyahText(ayah.text, surahNumber, ayah.numberInSurah);
                       const isAyahActive = playingAyahNumber === ayah.numberInSurah;
                       const isAyahPlaying = isAyahActive && audioStatus.isPlaying;
@@ -2139,6 +2176,22 @@ function SurahDetailScreenComponent({ route, navigation }) {
                       );
                     })}
                   </Text>
+
+                  {(surahData?.ayahs?.length || 0) > fullSurahVisibleCount && (
+                    <TouchableOpacity
+                      onPress={() =>
+                        setFullSurahVisibleCount((c) =>
+                          Math.min(surahData.ayahs.length, c + 35)
+                        )
+                      }
+                      style={[styles.showMoreTransBtn, { marginTop: 12 }]}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.showMoreTransBtnText}>
+                        Load More Ayahs (Showing {Math.min(fullSurahVisibleCount, surahData.ayahs.length)} of {surahData.ayahs.length})
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Complete Translation Section */}

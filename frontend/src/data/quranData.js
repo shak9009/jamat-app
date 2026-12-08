@@ -8,11 +8,23 @@ import { sanitizeQuranText } from '../utils/quranText';
 
 async function fetchJsonWithTimeout(url, timeoutMs = 7500) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try {
+        controller?.abort?.();
+      } catch (_) {}
+      reject(new Error(`Request timed out (${timeoutMs}ms)`));
+    }, timeoutMs);
+  });
+
   try {
-    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
+    const fetchPromise = (async () => {
+      const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
+    })();
+    return await Promise.race([fetchPromise, timeoutPromise]);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -399,7 +411,10 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
     try {
       const cached = await getFileCacheItem(cacheKey);
       if (cached) {
-        baseSurah = JSON.parse(cached);
+        const parsed = JSON.parse(cached);
+        if (parsed && Array.isArray(parsed.ayahs) && parsed.ayahs.length > 0) {
+          baseSurah = parsed;
+        }
       }
     } catch (_) {}
 
@@ -437,18 +452,29 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
       };
 
       const fetchFallback = async () => {
-        const quranComJson = await fetchJsonWithTimeout(
-          `https://api.quran.com/api/v4/verses/by_chapter/${surahNumber}?translations=131&fields=text_uthmani&per_page=300`,
-          7500
-        );
-        const verses = quranComJson?.verses || [];
+        const [araJson, enJson] = await Promise.all([
+          fetchJsonWithTimeout(
+            `https://api.quran.com/api/v4/quran/verses/uthmani?chapter_number=${surahNumber}`,
+            7500
+          ),
+          fetchJsonWithTimeout(
+            `https://api.quran.com/api/v4/quran/translations/20?chapter_number=${surahNumber}`,
+            7500
+          ).catch(() => null),
+        ]);
+        const verses = araJson?.verses || [];
         if (!verses.length) throw new Error('Fallback Surah API returned empty verses');
+        const transList = enJson?.translations || [];
         const surahMeta = SURAHS_LIST.find((s) => s.number === Number(surahNumber));
-        const ayahs = verses.map((v) => {
-          const numInSurah = v.verse_number || parseInt(String(v.verse_key || '').split(':')[1], 10) || 1;
+        const ayahs = verses.map((v, idx) => {
+          const numInSurah = parseInt(String(v.verse_key || '').split(':')[1], 10) || idx + 1;
           const cleanedText = cleanAyahText(v.text_uthmani || '', surahNumber, numInSurah);
-          const enRaw = v.translations?.[0]?.text || '';
-          const enText = enRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+          const enRaw = transList[idx]?.text || '';
+          const enText = enRaw
+            .replace(/<sup[^>]*>.*?<\/sup>/gi, '')
+            .replace(/<[^>]+>/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
           return {
             number: v.id || numInSurah,
             numberInSurah: numInSurah,
@@ -470,9 +496,7 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
 
       try {
         baseSurah = await raceFirstFulfilled([fetchPrimary(), fetchFallback()]);
-        try {
-          await setFileCacheItem(cacheKey, JSON.stringify(baseSurah));
-        } catch (_) {}
+        setFileCacheItem(cacheKey, JSON.stringify(baseSurah)).catch(() => {});
       } catch (err) {
         // Emergency offline fallback from cached Mushaf word pack if available
         try {

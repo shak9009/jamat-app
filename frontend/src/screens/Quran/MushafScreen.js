@@ -265,13 +265,26 @@ function MushafScreenComponent({ route, navigation }) {
 
   const load13LineJuz = async (targetJuz) => {
     setLoading(true);
+    let settled = false;
     try {
-      const pages = await fetchJuzWordsFor13Line(targetJuz);
+      const pages = await fetchJuzWordsFor13Line(targetJuz, (partialPages) => {
+        if (!Array.isArray(partialPages) || partialPages.length === 0) return;
+        setJuz13Pages(partialPages);
+        if (!settled) {
+          settled = true;
+          setLoading(false);
+          if (jumpToLast13PageRef.current) {
+            setJuz13PageIndex(Math.max(0, partialPages.length - 1));
+          } else {
+            setJuz13PageIndex(0);
+          }
+        }
+      });
       setJuz13Pages(pages);
       if (jumpToLast13PageRef.current) {
         setJuz13PageIndex(Math.max(0, pages.length - 1));
         jumpToLast13PageRef.current = false;
-      } else {
+      } else if (!settled) {
         setJuz13PageIndex(0);
       }
     } catch (_) {
