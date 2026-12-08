@@ -83,7 +83,7 @@ export default StyleSheet.create({
     borderWidth: 1,
     borderColor: '#d9ccb2',
     borderRadius: 6,
-    paddingHorizontal: 5,
+    paddingHorizontal: 3,
     paddingVertical: 1,
     backgroundColor: '#fffef9',
   },
@@ -132,7 +132,7 @@ export default StyleSheet.create({
     width: '100%',
     justifyContent: 'center',
     paddingVertical: 0.5,
-    paddingHorizontal: 2,
+    paddingHorizontal: 1,
     overflow: 'visible',
   },
   justifiedLineContainer: {
@@ -152,7 +152,7 @@ export default StyleSheet.create({
     color: '#111827',
     includeFontPadding: true,
     paddingVertical: 3,
-    paddingHorizontal: 3,
+    paddingHorizontal: 1,
   },
   romanLineText: {
     width: '100%',

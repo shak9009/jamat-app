@@ -1,6 +1,152 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getFileCacheItem, setOfflineDataItem } from './fileCacheService';
+import { quranAudioService } from './quranAudioService';
 
 const MEMORY_AYAH_WORDS_CACHE = new Map();
+export const WORD_AUTO_VOICE_STORAGE_KEY = 'quran_word_auto_voice_v1';
+
+let activeVoiceSeqId = 0;
+let activeVoiceUnsub = null;
+const voiceStateListeners = new Set();
+let currentVoiceState = { mode: null, playing: false, loading: false };
+
+function setVoiceState(next) {
+  currentVoiceState = next;
+  voiceStateListeners.forEach((cb) => {
+    try {
+      cb(currentVoiceState);
+    } catch (_) {}
+  });
+}
+
+export function subscribeWordVoiceState(cb) {
+  voiceStateListeners.add(cb);
+  try {
+    cb(currentVoiceState);
+  } catch (_) {}
+  return () => voiceStateListeners.delete(cb);
+}
+
+export function stopWordVoice() {
+  activeVoiceSeqId += 1;
+  if (typeof activeVoiceUnsub === 'function') {
+    try {
+      activeVoiceUnsub();
+    } catch (_) {}
+    activeVoiceUnsub = null;
+  }
+  setVoiceState({ mode: null, playing: false, loading: false });
+}
+
+export async function getWordAutoVoiceEnabled() {
+  try {
+    const val = await AsyncStorage.getItem(WORD_AUTO_VOICE_STORAGE_KEY);
+    return val === null ? true : val === 'true';
+  } catch (_) {
+    return true;
+  }
+}
+
+export async function setWordAutoVoiceEnabled(enabled) {
+  try {
+    await AsyncStorage.setItem(WORD_AUTO_VOICE_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch (_) {}
+  return Boolean(enabled);
+}
+
+function cleanTextForSpeech(text) {
+  return String(text || '')
+    .replace(/\(([^)]*)\)/g, ' $1 ')
+    .replace(/\[([^\]]*)\]/g, ' $1 ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function getTranslationTtsUrl(text, lang = 'en') {
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) return null;
+  return `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
+    cleaned.slice(0, 190)
+  )}&tl=${encodeURIComponent(lang)}&client=tw-ob`;
+}
+
+export function getAyahEnglishAudioUrl(surahNumber, ayahNumber) {
+  const s = String(parseInt(surahNumber, 10) || 1).padStart(3, '0');
+  const a = String(parseInt(ayahNumber, 10) || 1).padStart(3, '0');
+  return `https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/${s}${a}.mp3`;
+}
+
+export async function playWordVoice({ wordData, mode = 'auto' }) {
+  if (!wordData) return;
+
+  stopWordVoice();
+  const seqId = activeVoiceSeqId;
+
+  const wordUrl = wordData.audioUrl || getTranslationTtsUrl(wordData.arabic, 'ar');
+  const englishUrl = getTranslationTtsUrl(wordData.english, 'en');
+  const romanUrl = getTranslationTtsUrl(wordData.transliteration, 'en');
+  const urduUrl = getTranslationTtsUrl(wordData.urdu, 'ur');
+
+  const steps = [];
+  if (mode === 'word') {
+    if (wordUrl) steps.push({ url: wordUrl, label: 'word' });
+  } else if (mode === 'english') {
+    if (englishUrl) steps.push({ url: englishUrl, label: 'english' });
+  } else if (mode === 'roman') {
+    if (romanUrl) steps.push({ url: romanUrl, label: 'roman' });
+    else if (englishUrl) steps.push({ url: englishUrl, label: 'english' });
+  } else if (mode === 'urdu') {
+    if (urduUrl) steps.push({ url: urduUrl, label: 'urdu' });
+  } else {
+    // 'auto': speak Arabic word pronunciation followed by English meaning (or Roman fallback)
+    if (wordUrl) steps.push({ url: wordUrl, label: 'word' });
+    if (englishUrl) steps.push({ url: englishUrl, label: 'english' });
+    else if (romanUrl) steps.push({ url: romanUrl, label: 'roman' });
+  }
+
+  if (steps.length === 0) return;
+
+  let stepIndex = 0;
+
+  const playStep = async (idx) => {
+    if (activeVoiceSeqId !== seqId || idx >= steps.length) {
+      if (activeVoiceSeqId === seqId) stopWordVoice();
+      return;
+    }
+    const step = steps[idx];
+    setVoiceState({ mode: step.label, playing: false, loading: true });
+    await quranAudioService.play(step.url, {
+      type: 'word_voice',
+      wordSeqId: seqId,
+      wordStep: idx,
+      voiceMode: step.label,
+      surahNumber: wordData.surahNumber,
+      ayahNumber: wordData.ayahNumber,
+    });
+  };
+
+  activeVoiceUnsub = quranAudioService.subscribeStatus((status) => {
+    if (activeVoiceSeqId !== seqId) return;
+    if (!status || status.metadata?.type !== 'word_voice' || status.metadata?.wordSeqId !== seqId) {
+      return;
+    }
+    setVoiceState({
+      mode: status.metadata?.voiceMode || steps[stepIndex]?.label || null,
+      playing: Boolean(status.isPlaying),
+      loading: Boolean(status.isBuffering),
+    });
+    if (status.isEnded) {
+      stepIndex += 1;
+      if (stepIndex < steps.length) {
+        playStep(stepIndex);
+      } else {
+        stopWordVoice();
+      }
+    }
+  });
+
+  await playStep(0);
+}
 
 function normalizeArabicWord(str) {
   return String(str || '')
@@ -35,7 +181,7 @@ export async function fetchAyahWordTranslations(surahNumber, ayahNumber) {
     return MEMORY_AYAH_WORDS_CACHE.get(memKey);
   }
 
-  const cacheKey = `quran_wbw_ayah_${s}_${a}_v1`;
+  const cacheKey = `quran_wbw_ayah_${s}_${a}_v2`;
   try {
     const cached = await getFileCacheItem(cacheKey);
     if (cached) {
@@ -68,6 +214,12 @@ export async function fetchAyahWordTranslations(surahNumber, ayahNumber) {
   for (let i = 0; i < maxLen; i += 1) {
     const ew = enFiltered[i] || {};
     const uw = urFiltered[i] || {};
+    const rawAudioUrl = ew.audio_url || uw.audio_url || '';
+    const fullAudioUrl = rawAudioUrl
+      ? rawAudioUrl.startsWith('http')
+        ? rawAudioUrl
+        : `https://audio.qurancdn.com/${rawAudioUrl.replace(/^\/+/, '')}`
+      : null;
     words.push({
       position: ew.position || uw.position || i + 1,
       arabic: ew.text_indopak || ew.text_uthmani || ew.text || uw.text || '',
@@ -77,6 +229,7 @@ export async function fetchAyahWordTranslations(surahNumber, ayahNumber) {
       english: String(ew.translation?.text || '').trim(),
       urdu: String(uw.translation?.text || '').trim(),
       transliteration: String(ew.transliteration?.text || uw.transliteration?.text || '').trim(),
+      audioUrl: fullAudioUrl,
     });
   }
 

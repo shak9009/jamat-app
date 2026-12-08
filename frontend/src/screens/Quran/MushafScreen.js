@@ -65,7 +65,14 @@ import QuranSettingsModal from '../../components/QuranSettingsModal';
 import TafseerModal from '../../components/TafseerModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import WordTranslationBanner from '../../components/WordTranslationBanner';
-import { lookupTappedWordMeaning } from '../../services/wordTranslationService';
+import {
+  lookupTappedWordMeaning,
+  playWordVoice,
+  stopWordVoice,
+  getWordAutoVoiceEnabled,
+  setWordAutoVoiceEnabled,
+  getAyahEnglishAudioUrl,
+} from '../../services/wordTranslationService';
 import PinchZoomView from '../../components/PinchZoomView';
 import SwipePageView from '../../components/SwipePageView';
 import ErrorBoundary from '../../components/ErrorBoundary';
@@ -114,6 +121,8 @@ function MushafScreenComponent({ route, navigation }) {
   const [tappedWordData, setTappedWordData] = useState(null);
   const [loadingWordMeaning, setLoadingWordMeaning] = useState(false);
   const [selectedWordKey, setSelectedWordKey] = useState(null);
+  const [autoWordVoice, setAutoWordVoice] = useState(true);
+  const autoWordVoiceRef = useRef(true);
   const wordLookupIdRef = useRef(0);
   const [activeAyahKey, setActiveAyahKey] = useState(null);
   const [selectedAyahAction, setSelectedAyahAction] = useState(null);
@@ -135,7 +144,7 @@ function MushafScreenComponent({ route, navigation }) {
 
     const unsubscribeAudio = quranAudioService.subscribeStatus((status) => {
       if (!status || typeof status !== 'object') return;
-      if (status.metadata?.type === 'tafseer') return;
+      if (status.metadata?.type === 'tafseer' || status.metadata?.type === 'word_voice') return;
       setMushafAudioStatus(status);
       if (status.isEnded) {
         const activeTarget = mushafPlayTargetRef.current;
@@ -165,6 +174,7 @@ function MushafScreenComponent({ route, navigation }) {
     return () => {
       if (typeof unsubscribeFocus === 'function') unsubscribeFocus();
       if (typeof unsubscribeAudio === 'function') unsubscribeAudio();
+      stopWordVoice();
       quranAudioService.stop();
     };
   }, []);
@@ -206,7 +216,10 @@ function MushafScreenComponent({ route, navigation }) {
       if (rom !== null) setShowRomanEnglish(rom === 'true');
       const rate = await quranAudioService.loadSavedPlaybackRate();
       setPlaybackRate(rate);
-    } catch (_) {}
+      const wordVoicePref = await getWordAutoVoiceEnabled();
+      setAutoWordVoice(wordVoicePref);
+      autoWordVoiceRef.current = wordVoicePref;
+    } catch (_) { }
   };
 
   const updateScriptType = async (nextScript) => {
@@ -216,14 +229,14 @@ function MushafScreenComponent({ route, navigation }) {
     try {
       await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, nextScript);
       await AsyncStorage.setItem('quran_arabic_font_family', nextFont);
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const updateShowRomanEnglish = async (nextVal) => {
     setShowRomanEnglish(Boolean(nextVal));
     try {
       await AsyncStorage.setItem(ROMAN_ENGLISH_STORAGE_KEY, nextVal ? 'true' : 'false');
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const load15LinePage = async (targetPage) => {
@@ -347,17 +360,23 @@ function MushafScreenComponent({ route, navigation }) {
 
       if (wordLookupIdRef.current !== lookupId) return;
       setLoadingWordMeaning(false);
-      setTappedWordData((prev) => ({
-        ...(prev || {}),
+      const resolvedData = {
         surahNumber: sNum,
         ayahNumber: aNum,
         surahName: sName,
         arabic: arabicWord || meaning.arabic || '',
-        transliteration: meaning.transliteration || prev?.transliteration || '',
+        transliteration: meaning.transliteration || token.roman || '',
         english: meaning.english || '',
         urdu: meaning.urdu || '',
+        audioUrl: meaning.audioUrl || null,
         offlineUnavailable: Boolean(meaning.offlineUnavailable),
-      }));
+      };
+      setTappedWordData(resolvedData);
+      if (autoWordVoiceRef.current && !resolvedData.offlineUnavailable) {
+        mushafPlayTargetRef.current = null;
+        setActiveAyahKey(null);
+        playWordVoice({ wordData: resolvedData, mode: 'auto' }).catch(() => {});
+      }
       return;
     }
 
@@ -478,8 +497,8 @@ function MushafScreenComponent({ route, navigation }) {
     mushafMode === '15'
       ? page15Data
       : current13Page
-      ? { ...current13Page, juzNumber: juz13 }
-      : null;
+        ? { ...current13Page, juzNumber: juz13 }
+        : null;
 
   const activePageFirstToken =
     activePageObj?.lines?.[0]?.tokens?.[0] ||
@@ -638,14 +657,58 @@ function MushafScreenComponent({ route, navigation }) {
         wordData={tappedWordData}
         loading={loadingWordMeaning}
         arabicFontFamily={selectedFont}
-        onClose={() => {
-          setTappedWordData(null);
-          setSelectedWordKey(null);
-          setLoadingWordMeaning(false);
+        autoVoice={autoWordVoice}
+        onToggleAutoVoice={async () => {
+          const next = !autoWordVoiceRef.current;
+          autoWordVoiceRef.current = next;
+          setAutoWordVoice(next);
+          await setWordAutoVoiceEnabled(next);
+          if (!next) {
+            stopWordVoice();
+            quranAudioService.stop();
+          }
+        }}
+        onPlayWordVoice={() => {
+          if (!tappedWordData) return;
+          mushafPlayTargetRef.current = null;
+          setActiveAyahKey(null);
+          playWordVoice({ wordData: tappedWordData, mode: 'word' }).catch(() => {});
+        }}
+        onPlayEnglishVoice={() => {
+          if (!tappedWordData) return;
+          mushafPlayTargetRef.current = null;
+          setActiveAyahKey(null);
+          playWordVoice({ wordData: tappedWordData, mode: 'english' }).catch(() => {});
+        }}
+        onPlayRomanVoice={() => {
+          if (!tappedWordData) return;
+          mushafPlayTargetRef.current = null;
+          setActiveAyahKey(null);
+          playWordVoice({ wordData: tappedWordData, mode: 'roman' }).catch(() => {});
         }}
         onPlayAyah={() => {
           if (!tappedWordData) return;
+          stopWordVoice();
           playAyahByNumber(tappedWordData.surahNumber, tappedWordData.ayahNumber);
+        }}
+        onPlayAyahEnglish={() => {
+          if (!tappedWordData) return;
+          stopWordVoice();
+          const sNum = Number(tappedWordData.surahNumber);
+          const aNum = Number(tappedWordData.ayahNumber);
+          setActiveAyahKey(`${sNum}:${aNum}`);
+          mushafPlayTargetRef.current = {
+            surahNum: sNum,
+            surahName: tappedWordData.surahName,
+            ayahNum: aNum,
+            phase: 'english',
+          };
+          quranAudioService.play(getAyahEnglishAudioUrl(sNum, aNum), {
+            surahNumber: sNum,
+            surahName: tappedWordData.surahName,
+            ayahNumber: aNum,
+            reciter: 'Sahih Intl (English)',
+          });
         }}
         onOpenTafseer={() => {
           if (!tappedWordData) return;
@@ -653,6 +716,12 @@ function MushafScreenComponent({ route, navigation }) {
             surahNumber: tappedWordData.surahNumber,
             ayahNumber: tappedWordData.ayahNumber,
           });
+        }}
+        onClose={() => {
+          stopWordVoice();
+          setTappedWordData(null);
+          setSelectedWordKey(null);
+          setLoadingWordMeaning(false);
         }}
       />
 
@@ -727,7 +796,7 @@ function MushafScreenComponent({ route, navigation }) {
               setArabicFontSize(val);
               try {
                 await AsyncStorage.setItem('quran_arabic_font_size', String(val));
-              } catch (_) {}
+              } catch (_) { }
             }}
           >
             <SwipePageView
@@ -741,15 +810,15 @@ function MushafScreenComponent({ route, navigation }) {
                 mushafMode === '15'
                   ? `Page ${Math.max(1, page15 - 1)}`
                   : juz13PageIndex > 0
-                  ? `Page ${juz13PageIndex}`
-                  : `Para ${Math.max(1, juz13 - 1)}`
+                    ? `Page ${juz13PageIndex}`
+                    : `Para ${Math.max(1, juz13 - 1)}`
               }
               nextLabel={
                 mushafMode === '15'
                   ? `Page ${Math.min(TOTAL_15LINE_PAGES, page15 + 1)}`
                   : juz13PageIndex + 1 < juz13Pages.length
-                  ? `Page ${juz13PageIndex + 2}`
-                  : `Para ${Math.min(30, juz13 + 1)}`
+                    ? `Page ${juz13PageIndex + 2}`
+                    : `Para ${Math.min(30, juz13 + 1)}`
               }
               disabled={isPinching || loading}
             >
@@ -798,8 +867,8 @@ function MushafScreenComponent({ route, navigation }) {
               {mushafAudioStatus.isBuffering
                 ? 'Loading audio...'
                 : mushafAudioStatus.isPlaying
-                ? `Reciting • ${mushafAudioStatus?.metadata?.reciter || 'Quran'}`
-                : 'Paused'}
+                  ? `Reciting • ${mushafAudioStatus?.metadata?.reciter || 'Quran'}`
+                  : 'Paused'}
             </Text>
           </View>
 
@@ -1152,14 +1221,14 @@ function MushafScreenComponent({ route, navigation }) {
           setArabicFontSize(val);
           try {
             await AsyncStorage.setItem('quran_arabic_font_size', String(val));
-          } catch (_) {}
+          } catch (_) { }
         }}
         selectedFont={selectedFont}
         onUpdateFont={async (fontFamily) => {
           setSelectedFont(fontFamily);
           try {
             await AsyncStorage.setItem('quran_arabic_font_family', fontFamily);
-          } catch (_) {}
+          } catch (_) { }
         }}
         scriptType={scriptType}
         onUpdateScriptType={updateScriptType}
@@ -1170,14 +1239,14 @@ function MushafScreenComponent({ route, navigation }) {
           setSurahFontStyle(fontId);
           try {
             await AsyncStorage.setItem(SURAH_CALLIGRAPHY_STORAGE_KEY, fontId);
-          } catch (_) {}
+          } catch (_) { }
         }}
         selectedReciter={selectedReciter}
         onUpdateReciter={async (recId) => {
           setSelectedReciter(recId);
           try {
             await AsyncStorage.setItem(RECITER_STORAGE_KEY, recId);
-          } catch (_) {}
+          } catch (_) { }
         }}
         playWithTranslation={playWithTranslation}
         onUpdatePlayWithTranslation={async (nextVal) => {
@@ -1186,7 +1255,7 @@ function MushafScreenComponent({ route, navigation }) {
           playWithTranslationRef.current = enabled;
           try {
             await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, enabled ? 'true' : 'false');
-          } catch (_) {}
+          } catch (_) { }
         }}
         playbackRate={playbackRate}
         onUpdatePlaybackRate={async (spd) => {
@@ -1198,7 +1267,7 @@ function MushafScreenComponent({ route, navigation }) {
           setTafseerEdition(ed);
           try {
             await AsyncStorage.setItem(TAFSEER_EDITION_STORAGE_KEY, ed);
-          } catch (_) {}
+          } catch (_) { }
         }}
         showTranslationsSection={false}
       />
@@ -1215,7 +1284,7 @@ function MushafScreenComponent({ route, navigation }) {
           setTafseerEdition(ed);
           try {
             await AsyncStorage.setItem(TAFSEER_EDITION_STORAGE_KEY, ed);
-          } catch (_) {}
+          } catch (_) { }
         }}
         arabicFontFamily={selectedFont}
       />

@@ -17,12 +17,26 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.32, gapFactor: 0.19, endBaseFactor: 0.38 };
+    return { charFactor: 0.38, gapFactor: 0.24, endBaseFactor: 0.42 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.38, gapFactor: 0.21, endBaseFactor: 0.42 };
+    return { charFactor: 0.42, gapFactor: 0.24, endBaseFactor: 0.45 };
   }
-  return { charFactor: 0.42, gapFactor: 0.22, endBaseFactor: 0.44 };
+  return { charFactor: 0.46, gapFactor: 0.25, endBaseFactor: 0.47 };
+}
+
+function measureWeightedArabicWidth(cleanStr) {
+  const base = String(cleanStr || '').replace(
+    /[\u064B-\u065F\u0670\u06D6-\u06ED\u0615\u0640]/g,
+    ''
+  );
+  let weighted = 0;
+  for (const ch of base) {
+    if ('اأإآٱلرزدذوىة'.includes(ch)) weighted += 0.62;
+    else if ('سشصضطظعغث'.includes(ch)) weighted += 1.24;
+    else weighted += 0.96;
+  }
+  return weighted;
 }
 
 function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_QURAN_FONT) {
@@ -35,13 +49,10 @@ function estimateTokenUnits(token, scriptType = 'indopak', fontFamily = DEFAULT_
     normalizeSukun: fontFamily !== 'IndoPak-Nastaleeq',
     normalizeNastaleeq: fontFamily === 'IndoPak-Nastaleeq',
   });
-  const baseLen = clean.replace(
-    /[\u064B-\u065F\u0670\u06D6-\u06ED\u0615]/g,
-    ''
-  ).length;
+  const weightedLen = measureWeightedArabicWidth(clean);
   return token.isEndMarker
-    ? Math.max(1.25, baseLen * endBaseFactor + 0.95)
-    : baseLen * charFactor + gapFactor;
+    ? Math.max(1.35, weightedLen * endBaseFactor + 1.05)
+    : weightedLen * charFactor + gapFactor;
 }
 
 /**
@@ -274,9 +285,66 @@ export default function MushafPageView({
     };
   }, [mode, pageData]);
 
-  // Pre-pack every textBlock into its authentic exact line count (15 lines / 13 lines)
-  const basePackedSegments = useMemo(() => {
-    return segments.map((seg) => {
+  // Base line layout:
+  // - Mode 13 packs every line edge-to-edge greedily so full lines complete before wrapping and ayahs flow seamlessly.
+  // - Mode 15 preserves authentic 15-line boundaries.
+  const { basePackedSegments, pageFitFontSize } = useMemo(() => {
+    const preferredMax = mode === '13' ? 22 : 20;
+    const widthAllowance = Math.max(200, availableWidth - 10);
+
+    if (mode === '13') {
+      const prepared = segments.map((seg) => {
+        if (seg.type !== 'textBlock') return seg;
+        const tokenUnits = seg.tokens.map((t) =>
+          estimateTokenUnits(t, scriptType, effectiveFont)
+        );
+        return { ...seg, tokenUnits };
+      });
+
+      const targetBudgetLines = Math.max(1, originalTextLineCount);
+      let heightLimitFont = preferredMax;
+      if (!showRomanEnglish && minPageHeight > 0) {
+        const chromeHeight =
+          68 + bannerCounts.headers * 64 + bannerCounts.bismillahs * 28;
+        const linesBudgetHeight = Math.max(220, minPageHeight - chromeHeight);
+        const perLineHeight = linesBudgetHeight / targetBudgetLines;
+        const fontHeightRatio =
+          effectiveFont === 'IndoPak-Nastaleeq' ? 2.12 : 2.05;
+        heightLimitFont = Math.floor((perLineHeight - 3) / fontHeightRatio);
+      }
+
+      const startFont = Math.max(13, Math.min(preferredMax, heightLimitFont));
+      let chosenFont = startFont;
+      let chosenPacked = null;
+
+      for (let f = startFont; f >= 13; f -= 1) {
+        const lineCapacity = Math.max(6, widthAllowance / Math.max(12, f));
+        let totalLines = 0;
+        const candidate = prepared.map((seg) => {
+          if (seg.type !== 'textBlock') return seg;
+          const packedLines = packTokensByBudget(seg.tokens, lineCapacity, seg.tokenUnits);
+          totalLines += packedLines.length;
+          return {
+            type: 'textBlock',
+            tokens: seg.tokens,
+            tokenUnits: seg.tokenUnits,
+            lines: packedLines,
+          };
+        });
+        chosenFont = f;
+        chosenPacked = candidate;
+        if (totalLines <= Math.max(targetBudgetLines, 13)) {
+          break;
+        }
+      }
+
+      return {
+        basePackedSegments: chosenPacked || prepared,
+        pageFitFontSize: chosenFont,
+      };
+    }
+
+    const packed15 = segments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
       const tokenUnits = seg.tokens.map((t) =>
         estimateTokenUnits(t, scriptType, effectiveFont)
@@ -293,13 +361,10 @@ export default function MushafPageView({
         ),
       };
     });
-  }, [effectiveFont, scriptType, segments]);
 
-  // Solve font size so all packed lines fit both edge-to-edge horizontally AND 15/13 lines vertically on 1 screen
-  const pageFitFontSize = useMemo(() => {
     let maxUnits = 10;
     let totalVisualLines = 0;
-    for (const seg of basePackedSegments) {
+    for (const seg of packed15) {
       if (seg.type !== 'textBlock') continue;
       for (const ln of seg.lines || []) {
         totalVisualLines += 1;
@@ -307,12 +372,10 @@ export default function MushafPageView({
       }
     }
     const lineCount = Math.max(1, totalVisualLines || originalTextLineCount);
-    const widthFitFont = Math.floor((availableWidth - 14) / Math.max(6, maxUnits));
-    const preferredMax = mode === '13' ? 22 : 20;
+    const widthFitFont = Math.floor((availableWidth - 10) / Math.max(6, maxUnits));
 
     let heightFitFont = preferredMax;
     if (!showRomanEnglish && minPageHeight > 0) {
-      // Reserve space for card frame, header bar, footer bar, and any Surah banners
       const chromeHeight =
         68 + bannerCounts.headers * 64 + bannerCounts.bismillahs * 28;
       const linesBudgetHeight = Math.max(220, minPageHeight - chromeHeight);
@@ -322,19 +385,23 @@ export default function MushafPageView({
       heightFitFont = Math.floor((perLineHeight - 4) / fontHeightRatio);
     }
 
-    return Math.max(
-      12,
-      Math.min(preferredMax, widthFitFont, Math.max(13, heightFitFont))
-    );
+    return {
+      basePackedSegments: packed15,
+      pageFitFontSize: Math.max(
+        12,
+        Math.min(preferredMax, widthFitFont, Math.max(13, heightFitFont))
+      ),
+    };
   }, [
     availableWidth,
     bannerCounts.bismillahs,
     bannerCounts.headers,
-    basePackedSegments,
     effectiveFont,
     minPageHeight,
     mode,
     originalTextLineCount,
+    scriptType,
+    segments,
     showRomanEnglish,
   ]);
 
@@ -355,7 +422,7 @@ export default function MushafPageView({
     if (!isZoomed) return basePackedSegments;
     const zoomCapacityUnits = Math.max(
       4,
-      (availableWidth - 20) / Math.max(11, effectiveBaseFontSize)
+      (availableWidth - 10) / Math.max(11, effectiveBaseFontSize)
     );
     return basePackedSegments.map((seg) => {
       if (seg.type !== 'textBlock') return seg;
@@ -439,9 +506,20 @@ export default function MushafPageView({
 
     const handleUnifiedTextLayout = (e) => {
       if (isZoomedIn) return;
+      const renderedLines = e.nativeEvent?.lines?.length || 1;
+      // Native line count guarantees any overflowing line steps down 1px so words never drop onto a 2nd sub-row
+      if (renderedLines > 1 && effectiveLineFontSize > 11) {
+        const nextSize = Math.max(11, effectiveLineFontSize - 1);
+        setLineFitSizes((prev) =>
+          prev[lineKey] === nextSize ? prev : { ...prev, [lineKey]: nextSize }
+        );
+      }
+    };
+
+    const handleUnifiedBoxLayout = (e) => {
+      if (isZoomedIn) return;
       const contentHeight = e.nativeEvent?.layout?.height || 0;
-      const maxSingleRowHeight = effectiveLineFontSize * (isNastaleeq ? 3.25 : 2.75);
-      // If a unified line wrapped unexpectedly onto 2 rows, step down font size by 1px
+      const maxSingleRowHeight = effectiveLineFontSize * (isNastaleeq ? 2.85 : 2.55);
       if (contentHeight > maxSingleRowHeight && effectiveLineFontSize > 11) {
         const nextSize = Math.max(11, effectiveLineFontSize - 1);
         setLineFitSizes((prev) =>
@@ -454,7 +532,8 @@ export default function MushafPageView({
       <View key={lineKey} style={styles.mushafLineRow}>
         <Text
           allowFontScaling={false}
-          onLayout={handleUnifiedTextLayout}
+          onTextLayout={handleUnifiedTextLayout}
+          onLayout={handleUnifiedBoxLayout}
           style={[
             styles.unifiedLineText,
             {

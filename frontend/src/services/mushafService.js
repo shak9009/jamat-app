@@ -51,9 +51,16 @@ async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
   }
 }
 
-function stripDiacriticsLength(str) {
+function measureWeightedArabicLength(str) {
   if (!str) return 0;
-  return str.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0615]/g, '').length;
+  const base = String(str).replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0615\u0640]/g, '');
+  let total = 0;
+  for (const ch of base) {
+    if ('اأإآٱلرزدذوىة'.includes(ch)) total += 0.62;
+    else if ('سشصضطظعغث'.includes(ch)) total += 1.24;
+    else total += 0.96;
+  }
+  return total;
 }
 
 function parseVerseKey(verseKey) {
@@ -272,18 +279,18 @@ export async function fetchSurahWordsFor13Line(surahNumber) {
  * Packs tokens into balanced horizontal lines (max 13 lines per page, reserving clean lines for Surah headers).
  */
 export function build13LinePagesFromVerses(verses) {
-  const MAX_LINE_CHARS = 54;
+  const MAX_LINE_UNITS = 14.4;
   const LINES_PER_PAGE = 13;
 
   const flatRows = [];
   let currentLineTokens = [];
-  let currentLineChars = 0;
+  let currentLineUnits = 0;
 
   const flushLine = () => {
     if (currentLineTokens.length > 0) {
       flatRows.push({ type: 'text', tokens: currentLineTokens });
       currentLineTokens = [];
-      currentLineChars = 0;
+      currentLineUnits = 0;
     }
   };
 
@@ -306,7 +313,10 @@ export function build13LinePagesFromVerses(verses) {
         stripPua: true,
       });
       if (!isEnd && !textIndopak && !textUthmani) continue;
-      const tokenLen = Math.max(2, stripDiacriticsLength(textIndopak) + 1);
+      const wLen = measureWeightedArabicLength(textIndopak);
+      const tokenUnits = isEnd
+        ? Math.max(1.3, wLen * 0.42 + 0.95)
+        : wLen * 0.38 + 0.24;
 
       const token = {
         surahNumber,
@@ -320,11 +330,11 @@ export function build13LinePagesFromVerses(verses) {
       };
       if (!isEnd) wordIdxInAyah += 1;
 
-      if (currentLineTokens.length > 0 && currentLineChars + tokenLen > MAX_LINE_CHARS) {
+      if (currentLineTokens.length > 0 && currentLineUnits + tokenUnits > MAX_LINE_UNITS) {
         flushLine();
       }
       currentLineTokens.push(token);
-      currentLineChars += tokenLen;
+      currentLineUnits += tokenUnits;
     }
   }
   flushLine();
