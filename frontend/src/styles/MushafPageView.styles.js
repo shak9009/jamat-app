@@ -83,8 +83,8 @@ export default StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#b5924c',
     borderRadius: 4,
-    paddingHorizontal: 3,
-    paddingVertical: 1,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
     backgroundColor: '#fffdf7',
   },
   surahBanner: {
@@ -131,8 +131,8 @@ export default StyleSheet.create({
     borderBottomColor: '#b8a87e',
     width: '100%',
     justifyContent: 'center',
-    paddingVertical: 0.5,
-    paddingHorizontal: 1,
+    paddingVertical: 3.5,
+    paddingHorizontal: 2,
     overflow: 'visible',
   },
   rtlLineClipBox: {
@@ -145,12 +145,12 @@ export default StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     flexWrap: 'nowrap',
+    flexShrink: 0,
   },
   tokenTextNoClip: {
     includeFontPadding: true,
-    paddingHorizontal: 3,
-    marginHorizontal: -3,
-    paddingVertical: 2,
+    paddingHorizontal: 1.5,
+    paddingVertical: 3.5,
   },
   unifiedLineText: {
     width: '100%',
