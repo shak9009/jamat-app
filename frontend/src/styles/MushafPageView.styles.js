@@ -136,36 +136,12 @@ export default StyleSheet.create({
     paddingHorizontal: 1,
     overflow: 'visible',
   },
-  rtlLineClipBox: {
-    width: '100%',
-    flexDirection: 'row-reverse',
-    justifyContent: 'flex-start',
-    paddingHorizontal: 4,
-    overflow: 'visible',
-  },
-  rtlLineInner: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    flexWrap: 'nowrap',
-    flexShrink: 0,
-    overflow: 'visible',
-  },
-  tokenTouchWrap: {
-    overflow: 'visible',
-  },
-  tokenTextNoClip: {
-    includeFontPadding: true,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
   unifiedLineText: {
     width: '100%',
     textAlign: 'right',
     writingDirection: 'rtl',
     color: '#111827',
     includeFontPadding: true,
-    paddingVertical: 3,
-    paddingHorizontal: 1,
   },
   romanLineText: {
     width: '100%',
