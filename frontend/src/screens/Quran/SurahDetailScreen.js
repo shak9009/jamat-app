@@ -1265,8 +1265,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                       ? undefined
                       : Math.round(arabicFontSize * 2.25),
                   includeFontPadding: true,
-                  paddingVertical: Math.max(10, Math.round(arabicFontSize * 0.4)),
-                  paddingHorizontal: Math.max(14, Math.round(arabicFontSize * 0.62)),
+                  paddingVertical: Math.max(6, Math.round(arabicFontSize * 0.24)),
+                  paddingHorizontal: Math.max(10, Math.round(arabicFontSize * 0.45)),
                   fontFamily: selectedFont,
                 },
                 isThisAyahActive && styles.arabicTextActive,
@@ -2080,8 +2080,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                             ? undefined
                             : Math.round((arabicFontSize + 2) * 2.25),
                         includeFontPadding: true,
-                        paddingVertical: Math.max(10, Math.round((arabicFontSize + 2) * 0.4)),
-                        paddingHorizontal: Math.max(14, Math.round((arabicFontSize + 2) * 0.62)),
+                        paddingVertical: Math.max(6, Math.round((arabicFontSize + 2) * 0.24)),
+                        paddingHorizontal: Math.max(10, Math.round((arabicFontSize + 2) * 0.45)),
                         fontFamily: selectedFont,
                       },
                     ]}

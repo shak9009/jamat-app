@@ -17,12 +17,12 @@ import { sanitizeQuranText, isSajdahAyah } from '../utils/quranText';
 
 function getFontUnitFactors(fontFamily) {
   if (fontFamily === 'IndoPak-Nastaleeq') {
-    return { charFactor: 0.44, gapFactor: 0.5, endBaseFactor: 0.52 };
+    return { charFactor: 0.4, gapFactor: 0.28, endBaseFactor: 0.44 };
   }
   if (fontFamily === 'IndoPak-DigitalKhatt') {
-    return { charFactor: 0.45, gapFactor: 0.48, endBaseFactor: 0.52 };
+    return { charFactor: 0.43, gapFactor: 0.28, endBaseFactor: 0.46 };
   }
-  return { charFactor: 0.49, gapFactor: 0.48, endBaseFactor: 0.54 };
+  return { charFactor: 0.47, gapFactor: 0.29, endBaseFactor: 0.48 };
 }
 
 function measureWeightedArabicWidth(cleanStr) {
@@ -466,7 +466,7 @@ export default function MushafPageView({
     const shouldJustify =
       !isFatihahLine &&
       tokens.length >= 4 &&
-      fillRatio >= 0.7;
+      fillRatio >= 0.62;
 
     // Omit explicit lineHeight on IndoPak-Nastaleeq so Android uses full Nastaleeq ascent/descent without clipping diacritics
     const effectiveLineHeight = isNastaleeq
@@ -481,11 +481,11 @@ export default function MushafPageView({
           .trim()
       : '';
 
-    // Reserve generous horizontal/vertical canvas per word based on Nastaleeq overhang (-0.6em)
-    // while pulling wrapper layout margins back slightly so visual word spacing stays natural
-    const glyphHPad = Math.max(10, Math.ceil(effectiveLineFontSize * 0.65));
-    const glyphVPad = Math.max(6, Math.ceil(effectiveLineFontSize * 0.36));
-    const touchMarginNeg = Math.max(4, glyphHPad - 4);
+    // Give each word <Text> enough inner canvas to prevent Nastaleeq tail clipping,
+    // while pulling wrapper layout margins back so visible word gaps stay compact (~3-5px)
+    const glyphHPad = Math.max(8, Math.ceil(effectiveLineFontSize * 0.55));
+    const glyphVPad = Math.max(3, Math.ceil(effectiveLineFontSize * 0.2));
+    const touchMarginNeg = Math.max(5, glyphHPad - 1.5);
 
     const handleRowWidthLayout = (e) => {
       const measuredW = e.nativeEvent?.layout?.width || 0;
@@ -521,7 +521,7 @@ export default function MushafPageView({
                   : shouldJustify
                     ? 'space-between'
                     : 'flex-start',
-                gap: shouldJustify ? 2 : 4,
+                gap: shouldJustify ? 1 : 2,
               },
             ]}
           >
@@ -763,7 +763,7 @@ export default function MushafPageView({
           style={[styles.linesBox, shouldFillVerticalRows && { flex: 1 }]}
           onLayout={(e) => {
             const w = e.nativeEvent?.layout?.width;
-            const innerW = w ? Math.max(200, w - 32) : 0;
+            const innerW = w ? Math.max(220, w - 18) : 0;
             if (innerW && Math.abs(innerW - linesWidth) > 2) {
               setLinesWidth(innerW);
             }
