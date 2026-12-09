@@ -5,6 +5,7 @@ import {
   TextInput,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   ActivityIndicator,
   Share,
 } from 'react-native';
@@ -12,6 +13,7 @@ import styles from '../../styles/DuaScreen.styles';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DUA_CATEGORIES, DUAS_LIST, HISNUL_CHAPTERS } from '../../data/duaData';
+import { RUQYAH_SUBFILTERS, RUQYAH_MAHRAM_NOTICE } from '../../data/ruqyahData';
 import { quranAudioService } from '../../services/quranAudioService';
 import { resolveDuaAudioUri, getOfflineLibraryStatus } from '../../services/offlineLibraryService';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
@@ -20,11 +22,13 @@ import ErrorBoundary from '../../components/ErrorBoundary';
 
 function DuaScreenComponent({ navigation }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [ruqyahSubfilter, setRuqyahSubfilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [tasbihCounts, setTasbihCounts] = useState({});
   const [favorites, setFavorites] = useState([]);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
   const [duaAudioOffline, setDuaAudioOffline] = useState(false);
+  const audioQueueRef = useRef(null);
 
   // Audio player state
   const [audioStatus, setAudioStatus] = useState({
@@ -45,6 +49,34 @@ function DuaScreenComponent({ navigation }) {
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
         setAudioStatus(status);
+        const queue = audioQueueRef.current;
+        if (
+          status.isEnded &&
+          queue &&
+          status.metadata?.duaId === queue.duaId
+        ) {
+          const nextIdx = queue.index + 1;
+          if (nextIdx < queue.urls.length) {
+            const nextMeta = {
+              ...queue.meta,
+              title: `${queue.baseTitle} (${nextIdx + 1}/${queue.urls.length})`,
+            };
+            audioQueueRef.current = { ...queue, index: nextIdx };
+            const nextRawUrl = queue.urls[nextIdx];
+            resolveDuaAudioUri(nextRawUrl)
+              .then((resolvedUri) => {
+                if (queue.urls[nextIdx + 1]) {
+                  quranAudioService.preload(queue.urls[nextIdx + 1]);
+                }
+                return quranAudioService.play(resolvedUri, nextMeta);
+              })
+              .catch(() => {
+                audioQueueRef.current = null;
+              });
+          } else {
+            audioQueueRef.current = null;
+          }
+        }
       }
     });
 
@@ -119,26 +151,53 @@ function DuaScreenComponent({ navigation }) {
   };
 
   const handleToggleAudio = async (dua) => {
-    if (!dua.audioUrl) return;
-    const targetUri = await resolveDuaAudioUri(dua.audioUrl);
+    const queueUrls =
+      Array.isArray(dua.audioUrls) && dua.audioUrls.length > 0
+        ? dua.audioUrls
+        : dua.audioUrl
+          ? [dua.audioUrl]
+          : [];
+    if (!queueUrls.length) return;
+
+    const targetUri = await resolveDuaAudioUri(queueUrls[0]);
     const isSame =
       audioStatus.metadata?.duaId === dua.id ||
-      audioStatus.url === dua.audioUrl ||
-      audioStatus.url === targetUri;
+      (Boolean(dua.audioUrl) &&
+        (audioStatus.url === dua.audioUrl || audioStatus.url === targetUri));
 
     if (isSame && audioStatus.isPlaying) {
       await quranAudioService.pause();
-    } else if (isSame && !audioStatus.isPlaying) {
+    } else if (isSame && !audioStatus.isPlaying && !audioStatus.isEnded) {
       await quranAudioService.resume();
     } else {
-      await quranAudioService.play(targetUri, {
-        duaId: dua.id,
-        title: dua.title,
-        arabicTitle: dua.urduTitle || dua.arabicTitle,
-        reciter: dua.isHisnulMuslim
+      const reciter = dua.isRuqyah
+        ? dua.ruqyahSection === 'hadith'
+          ? 'Ruqyah Shariyyah • Arabic Voice'
+          : 'Sheikh Mishary Rashid Alafasy'
+        : dua.isHisnulMuslim
           ? 'Hisnul Muslim • Arabic Voice'
-          : 'Sheikh Mishary Rashid Alafasy',
-      });
+          : 'Sheikh Mishary Rashid Alafasy';
+      const meta = {
+        duaId: dua.id,
+        title:
+          queueUrls.length > 1 ? `${dua.title} (1/${queueUrls.length})` : dua.title,
+        arabicTitle: dua.urduTitle || dua.arabicTitle,
+        reciter,
+      };
+      audioQueueRef.current =
+        queueUrls.length > 1
+          ? {
+              duaId: dua.id,
+              urls: queueUrls,
+              index: 0,
+              baseTitle: dua.title,
+              meta,
+            }
+          : null;
+      if (queueUrls.length > 1) {
+        quranAudioService.preload(queueUrls[1]);
+      }
+      await quranAudioService.play(targetUri, meta);
     }
   };
 
@@ -172,6 +231,11 @@ function DuaScreenComponent({ navigation }) {
     // Category filter
     if (selectedCategory === 'hisnul_muslim') {
       if (!dua.isHisnulMuslim) return false;
+    } else if (selectedCategory === 'ruqyah') {
+      if (!dua.isRuqyah && dua.category !== 'ruqyah') return false;
+      if (ruqyahSubfilter !== 'all' && dua.ruqyahSection !== ruqyahSubfilter) {
+        return false;
+      }
     } else if (selectedCategory === 'favorites') {
       if (!currentFavs.includes(dua.id)) return false;
     } else if (selectedCategory !== 'all') {
@@ -192,6 +256,22 @@ function DuaScreenComponent({ navigation }) {
       const matchUrduTrans = dua.urduTranslation?.includes(rawQ);
       const matchRef = dua.reference?.toLowerCase().includes(q);
       const matchHisnulTag = dua.isHisnulMuslim && (q.includes('hisnul') || q.includes('hisn') || q.includes('ahle'));
+      const matchRuqyahTag =
+        dua.isRuqyah &&
+        (q.includes('ruqyah') ||
+          q.includes('ruqya') ||
+          q.includes('dam') ||
+          q.includes('jadu') ||
+          q.includes('magic') ||
+          q.includes('sihr') ||
+          q.includes('nazar') ||
+          q.includes('evil eye') ||
+          q.includes('jinn') ||
+          q.includes('shifa') ||
+          rawQ.includes('رقیہ') ||
+          rawQ.includes('دم') ||
+          rawQ.includes('جادو') ||
+          rawQ.includes('نظر'));
       return (
         matchTitle ||
         matchChapter ||
@@ -202,7 +282,8 @@ function DuaScreenComponent({ navigation }) {
         matchTrans ||
         matchUrduTrans ||
         matchRef ||
-        matchHisnulTag
+        matchHisnulTag ||
+        matchRuqyahTag
       );
     }
 
@@ -211,8 +292,12 @@ function DuaScreenComponent({ navigation }) {
 
   const currentCounts = (tasbihCounts && typeof tasbihCounts === 'object') ? tasbihCounts : {};
   const renderDuaItem = ({ item }) => {
+    const hasAudio = Boolean(
+      item.audioUrl || (Array.isArray(item.audioUrls) && item.audioUrls.length > 0)
+    );
     const isSameTrack =
-      audioStatus.metadata?.duaId === item.id || audioStatus.url === item.audioUrl;
+      audioStatus.metadata?.duaId === item.id ||
+      (Boolean(item.audioUrl) && audioStatus.url === item.audioUrl);
     const isPlaying = isSameTrack && audioStatus.isPlaying;
     const isBuffering = isSameTrack && audioStatus.isBuffering;
     const isFav = currentFavs.includes(item.id);
@@ -225,6 +310,13 @@ function DuaScreenComponent({ navigation }) {
         {/* Card Header */}
         <View style={styles.cardHeader}>
           <View style={styles.headerLeft}>
+            {item.isRuqyah && (
+              <View style={styles.ruqyahBadge}>
+                <Text style={styles.ruqyahBadgeText}>
+                  {item.ruqyahBadge || 'Ruqyah Shariyyah'}
+                </Text>
+              </View>
+            )}
             {item.isHisnulMuslim && (
               <View
                 style={{
@@ -321,11 +413,11 @@ function DuaScreenComponent({ navigation }) {
             style={[
               styles.audioButton,
               isPlaying && styles.audioButtonPlaying,
-              !item.audioUrl && styles.audioButtonDisabled,
+              !hasAudio && styles.audioButtonDisabled,
             ]}
             onPress={() => handleToggleAudio(item)}
             activeOpacity={0.8}
-            disabled={!item.audioUrl}
+            disabled={!hasAudio}
           >
             {isBuffering ? (
               <ActivityIndicator size="small" color="#ffffff" />
@@ -429,7 +521,12 @@ function DuaScreenComponent({ navigation }) {
                   styles.categoryChip,
                   isSelected && styles.categoryChipActive,
                 ]}
-                onPress={() => setSelectedCategory(item.id)}
+                onPress={() => {
+                  setSelectedCategory(item.id);
+                  if (item.id === 'ruqyah') {
+                    setRuqyahSubfilter('all');
+                  }
+                }}
                 activeOpacity={0.7}
               >
                 <Ionicons
@@ -478,8 +575,8 @@ function DuaScreenComponent({ navigation }) {
           />
           <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a3d1f', flex: 1 }} numberOfLines={1}>
             {duaAudioOffline
-              ? `All ${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Muslim Ch.) + Audio Offline`
-              : `${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Muslim Ch.) Offline • Download Audio`}
+              ? `All ${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Ch. + Ruqyah) + Audio Offline`
+              : `${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Ch. + Ruqyah) Offline • Download Audio`}
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={16} color="#1b6b3c" />
@@ -490,6 +587,60 @@ function DuaScreenComponent({ navigation }) {
         data={filteredDuas}
         keyExtractor={(item) => item.id}
         renderItem={renderDuaItem}
+        ListHeaderComponent={
+          selectedCategory === 'ruqyah' ? (
+            <View style={styles.ruqyahHeaderWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.ruqyahSubfilterRow}
+              >
+                {RUQYAH_SUBFILTERS.map((sf) => {
+                  const active = ruqyahSubfilter === sf.id;
+                  return (
+                    <TouchableOpacity
+                      key={sf.id}
+                      onPress={() => setRuqyahSubfilter(sf.id)}
+                      activeOpacity={0.75}
+                      style={[
+                        styles.ruqyahSubfilterChip,
+                        active && styles.ruqyahSubfilterChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.ruqyahSubfilterText,
+                          active && styles.ruqyahSubfilterTextActive,
+                        ]}
+                      >
+                        {sf.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.ruqyahSubfilterUrdu,
+                          active && styles.ruqyahSubfilterUrduActive,
+                        ]}
+                      >
+                        {sf.urduLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.ruqyahNoticeCard}>
+                <View style={styles.ruqyahNoticeHeader}>
+                  <Ionicons name="shield-checkmark" size={16} color="#b45309" />
+                  <Text style={styles.ruqyahNoticeTitle}>
+                    Important Ruqyah Etiquette (محرم کی شرعی ہدایت)
+                  </Text>
+                </View>
+                <Text style={styles.ruqyahNoticeUrdu}>{RUQYAH_MAHRAM_NOTICE.urdu}</Text>
+                <Text style={styles.ruqyahNoticeEnglish}>{RUQYAH_MAHRAM_NOTICE.english}</Text>
+              </View>
+            </View>
+          ) : null
+        }
         initialNumToRender={12}
         maxToRenderPerBatch={12}
         windowSize={9}
@@ -543,7 +694,10 @@ function DuaScreenComponent({ navigation }) {
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => quranAudioService.stop()}
+              onPress={() => {
+                audioQueueRef.current = null;
+                quranAudioService.stop();
+              }}
               style={styles.playerCloseBtn}
             >
               <Ionicons name="close" size={20} color="#7f8c8d" />

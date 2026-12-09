@@ -6,9 +6,12 @@
  */
 import hisnulMuslimJson from './hisnulMuslimData.json';
 
+import { RUQYAH_DUAS_LIST } from './ruqyahData';
+
 export const DUA_CATEGORIES = [
   { id: 'all', label: 'All Duas', urduLabel: 'تمام دعائیں', icon: 'grid-outline' },
   { id: 'hisnul_muslim', label: 'Hisnul Muslim', urduLabel: 'حصن المسلم (اہل حدیث)', icon: 'book-outline' },
+  { id: 'ruqyah', label: 'Ruqyah Shariah', urduLabel: 'رقیہ شرعیہ (شرعی دم)', icon: 'shield-checkmark-outline' },
   { id: 'morning_evening', label: 'Morning & Evening', urduLabel: 'صبح و شام', icon: 'sunny-outline' },
   { id: 'daily', label: 'Daily Life', urduLabel: 'روزمرہ دعائیں', icon: 'time-outline' },
   { id: 'prayer', label: 'Prayer & Masjid', urduLabel: 'نماز و مسجد', icon: 'moon-outline' },
@@ -544,4 +547,4 @@ export const CURATED_DUAS = [
   },
 ];
 
-export const DUAS_LIST = [...CURATED_DUAS, ...HISNUL_MUSLIM_DUAS];
+export const DUAS_LIST = [...CURATED_DUAS, ...HISNUL_MUSLIM_DUAS, ...RUQYAH_DUAS_LIST];

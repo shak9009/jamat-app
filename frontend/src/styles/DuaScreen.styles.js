@@ -331,6 +331,92 @@ const styles = StyleSheet.create({
   playerCloseBtn: {
     padding: 6,
   },
+  ruqyahBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#fef3c7',
+    borderColor: '#f59e0b',
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginBottom: 4,
+  },
+  ruqyahBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#92400e',
+  },
+  ruqyahHeaderWrap: {
+    marginBottom: 10,
+  },
+  ruqyahSubfilterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 6,
+  },
+  ruqyahSubfilterChip: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#c9e2d2',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  ruqyahSubfilterChipActive: {
+    backgroundColor: '#0a3d1f',
+    borderColor: '#0a3d1f',
+  },
+  ruqyahSubfilterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0a3d1f',
+  },
+  ruqyahSubfilterTextActive: {
+    color: '#ffffff',
+  },
+  ruqyahSubfilterUrdu: {
+    fontSize: 12.5,
+    fontFamily: URDU_FONT_FAMILY,
+    color: '#1b6b3c',
+    marginTop: 1,
+  },
+  ruqyahSubfilterUrduActive: {
+    color: '#d9f2e3',
+  },
+  ruqyahNoticeCard: {
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+  },
+  ruqyahNoticeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  ruqyahNoticeTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#92400e',
+  },
+  ruqyahNoticeUrdu: {
+    fontSize: 15,
+    lineHeight: 26,
+    fontFamily: URDU_FONT_FAMILY,
+    color: '#78350f',
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    marginBottom: 4,
+  },
+  ruqyahNoticeEnglish: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#92400e',
+  },
 });
 
 export default styles;
