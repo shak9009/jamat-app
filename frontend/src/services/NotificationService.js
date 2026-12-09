@@ -9,13 +9,14 @@ import { supabase } from '../config/supabaseClient';
 
 let Notifications = null;
 // Android 8+ caches NotificationChannel sound permanently by ID; bump channel ID from legacy channels
-const LEGACY_CHANNEL_IDS = ['azan_alerts', 'azan_alerts_v2', 'azan_alerts_v3'];
-const CHANNEL_ID = 'azan_alerts_v4';
+const LEGACY_CHANNEL_IDS = ['azan_alerts', 'azan_alerts_v2', 'azan_alerts_v3', 'azan_alerts_v4'];
+const CHANNEL_ID = 'azan_alerts_v5';
 const AZAN_SOUND_FILE = 'azan.mp3';
 const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
 const STALE_RESPONSE_WINDOW_MS = 15 * 60 * 1000;
 
 let scheduleQueue = Promise.resolve(false);
+let activeNotificationHandlerToken = null;
 
 async function getNotifications() {
   if (Notifications !== null) return Notifications;
@@ -24,13 +25,61 @@ async function getNotifications() {
     if (Notifications && typeof Notifications.setNotificationHandler === 'function') {
       Notifications.setNotificationHandler({
         handleNotification: async (notification) => {
-          const isAzan = notification?.request?.content?.data?.type === 'azan_alert';
+          const data = notification?.request?.content?.data;
+          const isAzan = data?.type === 'azan_alert';
+          if (!isAzan) {
+            return {
+              shouldShowBanner: true,
+              shouldShowList: true,
+              shouldPlaySound: true,
+              shouldSetBadge: false,
+            };
+          }
+
+          const isTest = Boolean(data?.isTest);
+          const enabled = isTest ? true : await getAzanAlertEnabled();
+          if (!enabled) {
+            return {
+              shouldShowBanner: false,
+              shouldShowList: false,
+              shouldPlaySound: false,
+              shouldSetBadge: false,
+            };
+          }
+
+          // When backgrounded/locked/transitioning, let Android NotificationChannel play res/raw/azan.mp3.
+          // When active in foreground, try verified in-app playback first; if it fails or isn't audible,
+          // automatically let the OS NotificationChannel play res/raw/azan.mp3 with the banner.
+          let shouldPlayOsSound = AppState.currentState !== 'active';
+          if (!shouldPlayOsSound) {
+            try {
+              const {
+                playAzanSound,
+                isAzanActuallyPlaying,
+              } = require('./AzanAlertService');
+              if (isAzanActuallyPlaying()) {
+                shouldPlayOsSound = false;
+              } else {
+                const token = `${notification?.request?.identifier || 'azan'}:${Date.now()}`;
+                activeNotificationHandlerToken = token;
+                const startedInApp = await playAzanSound({
+                  verifyPlayback: true,
+                  timeoutMs: 900,
+                });
+                if (activeNotificationHandlerToken === token) {
+                  activeNotificationHandlerToken = null;
+                }
+                shouldPlayOsSound = !startedInApp;
+              }
+            } catch (_) {
+              shouldPlayOsSound = true;
+            }
+          }
+
           return {
-            shouldShowAlert: true,
             shouldShowBanner: true,
             shouldShowList: true,
-            // Foreground Azan triggers in-app expo-audio playback directly so avoid overlapping OS sound
-            shouldPlaySound: !isAzan,
+            shouldPlaySound: shouldPlayOsSound,
             shouldSetBadge: false,
           };
         },
@@ -87,21 +136,25 @@ export const setupNotificationChannel = async () => {
         );
       }
 
-      await notif.setNotificationChannelAsync(CHANNEL_ID, {
+      const createdChannel = await notif.setNotificationChannelAsync(CHANNEL_ID, {
         name: 'Prayer & Azan Voice Alerts',
         description: 'Plays Azan voice alert at configured prayer times even when the app is closed.',
-        importance: notif.AndroidImportance?.MAX ?? 7,
+        importance: notif.AndroidImportance?.HIGH ?? 6,
         vibrationPattern: [0, 300, 200, 300],
         lightColor: '#0a3d1f',
         sound: AZAN_SOUND_FILE,
         audioAttributes: {
-          usage: notif.AndroidAudioUsage?.ALARM ?? 4,
+          usage: notif.AndroidAudioUsage?.NOTIFICATION ?? 5,
           contentType: notif.AndroidAudioContentType?.SONIFICATION ?? 4,
         },
         enableVibrate: true,
         bypassDnd: true,
+        showBadge: true,
         lockscreenVisibility: notif.AndroidNotificationVisibility?.PUBLIC ?? 1,
       });
+      if (createdChannel && createdChannel.sound && createdChannel.sound !== 'custom') {
+        console.warn('[NotificationService] Azan channel custom sound missing, resolved:', createdChannel.sound);
+      }
     } catch (err) {
       console.warn('[NotificationService] channel error:', err?.message);
     }
@@ -128,6 +181,7 @@ export const scheduleTestAzanNotification = async (delaySeconds = 3) => {
 
     const intervalType = notif.SchedulableTriggerInputTypes?.TIME_INTERVAL || 'timeInterval';
     await notif.scheduleNotificationAsync({
+      identifier: `azan_test_${Date.now()}`,
       content: {
         title: '🕌 Test Azaan Alert',
         body: 'Azaan voice ab chalegi (Test notification).',
@@ -137,6 +191,7 @@ export const scheduleTestAzanNotification = async (delaySeconds = 3) => {
         vibrate: [0, 300, 200, 300],
         data: {
           type: 'azan_alert',
+          isTest: true,
           prayerName: 'Azaan Test',
           masjidName: 'Jamait App',
           timeStr: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -218,7 +273,24 @@ async function runScheduleAzanNotifications(
     const enabled =
       overrideEnabled !== null ? Boolean(overrideEnabled) : await getAzanAlertEnabled();
 
-    if (notif.cancelAllScheduledNotificationsAsync) {
+    // Cancel scheduled daily Azan alerts without wiping any active short test notification
+    if (
+      typeof notif.getAllScheduledNotificationsAsync === 'function' &&
+      typeof notif.cancelScheduledNotificationAsync === 'function'
+    ) {
+      try {
+        const existing = await notif.getAllScheduledNotificationsAsync();
+        await Promise.all(
+          (existing || [])
+            .filter((item) => !item?.content?.data?.isTest)
+            .map((item) => notif.cancelScheduledNotificationAsync(item.identifier).catch(() => {}))
+        );
+      } catch (_) {
+        if (notif.cancelAllScheduledNotificationsAsync) {
+          await notif.cancelAllScheduledNotificationsAsync();
+        }
+      }
+    } else if (notif.cancelAllScheduledNotificationsAsync) {
       await notif.cancelAllScheduledNotificationsAsync();
     }
 
@@ -315,6 +387,7 @@ async function runScheduleAzanNotifications(
 
         try {
           await notif.scheduleNotificationAsync({
+            identifier: `azan_daily_${p.key}`,
             content,
             trigger: {
               type: dailyType,
@@ -327,6 +400,7 @@ async function runScheduleAzanNotifications(
         } catch (_) {
           // Fallback cleanly if exact alarmClock permission isn't granted on Android 13+
           await notif.scheduleNotificationAsync({
+            identifier: `azan_daily_${p.key}`,
             content,
             trigger: {
               type: dailyType,
@@ -382,6 +456,7 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
       timeStr: data.timeStr || '',
       offsetMinutes: typeof data.offsetMinutes === 'number' ? data.offsetMinutes : 0,
       isExactTime: Boolean(data.isExactTime),
+      isTest: Boolean(data.isTest),
     };
   };
 
@@ -399,12 +474,14 @@ export const subscribeAzanNotificationEvents = (onAlertTriggered) => {
       if (handledIds.has(alertData.notificationId)) return;
       handledIds.add(alertData.notificationId);
     }
-    const prayerKey = `${alertData.prayerName}:${alertData.timeStr}`;
-    const now = Date.now();
-    if (lastDispatchedPrayer.key === prayerKey && now - lastDispatchedPrayer.ts < 90000) {
-      return;
+    if (!alertData.isTest) {
+      const prayerKey = `${alertData.prayerName}:${alertData.timeStr}`;
+      const now = Date.now();
+      if (lastDispatchedPrayer.key === prayerKey && now - lastDispatchedPrayer.ts < 90000) {
+        return;
+      }
+      lastDispatchedPrayer = { key: prayerKey, ts: now };
     }
-    lastDispatchedPrayer = { key: prayerKey, ts: now };
 
     if (typeof onAlertTriggered === 'function') {
       onAlertTriggered(alertData, source);

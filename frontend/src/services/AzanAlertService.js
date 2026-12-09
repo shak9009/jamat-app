@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Asset } from 'expo-asset';
 import Toast from 'react-native-toast-message';
@@ -6,6 +7,8 @@ let currentPlayer = null;
 let currentSubscription = null;
 let isAudioPlaying = false;
 let isPlaybackStarting = false;
+let activeStartPromise = null;
+let lastFailedAttemptTs = 0;
 let lastMemoryAlertKey = null;
 let listeners = new Set();
 
@@ -44,13 +47,13 @@ function getAudioModule() {
 /**
  * Configure global audio mode for playback
  */
-async function configureAudio() {
+async function configureAudio(interruptionMode = 'duckOthers') {
   try {
     const audio = getAudioModule();
     if (audio && typeof audio.setAudioModeAsync === 'function') {
       await audio.setAudioModeAsync({
         playsInSilentMode: true,
-        interruptionMode: 'doNotMix',
+        interruptionMode,
         shouldPlayInBackground: true,
       });
     }
@@ -144,112 +147,241 @@ export async function setAzanAlertOffset(minutes) {
 
 let activeNudgeTimer = null;
 
-async function resolveLocalAzanSource() {
+async function resolveAzanSources() {
   const moduleAsset = require('../../assets/azan.mp3');
+  const candidates = [];
+  const seenUris = new Set();
+
+  const addCandidate = (source) => {
+    if (source && typeof source === 'object' && source.uri) {
+      if (seenUris.has(source.uri)) return;
+      seenUris.add(source.uri);
+    }
+    candidates.push(source);
+  };
+
   try {
     const asset = Asset.fromModule(moduleAsset);
-    if (!asset.localUri) {
-      await asset.downloadAsync();
+    if (asset.localUri) {
+      addCandidate({ uri: asset.localUri });
     }
-    const uri = asset.localUri || asset.uri;
-    if (uri) {
-      return { uri };
+    if (Platform.OS === 'android') {
+      // Resolves directly to native android.resource://<pkg>/raw/azan with zero network delay
+      addCandidate({ uri: 'azan' });
+    }
+    if (!asset.localUri) {
+      try {
+        await Promise.race([
+          asset.downloadAsync(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('asset download timeout')), 700)),
+        ]);
+      } catch (_) {}
+      const uri = asset.localUri || asset.uri;
+      if (uri && !/^https?:\/\//i.test(uri)) {
+        addCandidate({ uri });
+      }
     }
   } catch (err) {
     console.warn('Azan local asset resolve warning:', err?.message || err);
   }
-  return moduleAsset;
+
+  if (candidates.length === 0) {
+    addCandidate(moduleAsset);
+  }
+  return candidates;
 }
 
-/**
- * Play Azan voice audio (auto-stops strictly at 30 seconds)
- */
-export async function playAzanSound() {
-  if (isPlaybackStarting) return true;
-  isPlaybackStarting = true;
-  try {
-    await stopAzanSound({ dismissNotifications: false });
-    await configureAudio();
+function attachFinishAndCountdown(player) {
+  if (activeNudgeTimer) {
+    clearTimeout(activeNudgeTimer);
+    activeNudgeTimer = null;
+  }
 
-    const audio = getAudioModule();
-    if (!audio || typeof audio.createAudioPlayer !== 'function') {
-      console.warn('Audio player not available; visual alert will still show.');
-      isAudioPlaying = false;
-      playbackRemainingSeconds = 0;
+  isAudioPlaying = true;
+  playbackRemainingSeconds = AZAN_DURATION_SECONDS;
+  notifyListeners();
+
+  // 1-second countdown tick for UI indicators
+  countdownInterval = setInterval(() => {
+    if (playbackRemainingSeconds > 0) {
+      playbackRemainingSeconds -= 1;
       notifyListeners();
-      return false;
+    } else if (countdownInterval) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
     }
+  }, 1000);
 
-    const audioSource = await resolveLocalAzanSource();
-    const player = audio.createAudioPlayer(audioSource, {
-      updateInterval: 250,
-      keepAudioSessionActive: true,
-    });
-    currentPlayer = player;
-    try {
-      player.muted = false;
-      player.volume = 1.0;
-    } catch (_) {}
+  // Hard auto-stop after exactly 30 seconds
+  autoStopTimer = setTimeout(async () => {
+    console.log(`[AzanAlertService] ${AZAN_DURATION_SECONDS}s auto-stop triggered.`);
+    await stopAzanSound();
+  }, AZAN_DURATION_SECONDS * 1000);
+}
 
-    if (player && typeof player.addListener === 'function') {
-      currentSubscription = player.addListener('playbackStatusUpdate', (status) => {
-        // Guard: only stop if this player is still the active one (not already released)
-        if (status?.didJustFinish && currentPlayer === player) {
-          stopAzanSound();
-        }
+async function tryStartPlayer(audio, audioSource, interruptionMode, verifyPlayback, waitBudgetMs) {
+  await stopAzanSound({ dismissNotifications: false });
+  await configureAudio(interruptionMode);
+
+  const player = audio.createAudioPlayer(audioSource, {
+    updateInterval: 150,
+    keepAudioSessionActive: true,
+  });
+  currentPlayer = player;
+
+  try {
+    player.muted = false;
+    player.volume = 1.0;
+    if (typeof player.setActiveForLockScreen === 'function') {
+      player.setActiveForLockScreen(true, {
+        title: 'Azaan Alert',
+        artist: 'JamaitApp',
       });
     }
+  } catch (_) {}
 
-    if (player && typeof player.play === 'function') {
-      player.play();
+  let resolveReady;
+  const readyPromise = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
+  let settled = false;
+  const finishReady = (ok) => {
+    if (!settled) {
+      settled = true;
+      resolveReady(ok);
     }
+  };
 
-    if (activeNudgeTimer) {
-      clearTimeout(activeNudgeTimer);
-    }
-    activeNudgeTimer = setTimeout(() => {
-      try {
-        if (currentPlayer === player && !player.playing && typeof player.play === 'function') {
+  if (player && typeof player.addListener === 'function') {
+    currentSubscription = player.addListener('playbackStatusUpdate', (status) => {
+      if (currentPlayer !== player) {
+        finishReady(false);
+        return;
+      }
+      if (status?.error) {
+        finishReady(false);
+        return;
+      }
+      if (status?.playing) {
+        finishReady(true);
+      }
+      if (status?.didJustFinish && currentPlayer === player) {
+        stopAzanSound();
+      }
+    });
+  }
+
+  if (player && typeof player.play === 'function') {
+    player.play();
+  }
+
+  if (player?.playing) {
+    finishReady(true);
+  }
+
+  if (activeNudgeTimer) {
+    clearTimeout(activeNudgeTimer);
+  }
+  activeNudgeTimer = setTimeout(() => {
+    try {
+      if (currentPlayer === player) {
+        if (player.playing) {
+          finishReady(true);
+        } else if (typeof player.play === 'function') {
           player.muted = false;
           player.volume = 1.0;
           player.play();
         }
-      } catch (_) {}
-    }, 180);
+      }
+    } catch (_) {}
+  }, 140);
 
-    isAudioPlaying = true;
-    playbackRemainingSeconds = AZAN_DURATION_SECONDS;
-    notifyListeners();
+  if (!verifyPlayback) {
+    attachFinishAndCountdown(player);
+    return true;
+  }
 
-    // 1-second countdown tick for UI indicators
-    countdownInterval = setInterval(() => {
-      if (playbackRemainingSeconds > 0) {
-        playbackRemainingSeconds -= 1;
+  const started = await Promise.race([
+    readyPromise,
+    new Promise((resolve) =>
+      setTimeout(() => resolve(Boolean(currentPlayer === player && player.playing)), waitBudgetMs)
+    ),
+  ]);
+
+  if (started && currentPlayer === player) {
+    attachFinishAndCountdown(player);
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Play Azan voice audio (auto-stops strictly at 30 seconds).
+ * Verifies native playback actually starts within timeoutMs; returns false if focus/loading
+ * failed so NotificationHandler can fall back to Android NotificationChannel sound.
+ */
+export async function playAzanSound({ verifyPlayback = true, timeoutMs = 950 } = {}) {
+  if (activeStartPromise) {
+    return activeStartPromise;
+  }
+  // Avoid redundant re-trigger right after NotificationHandler fell back to OS notification sound
+  if (Date.now() - lastFailedAttemptTs < 1200) {
+    return false;
+  }
+
+  isPlaybackStarting = true;
+  activeStartPromise = (async () => {
+    try {
+      const audio = getAudioModule();
+      if (!audio || typeof audio.createAudioPlayer !== 'function') {
+        console.warn('Audio player not available; visual alert will still show.');
+        lastFailedAttemptTs = Date.now();
+        isAudioPlaying = false;
+        playbackRemainingSeconds = 0;
         notifyListeners();
-      } else {
-        if (countdownInterval) {
-          clearInterval(countdownInterval);
-          countdownInterval = null;
+        return false;
+      }
+
+      const sources = await resolveAzanSources();
+      const modes = ['duckOthers', 'mixWithOthers'];
+      const deadline = Date.now() + timeoutMs;
+
+      for (const mode of modes) {
+        for (const source of sources) {
+          const remainingMs = deadline - Date.now();
+          if (remainingMs <= 120) break;
+          const ok = await tryStartPlayer(
+            audio,
+            source,
+            mode,
+            verifyPlayback,
+            Math.min(450, remainingMs)
+          );
+          if (ok) {
+            return true;
+          }
+          if (!verifyPlayback) {
+            return false;
+          }
         }
       }
-    }, 1000);
 
-    // Hard auto-stop after exactly 30 seconds
-    autoStopTimer = setTimeout(async () => {
-      console.log(`[AzanAlertService] ${AZAN_DURATION_SECONDS}s auto-stop triggered.`);
-      await stopAzanSound();
-    }, AZAN_DURATION_SECONDS * 1000);
+      lastFailedAttemptTs = Date.now();
+      await stopAzanSound({ dismissNotifications: false });
+      return false;
+    } catch (err) {
+      console.error('Error playing Azan sound:', err);
+      lastFailedAttemptTs = Date.now();
+      await stopAzanSound({ dismissNotifications: false });
+      return false;
+    } finally {
+      isPlaybackStarting = false;
+      activeStartPromise = null;
+    }
+  })();
 
-    return true;
-  } catch (err) {
-    console.error('Error playing Azan sound:', err);
-    isAudioPlaying = false;
-    playbackRemainingSeconds = 0;
-    notifyListeners();
-    return false;
-  } finally {
-    isPlaybackStarting = false;
-  }
+  return activeStartPromise;
 }
 
 /**
@@ -293,8 +425,15 @@ export async function stopAzanSound({ dismissNotifications = true } = {}) {
   isAudioPlaying = false;
   notifyListeners();
 
-  // 4. Immediately halt playback, mute, and silence volume on the native player
+  // 4. Immediately halt playback, clear lock screen controls, and mute on native player
   if (playerToRelease) {
+    try {
+      if (typeof playerToRelease.clearLockScreenControls === 'function') {
+        playerToRelease.clearLockScreenControls();
+      } else if (typeof playerToRelease.setActiveForLockScreen === 'function') {
+        playerToRelease.setActiveForLockScreen(false);
+      }
+    } catch (_) {}
     try {
       if (typeof playerToRelease.pause === 'function') {
         playerToRelease.pause();
@@ -326,7 +465,11 @@ export async function stopAzanSound({ dismissNotifications = true } = {}) {
 }
 
 export function isAzanAudioPlaying() {
-  return isAudioPlaying;
+  return Boolean(isAudioPlaying || isPlaybackStarting);
+}
+
+export function isAzanActuallyPlaying() {
+  return Boolean(isAudioPlaying && currentPlayer && currentPlayer.playing);
 }
 
 /**

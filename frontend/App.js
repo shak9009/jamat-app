@@ -87,9 +87,11 @@ export default function App() {
     const unsubscribe = subscribeAzanNotificationEvents(async (alertData) => {
       if (!alertData) return;
       setActiveAzanAlert(alertData);
-      await markAzanPrayerAlerted(alertData.prayerName);
+      if (!alertData.isTest) {
+        await markAzanPrayerAlerted(alertData.prayerName);
+      }
       try {
-        const enabled = await getAzanAlertEnabled();
+        const enabled = alertData.isTest ? true : await getAzanAlertEnabled();
         if (enabled && !isAzanAudioPlaying()) {
           await playAzanSound();
         }
