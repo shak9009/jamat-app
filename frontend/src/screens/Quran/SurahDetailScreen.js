@@ -63,10 +63,11 @@ import {
   getSurahMistakeCount,
   getTotalMistakeCount,
 } from '../../services/hifzStorageService';
-import {
-  fetchSurah15LinePages,
-  fetchSurahWordsFor13Line,
-} from '../../services/mushafService';
+// 13-Line & 15-Line Mushaf disabled (commented out)
+// import {
+//   fetchSurah15LinePages,
+//   fetchSurahWordsFor13Line,
+// } from '../../services/mushafService';
 import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
@@ -81,24 +82,27 @@ import {
   setWordAutoVoiceEnabled,
   getAyahEnglishAudioUrl,
 } from '../../services/wordTranslationService';
-import MushafPageView from '../../components/MushafPageView';
+// import MushafPageView from '../../components/MushafPageView';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import PinchZoomView from '../../components/PinchZoomView';
-import SwipePageView from '../../components/SwipePageView';
+// import SwipePageView from '../../components/SwipePageView';
 import { isSajdahAyah } from '../../utils/quranText';
 
 function SurahDetailScreenComponent({ route, navigation }) {
   const surahNumber = route?.params?.surahNumber || 1;
   const surahName = route?.params?.surahName || 'Al-Fatihah';
   const arabicName = route?.params?.arabicName || 'الفَاتِحَة';
-  const initialViewMode = route?.params?.initialViewMode || 'fullSurah';
+  // 13-Line & 15-Line Mushaf disabled (fallback to 'fullSurah' / 'ayahs' only)
+  // const initialViewMode = route?.params?.initialViewMode || 'fullSurah';
+  const rawInitialViewMode = route?.params?.initialViewMode;
+  const initialViewMode = rawInitialViewMode === 'ayahs' ? 'ayahs' : 'fullSurah';
 
   const [surahData, setSurahData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [fullSurahVisibleCount, setFullSurahVisibleCount] = useState(25);
   const [showAllFullTranslations, setShowAllFullTranslations] = useState(false);
-  const [viewMode, setViewMode] = useState(initialViewMode); // 'fullSurah' | 'ayahs' | '15line' | '13line'
+  const [viewMode, setViewMode] = useState(initialViewMode); // 'fullSurah' | 'ayahs' (15line & 13line commented out)
   const [isImmersiveFullPage, setIsImmersiveFullPage] = useState(false);
   const [arabicFontSize, setArabicFontSize] = useState(24);
   const [sliderFontSize, setSliderFontSize] = useState(24);
@@ -117,10 +121,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [tafseerEdition, setTafseerEdition] = useState(DEFAULT_TAFSEER_ID);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
-  const [showMushafPagePicker, setShowMushafPagePicker] = useState(false);
+  // const [showMushafPagePicker, setShowMushafPagePicker] = useState(false);
   const [selectedAyahAction, setSelectedAyahAction] = useState(null);
   const [tafseerTarget, setTafseerTarget] = useState(null);
-  const mushafLoadIdRef = useRef(0);
+  // const mushafLoadIdRef = useRef(0);
   const surahLoadIdRef = useRef(0);
   const [tappedWordData, setTappedWordData] = useState(null);
   const [loadingWordMeaning, setLoadingWordMeaning] = useState(false);
@@ -131,11 +135,11 @@ function SurahDetailScreenComponent({ route, navigation }) {
   const [hifzMode, setHifzMode] = useState(false);
   const [mistakesState, setMistakesState] = useState({ words: {}, ayahs: {} });
   const [favoriteAyahs, setFavoriteAyahs] = useState({});
-  const [mushaf15Pages, setMushaf15Pages] = useState([]);
-  const [mushaf13Pages, setMushaf13Pages] = useState([]);
-  const [loadingMushaf, setLoadingMushaf] = useState(false);
-  const [mushafPageIndex, setMushafPageIndex] = useState(0);
-  const [mushafStageHeight, setMushafStageHeight] = useState(0);
+  // const [mushaf15Pages, setMushaf15Pages] = useState([]);
+  // const [mushaf13Pages, setMushaf13Pages] = useState([]);
+  // const [loadingMushaf, setLoadingMushaf] = useState(false);
+  // const [mushafPageIndex, setMushafPageIndex] = useState(0);
+  // const [mushafStageHeight, setMushafStageHeight] = useState(0);
   const [playingAyahNumber, setPlayingAyahNumber] = useState(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
 
@@ -454,6 +458,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
     Toast.show({ type: 'success', text1: `Cleared Hifz marks in ${surahName}` });
   };
 
+  /* 15-Line & 13-Line Mushaf loader commented out
   const ensureMushafLoaded = async (targetMode) => {
     const loadId = mushafLoadIdRef.current + 1;
     mushafLoadIdRef.current = loadId;
@@ -500,6 +505,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
       }
     }
   };
+  */
 
   const updateFont = async (fontFamily) => {
     setSelectedFont(fontFamily);
@@ -678,12 +684,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
     saveLastRead();
     loadSavedFontSize();
     loadSavedFont();
-    setMushaf15Pages([]);
-    setMushaf13Pages([]);
-    setMushafPageIndex(0);
-    if (viewMode === '15line' || viewMode === '13line') {
-      ensureMushafLoaded(viewMode);
-    }
+    // 15-Line & 13-Line Mushaf state reset commented out
+    // setMushaf15Pages([]);
+    // setMushaf13Pages([]);
+    // setMushafPageIndex(0);
+    // if (viewMode === '15line' || viewMode === '13line') {
+    //   ensureMushafLoaded(viewMode);
+    // }
 
     getWordAutoVoiceEnabled().then((enabled) => {
       setAutoWordVoice(enabled);
@@ -925,9 +932,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
     const ayahObj =
       sNum === Number(surahNumber)
         ? surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === aNum) || {
-            numberInSurah: aNum,
-            text: '',
-          }
+          numberInSurah: aNum,
+          text: '',
+        }
         : { numberInSurah: aNum, text: '' };
 
     setSelectedAyahAction({
@@ -991,7 +998,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
     if (autoWordVoiceRef.current && !resolvedData.offlineUnavailable) {
       setPlayingAyahNumber(null);
       playingAyahNumberRef.current = null;
-      playWordVoice({ wordData: resolvedData, mode: 'auto' }).catch(() => {});
+      playWordVoice({ wordData: resolvedData, mode: 'auto' }).catch(() => { });
     }
   };
 
@@ -1460,13 +1467,13 @@ function SurahDetailScreenComponent({ route, navigation }) {
           Surah {surahNumber} • {surahData?.englishNameTranslation || ''} • {surahData?.revelationType || ''} • {surahData?.numberOfAyahs || ''} Ayahs
         </Text>
 
-        {/* Reading Layout Switcher: Full Page | Ayahs | 15-Line | 13-Line */}
+        {/* Reading Layout Switcher: Full Page | Ayahs (15-Line & 13-Line commented out) */}
         <View style={styles.modeTabsBar}>
           {[
             { key: 'fullSurah', label: 'Full Page', icon: 'book-outline' },
             { key: 'ayahs', label: 'Ayahs', icon: 'list-outline' },
-            { key: '15line', label: '15-Line', icon: 'grid-outline' },
-            { key: '13line', label: '13-Line', icon: 'reader-outline' },
+            // { key: '15line', label: '15-Line', icon: 'grid-outline' },
+            // { key: '13line', label: '13-Line', icon: 'reader-outline' },
           ].map((tab) => {
             const isSelected = viewMode === tab.key;
             return (
@@ -1476,10 +1483,10 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 onPress={() => {
                   setViewMode(tab.key);
                   if (tab.key !== 'fullSurah') setIsImmersiveFullPage(false);
-                  if (tab.key === '15line' || tab.key === '13line') {
-                    setMushafPageIndex(0);
-                    ensureMushafLoaded(tab.key);
-                  }
+                  // if (tab.key === '15line' || tab.key === '13line') {
+                  //   setMushafPageIndex(0);
+                  //   ensureMushafLoaded(tab.key);
+                  // }
                 }}
                 activeOpacity={0.8}
               >
@@ -1533,7 +1540,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
         )}
 
         {/* Bismillah Header (except Surah Al-Fatihah 1 and Surah At-Tawbah 9) */}
-        {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && viewMode !== '15line' && viewMode !== '13line' && (
+        {/* {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && viewMode !== '15line' && viewMode !== '13line' && ( */}
+        {Number(surahNumber) !== 1 && Number(surahNumber) !== 9 && (
           <TouchableOpacity
             style={styles.bismillahBox}
             onPress={playBismillah}
@@ -1709,19 +1717,19 @@ function SurahDetailScreenComponent({ route, navigation }) {
           if (!tappedWordData) return;
           setPlayingAyahNumber(null);
           playingAyahNumberRef.current = null;
-          playWordVoice({ wordData: tappedWordData, mode: 'word' }).catch(() => {});
+          playWordVoice({ wordData: tappedWordData, mode: 'word' }).catch(() => { });
         }}
         onPlayEnglishVoice={() => {
           if (!tappedWordData) return;
           setPlayingAyahNumber(null);
           playingAyahNumberRef.current = null;
-          playWordVoice({ wordData: tappedWordData, mode: 'english' }).catch(() => {});
+          playWordVoice({ wordData: tappedWordData, mode: 'english' }).catch(() => { });
         }}
         onPlayRomanVoice={() => {
           if (!tappedWordData) return;
           setPlayingAyahNumber(null);
           playingAyahNumberRef.current = null;
-          playWordVoice({ wordData: tappedWordData, mode: 'roman' }).catch(() => {});
+          playWordVoice({ wordData: tappedWordData, mode: 'roman' }).catch(() => { });
         }}
         onPlayAyah={() => {
           if (!tappedWordData) return;
@@ -1808,6 +1816,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
           }}
           onZoomEnd={updateFontSize}
         >
+          {/* 15-Line & 13-Line Mushaf view commented out
           {viewMode === '15line' || viewMode === '13line' ? (() => {
             const activeMushafPages = viewMode === '15line' ? mushaf15Pages : mushaf13Pages;
             const totalMushafPages = activeMushafPages.length;
@@ -1818,7 +1827,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
 
             return (
               <View style={{ flex: 1 }}>
-                {/* Compact Reading Layout Switcher Strip */}
+                // Compact Reading Layout Switcher Strip
                 <View style={styles.mushafCompactBar}>
                   <View style={styles.mushafCompactTabs}>
                     {[
@@ -1861,7 +1870,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   </TouchableOpacity>
                 </View>
 
-                {/* Finger-Drag & Pinch-to-Zoom Full Mushaf Stage */}
+                // Finger-Drag & Pinch-to-Zoom Full Mushaf Stage
                 <View
                   style={{ flex: 1 }}
                   onLayout={(e) => {
@@ -1938,7 +1947,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   ) : null}
                 </View>
 
-                {/* Bottom Mushaf Page Counter Bar */}
+                // Bottom Mushaf Page Counter Bar
                 {totalMushafPages > 0 && (
                   <View style={styles.mushafCompactPager}>
                     <TouchableOpacity
@@ -1973,7 +1982,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                 )}
               </View>
             );
-          })() : viewMode === 'fullSurah' ? (
+          })() : */}
+          {viewMode === 'fullSurah' ? (
             <View style={{ flex: 1 }}>
               <ScrollView
                 scrollEnabled={!isPinching}
@@ -2468,8 +2478,8 @@ function SurahDetailScreenComponent({ route, navigation }) {
                   act?.ayahObj?.text
                     ? act.ayahObj
                     : surahDataRef.current?.ayahs?.find((a) => a.numberInSurah === act?.ayahNum) || {
-                        numberInSurah: act?.ayahNum || 1,
-                      };
+                      numberInSurah: act?.ayahNum || 1,
+                    };
                 handlePlayAyahAudio(target);
               }}
               activeOpacity={0.8}
@@ -2492,9 +2502,9 @@ function SurahDetailScreenComponent({ route, navigation }) {
               <Ionicons name="alert-circle-outline" size={19} color="#dc2626" />
               <Text style={[styles.actionBtnText, { color: '#b91c1c' }]}>
                 {selectedAyahAction &&
-                mistakesState?.ayahs?.[
+                  mistakesState?.ayahs?.[
                   makeAyahMistakeKey(selectedAyahAction.surahNum, selectedAyahAction.ayahNum)
-                ]
+                  ]
                   ? 'Unmark Hifz Mistake'
                   : 'Mark Hifz Mistake'}
               </Text>
@@ -2528,7 +2538,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
         arabicFontFamily={selectedFont}
       />
 
-      {/* Mushaf Surah Page Jump Modal */}
+      {/* Mushaf Surah Page Jump Modal (Commented out)
       <Modal
         visible={showMushafPagePicker}
         transparent
@@ -2580,6 +2590,7 @@ function SurahDetailScreenComponent({ route, navigation }) {
           </View>
         </View>
       </Modal>
+      */}
 
       {/* Hifz Mistake Counter Modal */}
       <HifzMistakesModal

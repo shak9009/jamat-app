@@ -14,7 +14,7 @@ import { DEFAULT_TAFSEER_ID, TAFSEER_EDITIONS } from '../services/tafseerService
 import {
   getOfflineLibraryStatus,
   downloadFullQuranTextOffline,
-  downloadFullMushafOffline,
+  // downloadFullMushafOffline,
   downloadFullTafseerOffline,
   downloadAllDuaAudioOffline,
   downloadAllHadithBooksWithCancel,
@@ -106,7 +106,7 @@ export default function OfflineLibraryModal({
 
   const allDownloaded =
     Boolean(status?.quranText?.downloaded) &&
-    Boolean(status?.quranMushaf?.downloaded) &&
+    // Boolean(status?.quranMushaf?.downloaded) &&
     Boolean(status?.duaAudio?.downloaded) &&
     Boolean(status?.hadith?.allDownloaded);
 
@@ -368,7 +368,8 @@ export default function OfflineLibraryModal({
                   <Text style={{ color: allDownloaded ? '#15803d' : '#d9f2e1', fontSize: 11, marginTop: 1 }}>
                     {allDownloaded
                       ? 'Everything saved permanently on your device'
-                      : 'Saves all 114 Surahs, 604 Mushaf pages, 10 Hadith books & Dua audio'}
+                      // Original: 'Saves all 114 Surahs, 604 Mushaf pages, 10 Hadith books & Dua audio'
+                      : 'Saves all 114 Surahs, 10 Hadith books, Tafseer & Dua audio'}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -389,6 +390,7 @@ export default function OfflineLibraryModal({
               onRemove: () => handleClear('quranText', 'Quran Text'),
             })}
 
+            {/* 15-Line & 13-Line Mushaf offline pack commented out
             {renderPackRow({
               key: 'quranMushaf',
               icon: 'reader',
@@ -405,6 +407,7 @@ export default function OfflineLibraryModal({
                 ),
               onRemove: () => handleClear('quranMushaf', 'Mushaf'),
             })}
+            */}
 
             {renderPackRow({
               key: 'hadith',

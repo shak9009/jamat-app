@@ -204,10 +204,7 @@ export async function downloadFullQuranTextOffline(onProgress, cancelRef) {
   return manifest.quranText;
 }
 
-/**
- * Downloads all 30 Juz of word-by-word IndoPak & Uthmani Mushaf data
- * and saves BOTH all 604 pages of 15-Line Mushaf AND all 30 Juz / 114 Surahs of 13-Line Mushaf offline.
- */
+/* 15-Line & 13-Line Mushaf offline downloader commented out per user request
 export async function downloadFullMushafOffline(onProgress, cancelRef) {
   if (!OFFLINE_LIB_ROOT) throw new Error('Offline storage unavailable');
 
@@ -302,6 +299,7 @@ export async function downloadFullMushafOffline(onProgress, cancelRef) {
   onProgress?.(100, 'Full 15-Line & 13-Line Mushaf saved offline!');
   return manifest.quranMushaf;
 }
+*/
 
 /**
  * Downloads a complete Tafseer edition (all 114 Surahs) using per-Surah JSON packs.
@@ -497,12 +495,14 @@ export async function downloadCompleteIslamicLibrary(
     );
   }
 
+  /* 15/13-Line Mushaf offline step commented out
   if (!status.quranMushaf?.downloaded) {
     await downloadFullMushafOffline(
       (pct, msg) => onStatus?.({ stage: '15/13-Line Mushaf', percent: pct, message: msg }),
       cancelRef
     );
   }
+  */
 
   if (!status.duaAudio?.downloaded) {
     await downloadAllDuaAudioOffline(

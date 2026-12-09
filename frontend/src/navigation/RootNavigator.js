@@ -30,7 +30,8 @@ import BecomeAdminScreen from '../screens/Requests/BecomeAdminScreen';
 import CustomHeader from '../components/CustomHeader';
 import QuranScreen from '../screens/Quran/QuranScreen';
 import SurahDetailScreen from '../screens/Quran/SurahDetailScreen';
-import MushafScreen from '../screens/Quran/MushafScreen';
+// 13-Line & 15-Line Mushaf route disabled (commented out)
+// import MushafScreen from '../screens/Quran/MushafScreen';
 import DuaScreen from '../screens/Dua/DuaScreen';
 import HadithBooksScreen from '../screens/Hadith/HadithBooksScreen';
 import HadithDetailScreen from '../screens/Hadith/HadithDetailScreen';
@@ -69,7 +70,7 @@ function UserFlow() {
       <Stack.Screen name="UlamasAndBayans" component={UlamasAndBayansScreen} />
       <Stack.Screen name="Quran" component={QuranScreen} />
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
-      <Stack.Screen name="Mushaf" component={MushafScreen} />
+      {/* <Stack.Screen name="Mushaf" component={MushafScreen} /> */}
       <Stack.Screen name="Dua" component={DuaScreen} />
       <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
       <Stack.Screen name="HadithDetail" component={HadithDetailScreen} />
@@ -93,7 +94,7 @@ function AdminFlow() {
       <Stack.Screen name="BecomeAdmin" component={BecomeAdminScreen} />
       <Stack.Screen name="Quran" component={QuranScreen} />
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
-      <Stack.Screen name="Mushaf" component={MushafScreen} />
+      {/* <Stack.Screen name="Mushaf" component={MushafScreen} /> */}
       <Stack.Screen name="Dua" component={DuaScreen} />
       <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
       <Stack.Screen name="HadithDetail" component={HadithDetailScreen} />
@@ -119,7 +120,7 @@ function MasterAdminFlow() {
       <Stack.Screen name="ManageUsers" component={ManageUsersScreen} />
       <Stack.Screen name="Quran" component={QuranScreen} />
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
-      <Stack.Screen name="Mushaf" component={MushafScreen} />
+      {/* <Stack.Screen name="Mushaf" component={MushafScreen} /> */}
       <Stack.Screen name="Dua" component={DuaScreen} />
       <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
       <Stack.Screen name="HadithDetail" component={HadithDetailScreen} />

@@ -123,7 +123,7 @@ const DailyQuranSlider = memo(function DailyQuranSlider({
           }));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [currentSlideIndex, slides, selectedTranslations, slideTranslationsMap]);
 
   return (
@@ -328,7 +328,7 @@ function QuranScreenComponent({ navigation }) {
           return parsed;
         }
       }
-    } catch (_) {}
+    } catch (_) { }
     return DEFAULT_TRANSLATIONS;
   };
 
@@ -395,7 +395,7 @@ function QuranScreenComponent({ navigation }) {
           return [dailySlide, ...rest.slice(0, 5)];
         });
       }
-    }).catch(() => {});
+    }).catch(() => { });
 
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
@@ -485,14 +485,14 @@ function QuranScreenComponent({ navigation }) {
       if (rate) setPlaybackRate(rate);
       if (scKey === 'uthmani' || scKey === 'indopak') setScriptType(scKey);
       if (romKey !== null) setShowRomanEnglish(romKey === 'true');
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const updateSurahFontStyle = async (fontId) => {
     setSurahFontStyle(fontId);
     try {
       await AsyncStorage.setItem(SURAH_CALLIGRAPHY_STORAGE_KEY, fontId);
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const toggleQuranScreenTranslation = async (editionId) => {
@@ -504,7 +504,7 @@ function QuranScreenComponent({ navigation }) {
     setSelectedTranslations(updated);
     try {
       await AsyncStorage.setItem('quran_selected_translations', JSON.stringify(updated));
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const toggleBookmark = async (surahNumber) => {
@@ -518,7 +518,7 @@ function QuranScreenComponent({ navigation }) {
     setBookmarks(updated);
     try {
       await AsyncStorage.setItem('quran_bookmarked_surahs', JSON.stringify(updated));
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const handlePlaySurahAudio = async (surah) => {
@@ -749,9 +749,9 @@ function QuranScreenComponent({ navigation }) {
         </TouchableOpacity>
       ) : null}
 
-      {/* Search Bar */}
-      <View style={styles.searchSection}>
-        <View style={styles.searchInputWrapper}>
+      {/* Search Bar + Settings Button */}
+      <View style={[styles.searchSection, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+        <View style={[styles.searchInputWrapper, { flex: 1 }]}>
           <Ionicons name="search" size={20} color="#777" style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
@@ -767,9 +767,16 @@ function QuranScreenComponent({ navigation }) {
             </TouchableOpacity>
           ) : null}
         </View>
+        <TouchableOpacity
+          style={styles.quranSettingsBtn}
+          onPress={() => setShowSettingsModal(true)}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="settings-outline" size={18} color="#1b6b3c" />
+        </TouchableOpacity>
       </View>
 
-      {/* Mushaf 15-Line / 13-Line Quick Launch + Settings Row */}
+      {/* Mushaf 15-Line / 13-Line Quick Launch + Settings Row (Commented out)
       <View style={styles.mushafQuickRow}>
         <TouchableOpacity
           style={styles.mushafQuickBtn}
@@ -797,6 +804,7 @@ function QuranScreenComponent({ navigation }) {
           <Ionicons name="settings-outline" size={18} color="#1b6b3c" />
         </TouchableOpacity>
       </View>
+      */}
 
       {/* Quick Audio Mode Strip: Play Quran + Fateh Muhammad Jalandhari Urdu Translation */}
       <TouchableOpacity
@@ -815,7 +823,7 @@ function QuranScreenComponent({ navigation }) {
           playWithTranslationRef.current = nextEnabled;
           try {
             await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, nextEnabled ? 'true' : 'false');
-          } catch (_) {}
+          } catch (_) { }
           if (audioStatus.url) {
             sequentialSurahRef.current = null;
             await quranAudioService.stop();
@@ -890,7 +898,8 @@ function QuranScreenComponent({ navigation }) {
             Download Offline Full Data (Quran • Hadees • Dua)
           </Text>
           <Text style={[styles.lastReadLabel, { marginTop: 1 }]} numberOfLines={1}>
-            114 Surahs • 604 Mushaf Pages • 10 Hadith Kutub • Dua Audio
+            {/* Original: 114 Surahs • 604 Mushaf Pages • 10 Hadith Kutub • Dua Audio */}
+            114 Surahs • 10 Hadith Kutub • Dua Audio
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color="#1b6b3c" />
@@ -1053,14 +1062,14 @@ function QuranScreenComponent({ navigation }) {
           setArabicFontSize(val);
           try {
             await AsyncStorage.setItem('quran_arabic_font_size', String(val));
-          } catch (_) {}
+          } catch (_) { }
         }}
         selectedFont={selectedFont}
         onUpdateFont={async (ff) => {
           setSelectedFont(ff);
           try {
             await AsyncStorage.setItem('quran_arabic_font_family', ff);
-          } catch (_) {}
+          } catch (_) { }
         }}
         scriptType={scriptType}
         onUpdateScriptType={async (sc) => {
@@ -1070,7 +1079,7 @@ function QuranScreenComponent({ navigation }) {
           try {
             await AsyncStorage.setItem(QURAN_SCRIPT_STORAGE_KEY, sc);
             await AsyncStorage.setItem('quran_arabic_font_family', nextFont);
-          } catch (_) {}
+          } catch (_) { }
         }}
         showRomanEnglish={showRomanEnglish || selectedTranslations.includes('en.transliteration')}
         onUpdateRomanEnglish={async (nextVal) => {
@@ -1078,7 +1087,7 @@ function QuranScreenComponent({ navigation }) {
           setShowRomanEnglish(enabled);
           try {
             await AsyncStorage.setItem(ROMAN_ENGLISH_STORAGE_KEY, enabled ? 'true' : 'false');
-          } catch (_) {}
+          } catch (_) { }
           const hasTranslit = selectedTranslations.includes('en.transliteration');
           if ((enabled && !hasTranslit) || (!enabled && hasTranslit && selectedTranslations.length > 1)) {
             await toggleQuranScreenTranslation('en.transliteration');
@@ -1092,7 +1101,7 @@ function QuranScreenComponent({ navigation }) {
           selectedReciterRef.current = recId;
           try {
             await AsyncStorage.setItem(RECITER_STORAGE_KEY, recId);
-          } catch (_) {}
+          } catch (_) { }
         }}
         playWithTranslation={playWithTranslation}
         onUpdatePlayWithTranslation={async (nextVal) => {
@@ -1101,7 +1110,7 @@ function QuranScreenComponent({ navigation }) {
           playWithTranslationRef.current = enabled;
           try {
             await AsyncStorage.setItem(AUDIO_WITH_TRANSLATION_STORAGE_KEY, enabled ? 'true' : 'false');
-          } catch (_) {}
+          } catch (_) { }
         }}
         playbackRate={playbackRate}
         onUpdatePlaybackRate={async (spd) => {
@@ -1115,7 +1124,7 @@ function QuranScreenComponent({ navigation }) {
           setTafseerEdition(ed);
           try {
             await AsyncStorage.setItem(TAFSEER_EDITION_STORAGE_KEY, ed);
-          } catch (_) {}
+          } catch (_) { }
         }}
       />
 
