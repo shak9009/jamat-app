@@ -137,12 +137,11 @@ export default StyleSheet.create({
     paddingHorizontal: 0,
     overflow: 'visible',
   },
-  rtlLineInner: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    flexWrap: 'nowrap',
-    flexShrink: 0,
-    overflow: 'visible',
+  unifiedLineText: {
+    width: '100%',
+    writingDirection: 'rtl',
+    color: '#111827',
+    includeFontPadding: true,
   },
   romanLineText: {
     width: '100%',
