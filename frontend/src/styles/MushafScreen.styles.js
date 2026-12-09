@@ -158,9 +158,9 @@ export default StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 6,
-    paddingTop: 6,
-    paddingBottom: 10,
+    paddingHorizontal: 2,
+    paddingTop: 4,
+    paddingBottom: 8,
   },
   pagerBar: {
     flexDirection: 'row',

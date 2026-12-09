@@ -786,7 +786,7 @@ export default StyleSheet.create({
 
   // Full Surah Mushaf view styles
   fullSurahScrollContent: {
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     paddingBottom: 60,
   },
   fullSurahScrollImmersive: {
