@@ -14,11 +14,15 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DUA_CATEGORIES, DUAS_LIST, HISNUL_CHAPTERS } from '../../data/duaData';
 import { RUQYAH_SUBFILTERS, RUQYAH_MAHRAM_NOTICE } from '../../data/ruqyahData';
+import { DEFAULT_QURAN_FONT, QURAN_FONTS } from '../../constants/fonts';
+import { sanitizeQuranText } from '../../utils/quranText';
 import { quranAudioService } from '../../services/quranAudioService';
 import { resolveDuaAudioUri, getOfflineLibraryStatus } from '../../services/offlineLibraryService';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
 import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
+
+const DUA_ARABIC_FONT_KEY = 'dua_arabic_font_v1';
 
 function getDuaTracks(dua) {
   if (!dua) return [];
@@ -42,6 +46,7 @@ function DuaScreenComponent({ navigation }) {
   const [favorites, setFavorites] = useState([]);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
   const [duaAudioOffline, setDuaAudioOffline] = useState(false);
+  const [arabicFont, setArabicFont] = useState(DEFAULT_QURAN_FONT);
 
   const flatListRef = useRef(null);
   const playbackCursorRef = useRef(null);
@@ -139,7 +144,19 @@ function DuaScreenComponent({ navigation }) {
         const parsedCounts = JSON.parse(savedCounts);
         if (parsedCounts && typeof parsedCounts === 'object') setTasbihCounts(parsedCounts);
       }
+
+      const savedFont = await AsyncStorage.getItem(DUA_ARABIC_FONT_KEY);
+      if (savedFont && QURAN_FONTS.some((f) => f.fontFamily === savedFont)) {
+        setArabicFont(savedFont);
+      }
     } catch (_) {}
+  };
+
+  const handleCycleArabicFont = () => {
+    const idx = QURAN_FONTS.findIndex((f) => f.fontFamily === arabicFont);
+    const nextFont = QURAN_FONTS[(idx + 1) % QURAN_FONTS.length].fontFamily;
+    setArabicFont(nextFont);
+    AsyncStorage.setItem(DUA_ARABIC_FONT_KEY, nextFont).catch(() => {});
   };
 
   const toggleFavorite = async (duaId) => {
@@ -458,6 +475,14 @@ function DuaScreenComponent({ navigation }) {
   });
 
   filteredDuasRef.current = filteredDuas;
+  const isNastaleeq = arabicFont === 'IndoPak-Nastaleeq';
+  const formatArabicText = (raw) =>
+    raw
+      ? sanitizeQuranText(raw, {
+          normalizeNastaleeq: isNastaleeq,
+          normalizeSukun: !isNastaleeq,
+        })
+      : '';
   const currentCounts = (tasbihCounts && typeof tasbihCounts === 'object') ? tasbihCounts : {};
   const renderDuaItem = ({ item }) => {
     const cardTracks = getDuaTracks(item);
@@ -547,7 +572,18 @@ function DuaScreenComponent({ navigation }) {
           <View>
             {item.startsWithBismillah ? (
               <View style={styles.bismillahBanner}>
-                <Text style={styles.bismillahText}>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</Text>
+                <Text
+                  allowFontScaling={false}
+                  style={[
+                    styles.bismillahText,
+                    {
+                      fontFamily: arabicFont,
+                      ...(isNastaleeq ? { fontSize: 23 } : { fontSize: 20, lineHeight: 34 }),
+                    },
+                  ]}
+                >
+                  {formatArabicText('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
+                </Text>
               </View>
             ) : null}
             <View style={styles.verseListWrap}>
@@ -603,7 +639,18 @@ function DuaScreenComponent({ navigation }) {
                         />
                       </View>
                     </View>
-                    <Text style={styles.verseArabicText}>{line.arabic}</Text>
+                    <Text
+                      allowFontScaling={false}
+                      style={[
+                        styles.verseArabicText,
+                        {
+                          fontFamily: arabicFont,
+                          ...(isNastaleeq ? { fontSize: 24 } : { fontSize: 21, lineHeight: 40 }),
+                        },
+                      ]}
+                    >
+                      {formatArabicText(line.arabic)}
+                    </Text>
                     {!!line.urduTranslation && (
                       <Text style={styles.verseUrduText}>{line.urduTranslation}</Text>
                     )}
@@ -622,7 +669,18 @@ function DuaScreenComponent({ navigation }) {
           <>
             {/* Arabic Text Box */}
             <View style={styles.arabicBox}>
-              <Text style={styles.arabicText}>{item.arabic}</Text>
+              <Text
+                allowFontScaling={false}
+                style={[
+                  styles.arabicText,
+                  {
+                    fontFamily: arabicFont,
+                    ...(isNastaleeq ? { fontSize: 25 } : { fontSize: 22, lineHeight: 44 }),
+                  },
+                ]}
+              >
+                {formatArabicText(item.arabic)}
+              </Text>
             </View>
 
             {/* Transliteration */}
@@ -797,45 +855,75 @@ function DuaScreenComponent({ navigation }) {
         />
       </View>
 
-      {/* Offline Duas + Audio Manager Banner */}
-      <TouchableOpacity
-        onPress={() => setShowOfflineModal(true)}
-        activeOpacity={0.8}
+      {/* Offline Duas + Audio Manager Banner & Arabic Font Switcher */}
+      <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          backgroundColor: duaAudioOffline ? '#dcfce7' : '#eef6f0',
+          gap: 8,
           marginHorizontal: 14,
           marginTop: 10,
           marginBottom: 2,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: duaAudioOffline ? '#86efac' : '#c9e2d2',
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-          <Ionicons
-            name={duaAudioOffline ? 'checkmark-circle' : 'cloud-download-outline'}
-            size={17}
-            color="#1b6b3c"
-          />
-          <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a3d1f', flex: 1 }} numberOfLines={1}>
-            {duaAudioOffline
-              ? `All ${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Ch. + Ruqyah) + Audio Offline`
-              : `${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Hisnul Ch. + Ruqyah) Offline • Download Audio`}
+        <TouchableOpacity
+          onPress={() => setShowOfflineModal(true)}
+          activeOpacity={0.8}
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: duaAudioOffline ? '#dcfce7' : '#eef6f0',
+            paddingHorizontal: 11,
+            paddingVertical: 8,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: duaAudioOffline ? '#86efac' : '#c9e2d2',
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
+            <Ionicons
+              name={duaAudioOffline ? 'checkmark-circle' : 'cloud-download-outline'}
+              size={16}
+              color="#1b6b3c"
+            />
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0a3d1f', flex: 1 }} numberOfLines={1}>
+              {duaAudioOffline
+                ? `All ${DUAS_LIST.length} Duas (${HISNUL_CHAPTERS.length} Ch. + Ruqyah) Offline`
+                : `${DUAS_LIST.length} Duas Offline • Download Audio`}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={15} color="#1b6b3c" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={handleCycleArabicFont}
+          activeOpacity={0.8}
+          style={{
+            backgroundColor: '#eef6f0',
+            borderColor: '#1b6b3c',
+            borderWidth: 1,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            borderRadius: 10,
+          }}
+        >
+          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0a3d1f' }} numberOfLines={1}>
+            {arabicFont === 'IndoPak-Nastaleeq'
+              ? 'Font: IndoPak'
+              : arabicFont === 'IndoPak-DigitalKhatt'
+                ? 'Font: Khatt'
+                : 'Font: Uthmani'}
           </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={16} color="#1b6b3c" />
-      </TouchableOpacity>
+        </TouchableOpacity>
+      </View>
 
       {/* Dua List */}
       <FlatList
         ref={flatListRef}
         data={filteredDuas}
-        extraData={`${activePlayback?.duaId}:${activePlayback?.lineIndex}:${audioStatus.isPlaying}:${audioStatus.isBuffering}:${autoContinueRuqyah}`}
+        extraData={`${activePlayback?.duaId}:${activePlayback?.lineIndex}:${audioStatus.isPlaying}:${audioStatus.isBuffering}:${autoContinueRuqyah}:${arabicFont}`}
         keyExtractor={(item) => item.id}
         renderItem={renderDuaItem}
         onScrollToIndexFailed={(info) => {

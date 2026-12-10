@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { URDU_FONT_FAMILY } from '../constants/fonts';
+import { DEFAULT_QURAN_FONT, URDU_FONT_FAMILY } from '../constants/fonts';
 
 const styles = StyleSheet.create({
   container: {
@@ -131,11 +131,14 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   arabicText: {
-    fontSize: 22,
-    lineHeight: 44,
+    fontSize: 25,
     textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+    paddingVertical: 4,
     color: '#111827',
-    fontFamily: 'Amiri-Regular',
+    fontFamily: DEFAULT_QURAN_FONT,
+    fontWeight: 'normal',
   },
   transliterationBox: {
     marginBottom: 8,
@@ -482,9 +485,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   bismillahText: {
-    fontFamily: 'Amiri-Regular',
-    fontSize: 20,
-    lineHeight: 34,
+    fontFamily: DEFAULT_QURAN_FONT,
+    fontWeight: 'normal',
+    fontSize: 23,
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+    paddingVertical: 2,
     color: '#0a3d1f',
     textAlign: 'center',
   },
@@ -541,10 +547,13 @@ const styles = StyleSheet.create({
     color: '#1b6b3c',
   },
   verseArabicText: {
-    fontFamily: 'Amiri-Regular',
-    fontSize: 21,
-    lineHeight: 40,
+    fontFamily: DEFAULT_QURAN_FONT,
+    fontWeight: 'normal',
+    fontSize: 24,
     textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+    paddingVertical: 4,
     color: '#111827',
     marginBottom: 6,
   },
