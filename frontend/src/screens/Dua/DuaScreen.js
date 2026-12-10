@@ -20,15 +20,38 @@ import OfflineLibraryModal from '../../components/OfflineLibraryModal';
 import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
+function getDuaTracks(dua) {
+  if (!dua) return [];
+  if (Array.isArray(dua.lines) && dua.lines.length > 0) {
+    return dua.lines.map((l) => l.audioUrl).filter(Boolean);
+  }
+  if (Array.isArray(dua.audioUrls) && dua.audioUrls.length > 0) {
+    return dua.audioUrls.filter(Boolean);
+  }
+  if (dua.audioUrl) return [dua.audioUrl];
+  return [];
+}
+
 function DuaScreenComponent({ navigation }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [ruqyahSubfilter, setRuqyahSubfilter] = useState('all');
+  const [autoContinueRuqyah, setAutoContinueRuqyah] = useState(true);
+  const [activePlayback, setActivePlayback] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [tasbihCounts, setTasbihCounts] = useState({});
   const [favorites, setFavorites] = useState([]);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
   const [duaAudioOffline, setDuaAudioOffline] = useState(false);
-  const audioQueueRef = useRef(null);
+
+  const flatListRef = useRef(null);
+  const playbackCursorRef = useRef(null);
+  const advancerLockRef = useRef(null);
+  const filteredDuasRef = useRef([]);
+  const autoContinueRef = useRef(true);
+  const startPlaybackRef = useRef(null);
+  const findAdjacentRef = useRef(null);
+
+  autoContinueRef.current = autoContinueRuqyah;
 
   // Audio player state
   const [audioStatus, setAudioStatus] = useState({
@@ -49,32 +72,48 @@ function DuaScreenComponent({ navigation }) {
     const unsubscribe = quranAudioService.subscribeStatus((status) => {
       if (status && typeof status === 'object') {
         setAudioStatus(status);
-        const queue = audioQueueRef.current;
+        const cursor = playbackCursorRef.current;
         if (
           status.isEnded &&
-          queue &&
-          status.metadata?.duaId === queue.duaId
+          cursor &&
+          status.metadata?.duaId === cursor.duaId
         ) {
-          const nextIdx = queue.index + 1;
-          if (nextIdx < queue.urls.length) {
-            const nextMeta = {
-              ...queue.meta,
-              title: `${queue.baseTitle} (${nextIdx + 1}/${queue.urls.length})`,
-            };
-            audioQueueRef.current = { ...queue, index: nextIdx };
-            const nextRawUrl = queue.urls[nextIdx];
-            resolveDuaAudioUri(nextRawUrl)
-              .then((resolvedUri) => {
-                if (queue.urls[nextIdx + 1]) {
-                  quranAudioService.preload(queue.urls[nextIdx + 1]);
-                }
-                return quranAudioService.play(resolvedUri, nextMeta);
-              })
-              .catch(() => {
-                audioQueueRef.current = null;
+          const metaIdx =
+            typeof status.metadata?.trackIndex === 'number'
+              ? status.metadata.trackIndex
+              : cursor.lineIndex;
+          if (metaIdx !== cursor.lineIndex) return;
+
+          const lockKey = `${cursor.duaId}:${cursor.lineIndex}`;
+          if (advancerLockRef.current === lockKey) return;
+          advancerLockRef.current = lockKey;
+
+          const nextLine = cursor.lineIndex + 1;
+          if (nextLine < cursor.tracks.length) {
+            startPlaybackRef.current?.(
+              cursor.dua,
+              nextLine,
+              cursor.continuousAll,
+              false
+            );
+          } else if (cursor.continuousAll) {
+            const nextDua = findAdjacentRef.current?.(cursor.duaId, 1);
+            if (nextDua) {
+              startPlaybackRef.current?.(nextDua, 0, true, true);
+            } else {
+              playbackCursorRef.current = null;
+              setActivePlayback(null);
+              Toast.show({
+                type: 'success',
+                text1: 'Ruqyah Completed',
+                text2: 'All playable Ruqyah verses and duas finished.',
+                position: 'bottom',
+                visibilityTime: 2500,
               });
+            }
           } else {
-            audioQueueRef.current = null;
+            playbackCursorRef.current = null;
+            setActivePlayback(null);
           }
         }
       }
@@ -150,54 +189,182 @@ function DuaScreenComponent({ navigation }) {
     } catch (_) {}
   };
 
-  const handleToggleAudio = async (dua) => {
-    const queueUrls =
-      Array.isArray(dua.audioUrls) && dua.audioUrls.length > 0
-        ? dua.audioUrls
-        : dua.audioUrl
-          ? [dua.audioUrl]
-          : [];
-    if (!queueUrls.length) return;
+  const scrollToDuaCard = (duaId) => {
+    const idx = filteredDuasRef.current.findIndex((d) => d.id === duaId);
+    if (idx < 0 || !flatListRef.current) return;
+    try {
+      flatListRef.current.scrollToIndex({
+        index: idx,
+        animated: true,
+        viewPosition: 0.05,
+      });
+    } catch (_) {}
+  };
 
-    const targetUri = await resolveDuaAudioUri(queueUrls[0]);
+  const findAdjacentPlayableDua = (currentDuaId, direction = 1) => {
+    const visibleList = filteredDuasRef.current || [];
+    const activeList = visibleList.some((d) => d.id === currentDuaId)
+      ? visibleList
+      : (DUAS_LIST || []).filter((d) => d.isRuqyah);
+    const startIdx = activeList.findIndex((d) => d.id === currentDuaId);
+    if (startIdx < 0) return null;
+    for (let i = startIdx + direction; i >= 0 && i < activeList.length; i += direction) {
+      if (getDuaTracks(activeList[i]).length > 0) {
+        return activeList[i];
+      }
+    }
+    return null;
+  };
+  findAdjacentRef.current = findAdjacentPlayableDua;
+
+  const startDuaPlayback = async (
+    dua,
+    startLineIndex = 0,
+    forceContinuous,
+    shouldScroll = false
+  ) => {
+    const tracks = getDuaTracks(dua);
+    if (!tracks.length) return false;
+    const safeIdx = Math.max(0, Math.min(startLineIndex, tracks.length - 1));
+    const continuousAll =
+      typeof forceContinuous === 'boolean'
+        ? forceContinuous
+        : Boolean(dua.isRuqyah && autoContinueRef.current);
+
+    playbackCursorRef.current = {
+      duaId: dua.id,
+      dua,
+      tracks,
+      lineIndex: safeIdx,
+      continuousAll,
+    };
+    advancerLockRef.current = null;
+    setActivePlayback({
+      duaId: dua.id,
+      lineIndex: safeIdx,
+      totalLines: tracks.length,
+    });
+
+    if (shouldScroll) {
+      scrollToDuaCard(dua.id);
+    }
+
+    const baseReciter = dua.isRuqyah
+      ? dua.ruqyahSection === 'hadith'
+        ? 'Ruqyah Shariyyah • Arabic Voice'
+        : 'Sheikh Mishary Rashid Alafasy'
+      : dua.isHisnulMuslim
+        ? 'Hisnul Muslim • Arabic Voice'
+        : 'Sheikh Mishary Rashid Alafasy';
+    const progressTag =
+      tracks.length > 1
+        ? ` • Line ${safeIdx + 1}/${tracks.length}`
+        : continuousAll
+          ? ' • Auto-Next'
+          : '';
+    const meta = {
+      duaId: dua.id,
+      trackIndex: safeIdx,
+      totalTracks: tracks.length,
+      title: tracks.length > 1 ? `${dua.title} (${safeIdx + 1}/${tracks.length})` : dua.title,
+      arabicTitle: dua.urduTitle || dua.arabicTitle,
+      reciter: `${baseReciter}${progressTag}`,
+    };
+
+    try {
+      const nextInCard = tracks[safeIdx + 1];
+      if (nextInCard) {
+        quranAudioService.preload(nextInCard);
+      } else if (continuousAll) {
+        const nextCard = findAdjacentPlayableDua(dua.id, 1);
+        const nextCardFirst = nextCard ? getDuaTracks(nextCard)[0] : null;
+        if (nextCardFirst) quranAudioService.preload(nextCardFirst);
+      }
+
+      const resolvedUri = await resolveDuaAudioUri(tracks[safeIdx]);
+      await quranAudioService.play(resolvedUri, meta);
+      return true;
+    } catch (_) {
+      advancerLockRef.current = null;
+      return false;
+    }
+  };
+  startPlaybackRef.current = startDuaPlayback;
+
+  const handleToggleAudio = async (dua) => {
+    const tracks = getDuaTracks(dua);
+    if (!tracks.length) return;
+
     const isSame =
       audioStatus.metadata?.duaId === dua.id ||
-      (Boolean(dua.audioUrl) &&
-        (audioStatus.url === dua.audioUrl || audioStatus.url === targetUri));
+      playbackCursorRef.current?.duaId === dua.id;
 
     if (isSame && audioStatus.isPlaying) {
       await quranAudioService.pause();
     } else if (isSame && !audioStatus.isPlaying && !audioStatus.isEnded) {
       await quranAudioService.resume();
     } else {
-      const reciter = dua.isRuqyah
-        ? dua.ruqyahSection === 'hadith'
-          ? 'Ruqyah Shariyyah • Arabic Voice'
-          : 'Sheikh Mishary Rashid Alafasy'
-        : dua.isHisnulMuslim
-          ? 'Hisnul Muslim • Arabic Voice'
-          : 'Sheikh Mishary Rashid Alafasy';
-      const meta = {
-        duaId: dua.id,
-        title:
-          queueUrls.length > 1 ? `${dua.title} (1/${queueUrls.length})` : dua.title,
-        arabicTitle: dua.urduTitle || dua.arabicTitle,
-        reciter,
-      };
-      audioQueueRef.current =
-        queueUrls.length > 1
-          ? {
-              duaId: dua.id,
-              urls: queueUrls,
-              index: 0,
-              baseTitle: dua.title,
-              meta,
-            }
-          : null;
-      if (queueUrls.length > 1) {
-        quranAudioService.preload(queueUrls[1]);
+      await startDuaPlayback(dua, 0, Boolean(dua.isRuqyah && autoContinueRef.current), false);
+    }
+  };
+
+  const handleStepTrack = async (direction = 1) => {
+    const cursor = playbackCursorRef.current;
+    if (!cursor) return;
+    if (direction > 0) {
+      if (cursor.lineIndex + 1 < cursor.tracks.length) {
+        await startDuaPlayback(cursor.dua, cursor.lineIndex + 1, cursor.continuousAll, false);
+        return;
       }
-      await quranAudioService.play(targetUri, meta);
+      const nextDua = findAdjacentPlayableDua(cursor.duaId, 1);
+      if (nextDua) {
+        await startDuaPlayback(nextDua, 0, cursor.continuousAll, true);
+      }
+      return;
+    }
+    if (cursor.lineIndex > 0) {
+      await startDuaPlayback(cursor.dua, cursor.lineIndex - 1, cursor.continuousAll, false);
+      return;
+    }
+    const prevDua = findAdjacentPlayableDua(cursor.duaId, -1);
+    if (prevDua) {
+      const prevTracks = getDuaTracks(prevDua);
+      await startDuaPlayback(
+        prevDua,
+        Math.max(0, prevTracks.length - 1),
+        cursor.continuousAll,
+        true
+      );
+    }
+  };
+
+  const handlePlayAllRuqyah = async () => {
+    const isRuqyahPlaying =
+      playbackCursorRef.current?.dua?.isRuqyah && audioStatus.isPlaying;
+    const isRuqyahPaused =
+      playbackCursorRef.current?.dua?.isRuqyah &&
+      !audioStatus.isPlaying &&
+      !audioStatus.isEnded &&
+      Boolean(audioStatus.url);
+
+    if (isRuqyahPlaying) {
+      await quranAudioService.pause();
+      return;
+    }
+    if (isRuqyahPaused) {
+      if (playbackCursorRef.current) {
+        playbackCursorRef.current.continuousAll = autoContinueRef.current;
+      }
+      await quranAudioService.resume();
+      return;
+    }
+
+    const firstPlayable = (filteredDuasRef.current || []).find(
+      (d) => getDuaTracks(d).length > 0
+    );
+    if (firstPlayable) {
+      if (!autoContinueRuqyah) setAutoContinueRuqyah(true);
+      await startDuaPlayback(firstPlayable, 0, true, true);
     }
   };
 
@@ -290,13 +457,14 @@ function DuaScreenComponent({ navigation }) {
     return true;
   });
 
+  filteredDuasRef.current = filteredDuas;
   const currentCounts = (tasbihCounts && typeof tasbihCounts === 'object') ? tasbihCounts : {};
   const renderDuaItem = ({ item }) => {
-    const hasAudio = Boolean(
-      item.audioUrl || (Array.isArray(item.audioUrls) && item.audioUrls.length > 0)
-    );
+    const cardTracks = getDuaTracks(item);
+    const hasAudio = cardTracks.length > 0;
     const isSameTrack =
       audioStatus.metadata?.duaId === item.id ||
+      activePlayback?.duaId === item.id ||
       (Boolean(item.audioUrl) && audioStatus.url === item.audioUrl);
     const isPlaying = isSameTrack && audioStatus.isPlaying;
     const isBuffering = isSameTrack && audioStatus.isBuffering;
@@ -304,6 +472,7 @@ function DuaScreenComponent({ navigation }) {
     const count = currentCounts[item.id] || 0;
     const target = item.recommendedCount || 1;
     const isCompleted = count >= target && count > 0;
+    const hasLineByLine = Array.isArray(item.lines) && item.lines.length > 1;
 
     return (
       <View style={[styles.duaCard, isPlaying && styles.duaCardActive]}>
@@ -373,29 +542,109 @@ function DuaScreenComponent({ navigation }) {
           </View>
         </View>
 
-        {/* Arabic Text Box */}
-        <View style={styles.arabicBox}>
-          <Text style={styles.arabicText}>{item.arabic}</Text>
-        </View>
-
-        {/* Transliteration */}
-        {item.transliteration ? (
-          <View style={styles.transliterationBox}>
-            <Text style={styles.transliterationLabel}>Transliteration:</Text>
-            <Text style={styles.transliterationText}>{item.transliteration}</Text>
+        {/* Arabic + Line-by-Line Verses OR Standard Dua Card Layout */}
+        {hasLineByLine ? (
+          <View>
+            {item.startsWithBismillah ? (
+              <View style={styles.bismillahBanner}>
+                <Text style={styles.bismillahText}>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</Text>
+              </View>
+            ) : null}
+            <View style={styles.verseListWrap}>
+              {item.lines.map((line, lIdx) => {
+                const isLineActive =
+                  isSameTrack &&
+                  activePlayback?.lineIndex === lIdx &&
+                  !audioStatus.isEnded;
+                return (
+                  <TouchableOpacity
+                    key={`${item.id}_line_${line.ayah}`}
+                    activeOpacity={0.8}
+                    onPress={() =>
+                      startDuaPlayback(
+                        item,
+                        lIdx,
+                        Boolean(item.isRuqyah && autoContinueRef.current),
+                        false
+                      )
+                    }
+                    style={[styles.verseRow, isLineActive && styles.verseRowActive]}
+                  >
+                    <View style={styles.verseRowHeader}>
+                      <View
+                        style={[
+                          styles.verseNumBadge,
+                          isLineActive && styles.verseNumBadgeActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.verseNumText,
+                            isLineActive && styles.verseNumTextActive,
+                          ]}
+                        >
+                          Ayat {line.ayah} • {lIdx + 1}/{item.lines.length}
+                        </Text>
+                      </View>
+                      <View style={styles.verseStatusWrap}>
+                        {isLineActive ? (
+                          <Text style={styles.versePlayingTag}>
+                            {isPlaying ? 'Playing' : isBuffering ? 'Loading...' : 'Paused'}
+                          </Text>
+                        ) : null}
+                        <Ionicons
+                          name={
+                            isLineActive && isPlaying
+                              ? 'volume-high'
+                              : 'play-circle-outline'
+                          }
+                          size={18}
+                          color={isLineActive ? '#0a3d1f' : '#64748b'}
+                        />
+                      </View>
+                    </View>
+                    <Text style={styles.verseArabicText}>{line.arabic}</Text>
+                    {!!line.urduTranslation && (
+                      <Text style={styles.verseUrduText}>{line.urduTranslation}</Text>
+                    )}
+                    {!!line.transliteration && (
+                      <Text style={styles.verseRomanText}>{line.transliteration}</Text>
+                    )}
+                    {!!line.translation && (
+                      <Text style={styles.verseEnglishText}>"{line.translation}"</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
-        ) : null}
+        ) : (
+          <>
+            {/* Arabic Text Box */}
+            <View style={styles.arabicBox}>
+              <Text style={styles.arabicText}>{item.arabic}</Text>
+            </View>
 
-        {/* Translation */}
-        <View style={styles.translationBox}>
-          <Text style={styles.translationText}>"{item.translation}"</Text>
-        </View>
+            {/* Transliteration */}
+            {item.transliteration ? (
+              <View style={styles.transliterationBox}>
+                <Text style={styles.transliterationLabel}>Transliteration:</Text>
+                <Text style={styles.transliterationText}>{item.transliteration}</Text>
+              </View>
+            ) : null}
 
-        {/* Urdu Translation */}
-        {!!item.urduTranslation && (
-          <View style={styles.urduTranslationBox}>
-            <Text style={styles.urduTranslationText}>{item.urduTranslation}</Text>
-          </View>
+            {/* Translation */}
+            <View style={styles.translationBox}>
+              <Text style={styles.translationText}>"{item.translation}"</Text>
+            </View>
+
+            {/* Urdu Translation */}
+            {!!item.urduTranslation && (
+              <View style={styles.urduTranslationBox}>
+                <Text style={styles.urduTranslationText}>{item.urduTranslation}</Text>
+              </View>
+            )}
+          </>
         )}
 
         {/* Hadith / Quran Reference */}
@@ -584,12 +833,74 @@ function DuaScreenComponent({ navigation }) {
 
       {/* Dua List */}
       <FlatList
+        ref={flatListRef}
         data={filteredDuas}
+        extraData={`${activePlayback?.duaId}:${activePlayback?.lineIndex}:${audioStatus.isPlaying}:${audioStatus.isBuffering}:${autoContinueRuqyah}`}
         keyExtractor={(item) => item.id}
         renderItem={renderDuaItem}
+        onScrollToIndexFailed={(info) => {
+          setTimeout(() => {
+            try {
+              flatListRef.current?.scrollToIndex({
+                index: info.index,
+                animated: true,
+                viewPosition: 0.05,
+              });
+            } catch (_) {}
+          }, 180);
+        }}
         ListHeaderComponent={
           selectedCategory === 'ruqyah' ? (
             <View style={styles.ruqyahHeaderWrap}>
+              <View style={styles.ruqyahPlayerCard}>
+                <TouchableOpacity
+                  onPress={handlePlayAllRuqyah}
+                  activeOpacity={0.85}
+                  style={styles.ruqyahPlayAllBtn}
+                >
+                  <View style={styles.ruqyahPlayAllIconWrap}>
+                    <Ionicons
+                      name={
+                        activePlayback?.duaId?.startsWith('ruqyah_') && audioStatus.isPlaying
+                          ? 'pause'
+                          : 'play'
+                      }
+                      size={20}
+                      color="#0a3d1f"
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.ruqyahPlayAllTitle} numberOfLines={1}>
+                      {activePlayback?.duaId?.startsWith('ruqyah_') && audioStatus.isPlaying
+                        ? 'Pause Continuous Ruqyah'
+                        : 'Play Complete Ruqyah (Line by Line)'}
+                    </Text>
+                    <Text style={styles.ruqyahPlayAllUrdu} numberOfLines={1}>
+                      مکمل رقیہ لائن بائی لائن مسلسل سنیں
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    const nextVal = !autoContinueRuqyah;
+                    setAutoContinueRuqyah(nextVal);
+                    if (playbackCursorRef.current) {
+                      playbackCursorRef.current.continuousAll = nextVal;
+                    }
+                  }}
+                  activeOpacity={0.8}
+                  style={[
+                    styles.autoNextToggle,
+                    !autoContinueRuqyah && styles.autoNextToggleOff,
+                  ]}
+                >
+                  <Text style={styles.autoNextToggleText}>
+                    {autoContinueRuqyah ? 'Auto: ON' : 'Auto: OFF'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -670,12 +981,20 @@ function DuaScreenComponent({ navigation }) {
                 {audioStatus.metadata?.title || 'Playing Voice Recitation'}
               </Text>
               <Text style={styles.playerSubtitle} numberOfLines={1}>
-                {audioStatus.metadata?.arabicTitle || 'Sheikh Mishary Rashid Alafasy'}
+                {audioStatus.metadata?.reciter || audioStatus.metadata?.arabicTitle || 'Sheikh Mishary Rashid Alafasy'}
               </Text>
             </View>
           </View>
 
           <View style={styles.playerControls}>
+            <TouchableOpacity
+              onPress={() => handleStepTrack(-1)}
+              style={styles.playerNavBtn}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Ionicons name="play-skip-back" size={16} color="#ffffff" />
+            </TouchableOpacity>
+
             <TouchableOpacity
               onPress={() => {
                 if (audioStatus.isPlaying) {
@@ -694,8 +1013,17 @@ function DuaScreenComponent({ navigation }) {
             </TouchableOpacity>
 
             <TouchableOpacity
+              onPress={() => handleStepTrack(1)}
+              style={styles.playerNavBtn}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Ionicons name="play-skip-forward" size={16} color="#ffffff" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={() => {
-                audioQueueRef.current = null;
+                playbackCursorRef.current = null;
+                setActivePlayback(null);
                 quranAudioService.stop();
               }}
               style={styles.playerCloseBtn}
