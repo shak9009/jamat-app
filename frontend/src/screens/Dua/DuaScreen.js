@@ -16,6 +16,7 @@ import { DUA_CATEGORIES, DUAS_LIST, HISNUL_CHAPTERS } from '../../data/duaData';
 import { RUQYAH_SUBFILTERS, RUQYAH_MAHRAM_NOTICE } from '../../data/ruqyahData';
 import { DEFAULT_QURAN_FONT, QURAN_FONTS } from '../../constants/fonts';
 import { sanitizeQuranText } from '../../utils/quranText';
+import { transliterateUrduToRoman } from '../../utils/romanTransliterator';
 import { quranAudioService } from '../../services/quranAudioService';
 import { resolveDuaAudioUri, getOfflineLibraryStatus } from '../../services/offlineLibraryService';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
@@ -23,6 +24,21 @@ import Toast from 'react-native-toast-message';
 import ErrorBoundary from '../../components/ErrorBoundary';
 
 const DUA_ARABIC_FONT_KEY = 'dua_arabic_font_v1';
+const DUA_LANGS_KEY = 'dua_selected_langs_v1';
+const DEFAULT_DUA_LANGS = {
+  arabic: true,
+  transliteration: true,
+  english: true,
+  roman: true,
+  urdu: true,
+};
+const DUA_LANG_OPTIONS = [
+  { key: 'arabic', label: 'Arabic' },
+  { key: 'transliteration', label: 'Arabic Read' },
+  { key: 'english', label: 'English' },
+  { key: 'roman', label: 'Roman English' },
+  { key: 'urdu', label: 'Urdu (اردو)' },
+];
 
 function getDuaTracks(dua) {
   if (!dua) return [];
@@ -47,6 +63,7 @@ function DuaScreenComponent({ navigation }) {
   const [showOfflineModal, setShowOfflineModal] = useState(false);
   const [duaAudioOffline, setDuaAudioOffline] = useState(false);
   const [arabicFont, setArabicFont] = useState(DEFAULT_QURAN_FONT);
+  const [enabledLangs, setEnabledLangs] = useState(DEFAULT_DUA_LANGS);
 
   const flatListRef = useRef(null);
   const playbackCursorRef = useRef(null);
@@ -55,6 +72,7 @@ function DuaScreenComponent({ navigation }) {
   const autoContinueRef = useRef(true);
   const startPlaybackRef = useRef(null);
   const findAdjacentRef = useRef(null);
+  const romanCacheRef = useRef(new Map());
 
   autoContinueRef.current = autoContinueRuqyah;
 
@@ -149,7 +167,35 @@ function DuaScreenComponent({ navigation }) {
       if (savedFont && QURAN_FONTS.some((f) => f.fontFamily === savedFont)) {
         setArabicFont(savedFont);
       }
+
+      const savedLangs = await AsyncStorage.getItem(DUA_LANGS_KEY);
+      if (savedLangs) {
+        const parsedLangs = JSON.parse(savedLangs);
+        if (parsedLangs && typeof parsedLangs === 'object') {
+          setEnabledLangs({ ...DEFAULT_DUA_LANGS, ...parsedLangs });
+        }
+      }
     } catch (_) {}
+  };
+
+  const handleToggleLang = (langKey) => {
+    setEnabledLangs((prev) => {
+      const next = { ...prev, [langKey]: !prev[langKey] };
+      const activeCount = Object.values(next).filter(Boolean).length;
+      if (activeCount === 0) return prev;
+      AsyncStorage.setItem(DUA_LANGS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
+
+  const getRomanMeaning = (cacheKey, urduText) => {
+    if (!urduText) return '';
+    if (romanCacheRef.current.has(cacheKey)) {
+      return romanCacheRef.current.get(cacheKey);
+    }
+    const roman = transliterateUrduToRoman(urduText);
+    romanCacheRef.current.set(cacheKey, roman);
+    return roman;
   };
 
   const handleCycleArabicFont = () => {
@@ -387,13 +433,15 @@ function DuaScreenComponent({ navigation }) {
 
   const handleShareDua = async (dua) => {
     try {
-      const message = `${dua.arabicTitle}${dua.urduTitle ? `\n${dua.urduTitle}` : ''}\n\n${dua.arabic}\n\nTransliteration:\n${dua.transliteration}\n\nEnglish:\n"${dua.translation}"${dua.urduTranslation ? `\n\nاردو:\n${dua.urduTranslation}` : ''}\n\nReference: ${dua.reference}\n\n— Jamait App`;
+      const romanMeaning = getRomanMeaning(dua.id, dua.urduTranslation);
+      const message = `${dua.arabicTitle}${dua.urduTitle ? `\n${dua.urduTitle}` : ''}\n\n${dua.arabic}${dua.transliteration ? `\n\nArabic Read:\n${dua.transliteration}` : ''}${dua.translation ? `\n\nEnglish:\n"${dua.translation}"` : ''}${romanMeaning ? `\n\nRoman English:\n${romanMeaning}` : ''}${dua.urduTranslation ? `\n\nاردو:\n${dua.urduTranslation}` : ''}\n\nReference: ${dua.reference}\n\n— Jamait App`;
       await Share.share({ message });
     } catch (_) {}
   };
 
   const handleCopyDua = async (dua) => {
-    const textToCopy = `${dua.arabic}\n\n"${dua.translation}"${dua.urduTranslation ? `\n\n${dua.urduTranslation}` : ''}\n(${dua.reference})`;
+    const romanMeaning = getRomanMeaning(dua.id, dua.urduTranslation);
+    const textToCopy = `${dua.arabic}${dua.translation ? `\n\n"${dua.translation}"` : ''}${romanMeaning ? `\n\n${romanMeaning}` : ''}${dua.urduTranslation ? `\n\n${dua.urduTranslation}` : ''}\n(${dua.reference})`;
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(textToCopy);
@@ -403,7 +451,7 @@ function DuaScreenComponent({ navigation }) {
     Toast.show({
       type: 'success',
       text1: 'Dua Copied 📋',
-      text2: 'Arabic, Urdu & English translation copied.',
+      text2: 'Arabic, Roman, Urdu & English translation copied.',
       position: 'top',
       visibilityTime: 1800,
     });
@@ -438,6 +486,9 @@ function DuaScreenComponent({ navigation }) {
       const matchRoman = dua.transliteration?.toLowerCase().includes(q);
       const matchTrans = dua.translation?.toLowerCase().includes(q);
       const matchUrduTrans = dua.urduTranslation?.includes(rawQ);
+      const matchRomanMeaning = dua.urduTranslation
+        ? getRomanMeaning(dua.id, dua.urduTranslation).toLowerCase().includes(q)
+        : false;
       const matchRef = dua.reference?.toLowerCase().includes(q);
       const matchHisnulTag = dua.isHisnulMuslim && (q.includes('hisnul') || q.includes('hisn') || q.includes('ahle'));
       const matchRuqyahTag =
@@ -465,6 +516,7 @@ function DuaScreenComponent({ navigation }) {
         matchRoman ||
         matchTrans ||
         matchUrduTrans ||
+        matchRomanMeaning ||
         matchRef ||
         matchHisnulTag ||
         matchRuqyahTag
@@ -570,7 +622,7 @@ function DuaScreenComponent({ navigation }) {
         {/* Arabic + Line-by-Line Verses OR Standard Dua Card Layout */}
         {hasLineByLine ? (
           <View>
-            {item.startsWithBismillah ? (
+            {enabledLangs.arabic && item.startsWithBismillah ? (
               <View style={styles.bismillahBanner}>
                 <Text
                   allowFontScaling={false}
@@ -592,6 +644,9 @@ function DuaScreenComponent({ navigation }) {
                   isSameTrack &&
                   activePlayback?.lineIndex === lIdx &&
                   !audioStatus.isEnded;
+                const lineRomanMeaning = enabledLangs.roman
+                  ? getRomanMeaning(`${item.id}_l_${line.ayah}`, line.urduTranslation)
+                  : '';
                 return (
                   <TouchableOpacity
                     key={`${item.id}_line_${line.ayah}`}
@@ -639,26 +694,31 @@ function DuaScreenComponent({ navigation }) {
                         />
                       </View>
                     </View>
-                    <Text
-                      allowFontScaling={false}
-                      style={[
-                        styles.verseArabicText,
-                        {
-                          fontFamily: arabicFont,
-                          ...(isNastaleeq ? { fontSize: 24 } : { fontSize: 21, lineHeight: 40 }),
-                        },
-                      ]}
-                    >
-                      {formatArabicText(line.arabic)}
-                    </Text>
-                    {!!line.urduTranslation && (
-                      <Text style={styles.verseUrduText}>{line.urduTranslation}</Text>
+                    {enabledLangs.arabic && (
+                      <Text
+                        allowFontScaling={false}
+                        style={[
+                          styles.verseArabicText,
+                          {
+                            fontFamily: arabicFont,
+                            ...(isNastaleeq ? { fontSize: 24 } : { fontSize: 21, lineHeight: 40 }),
+                          },
+                        ]}
+                      >
+                        {formatArabicText(line.arabic)}
+                      </Text>
                     )}
-                    {!!line.transliteration && (
+                    {enabledLangs.transliteration && !!line.transliteration && (
                       <Text style={styles.verseRomanText}>{line.transliteration}</Text>
                     )}
-                    {!!line.translation && (
+                    {enabledLangs.english && !!line.translation && (
                       <Text style={styles.verseEnglishText}>"{line.translation}"</Text>
+                    )}
+                    {enabledLangs.roman && !!lineRomanMeaning && (
+                      <Text style={styles.verseRomanMeaningText}>Roman: {lineRomanMeaning}</Text>
+                    )}
+                    {enabledLangs.urdu && !!line.urduTranslation && (
+                      <Text style={styles.verseUrduText}>{line.urduTranslation}</Text>
                     )}
                   </TouchableOpacity>
                 );
@@ -668,37 +728,53 @@ function DuaScreenComponent({ navigation }) {
         ) : (
           <>
             {/* Arabic Text Box */}
-            <View style={styles.arabicBox}>
-              <Text
-                allowFontScaling={false}
-                style={[
-                  styles.arabicText,
-                  {
-                    fontFamily: arabicFont,
-                    ...(isNastaleeq ? { fontSize: 25 } : { fontSize: 22, lineHeight: 44 }),
-                  },
-                ]}
-              >
-                {formatArabicText(item.arabic)}
-              </Text>
-            </View>
+            {enabledLangs.arabic && !!item.arabic && (
+              <View style={styles.arabicBox}>
+                <Text
+                  allowFontScaling={false}
+                  style={[
+                    styles.arabicText,
+                    {
+                      fontFamily: arabicFont,
+                      ...(isNastaleeq ? { fontSize: 25 } : { fontSize: 22, lineHeight: 44 }),
+                    },
+                  ]}
+                >
+                  {formatArabicText(item.arabic)}
+                </Text>
+              </View>
+            )}
 
-            {/* Transliteration */}
-            {item.transliteration ? (
+            {/* Arabic Pronunciation (Transliteration) */}
+            {enabledLangs.transliteration && item.transliteration ? (
               <View style={styles.transliterationBox}>
-                <Text style={styles.transliterationLabel}>Transliteration:</Text>
+                <Text style={styles.transliterationLabel}>Arabic Pronunciation:</Text>
                 <Text style={styles.transliterationText}>{item.transliteration}</Text>
               </View>
             ) : null}
 
-            {/* Translation */}
-            <View style={styles.translationBox}>
-              <Text style={styles.translationText}>"{item.translation}"</Text>
-            </View>
+            {/* English Translation */}
+            {enabledLangs.english && item.translation ? (
+              <View style={styles.translationBox}>
+                <Text style={styles.translationLabel}>English Translation</Text>
+                <Text style={styles.translationText}>"{item.translation}"</Text>
+              </View>
+            ) : null}
+
+            {/* Roman English Meaning Translation */}
+            {enabledLangs.roman && !!item.urduTranslation && (
+              <View style={styles.romanTranslationBox}>
+                <Text style={styles.romanTranslationLabel}>Roman English Translation</Text>
+                <Text style={styles.romanTranslationText}>
+                  {getRomanMeaning(item.id, item.urduTranslation)}
+                </Text>
+              </View>
+            )}
 
             {/* Urdu Translation */}
-            {!!item.urduTranslation && (
+            {enabledLangs.urdu && !!item.urduTranslation && (
               <View style={styles.urduTranslationBox}>
+                <Text style={styles.urduTranslationLabel}>اردو ترجمہ</Text>
                 <Text style={styles.urduTranslationText}>{item.urduTranslation}</Text>
               </View>
             )}
@@ -919,11 +995,41 @@ function DuaScreenComponent({ navigation }) {
         </TouchableOpacity>
       </View>
 
+      {/* Translation Language Filter Chips */}
+      <View style={styles.langBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.langBarRow}
+        >
+          {DUA_LANG_OPTIONS.map((lang) => {
+            const active = enabledLangs[lang.key];
+            return (
+              <TouchableOpacity
+                key={lang.key}
+                onPress={() => handleToggleLang(lang.key)}
+                activeOpacity={0.75}
+                style={[styles.langToggleChip, active && styles.langToggleChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.langToggleChipText,
+                    active && styles.langToggleChipTextActive,
+                  ]}
+                >
+                  {lang.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
       {/* Dua List */}
       <FlatList
         ref={flatListRef}
         data={filteredDuas}
-        extraData={`${activePlayback?.duaId}:${activePlayback?.lineIndex}:${audioStatus.isPlaying}:${audioStatus.isBuffering}:${autoContinueRuqyah}:${arabicFont}`}
+        extraData={`${activePlayback?.duaId}:${activePlayback?.lineIndex}:${audioStatus.isPlaying}:${audioStatus.isBuffering}:${autoContinueRuqyah}:${arabicFont}:${enabledLangs.arabic}:${enabledLangs.transliteration}:${enabledLangs.english}:${enabledLangs.roman}:${enabledLangs.urdu}`}
         keyExtractor={(item) => item.id}
         renderItem={renderDuaItem}
         onScrollToIndexFailed={(info) => {

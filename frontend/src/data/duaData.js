@@ -36,12 +36,12 @@ export const HISNUL_MUSLIM_DUAS = HISNUL_CHAPTERS.flatMap((chapter) =>
       chapter.items.length > 1
         ? `${chapter.title} (${idx + 1}/${chapter.items.length})`
         : chapter.title,
-    urduTitle: '',
+    urduTitle: chapter.urduTitle || '',
     arabicTitle: chapter.arabicTitle || '',
     arabic: item.arabic || '',
     transliteration: item.transliteration || '',
     translation: item.translation || '',
-    urduTranslation: '',
+    urduTranslation: item.urduTranslation || '',
     reference: item.reference || `Hisn al-Muslim (Ch. ${chapter.id})`,
     recommendedCount: item.repeat || 1,
     audioUrl: item.audioUrl || chapter.audioUrl || '',
