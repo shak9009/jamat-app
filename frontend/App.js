@@ -23,6 +23,8 @@ import {
   getAzanAlertEnabled,
   checkAndTriggerEarliestAzan,
   markAzanPrayerAlerted,
+  syncNativeAzanState,
+  subscribeNativeAzanEvents,
 } from './src/services/AzanAlertService';
 
 import Toast from 'react-native-toast-message';
@@ -93,12 +95,22 @@ export default function App() {
       try {
         const enabled = alertData.isTest ? true : await getAzanAlertEnabled();
         if (enabled && !isAzanAudioPlaying()) {
-          await playAzanSound();
+          await playAzanSound({ alertMeta: alertData });
         }
       } catch (err) {
         console.warn('[Azan] Failed to start Azan playback:', err?.message);
       }
     });
+
+    const unsubNative = subscribeNativeAzanEvents((nativeAlert) => {
+      if (nativeAlert) {
+        setActiveAzanAlert((prev) => prev || nativeAlert);
+      }
+    });
+
+    syncNativeAzanState((nativeAlert) => {
+      if (nativeAlert) setActiveAzanAlert(nativeAlert);
+    }).catch(() => {});
 
     const runWindowCheck = async () => {
       try {
@@ -116,12 +128,16 @@ export default function App() {
     const interval = setInterval(runWindowCheck, 25000);
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        syncNativeAzanState((nativeAlert) => {
+          if (nativeAlert) setActiveAzanAlert(nativeAlert);
+        }).catch(() => {});
         runWindowCheck();
       }
     });
 
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
+      if (typeof unsubNative === 'function') unsubNative();
       clearInterval(interval);
       appStateSub?.remove?.();
     };

@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Platform, NativeModules, DeviceEventEmitter } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Asset } from 'expo-asset';
 import Toast from 'react-native-toast-message';
@@ -28,6 +28,11 @@ let expoAudioModule = null;
  */
 export function getAzanRemainingSeconds() {
   return playbackRemainingSeconds;
+}
+
+export function getNativeAzanModule() {
+  if (Platform.OS !== 'android') return null;
+  return NativeModules?.AzanNativeModule || null;
 }
 
 /**
@@ -321,7 +326,7 @@ async function tryStartPlayer(audio, audioSource, interruptionMode, verifyPlayba
  * Verifies native playback actually starts within timeoutMs; returns false if focus/loading
  * failed so NotificationHandler can fall back to Android NotificationChannel sound.
  */
-export async function playAzanSound({ verifyPlayback = true, timeoutMs = 950 } = {}) {
+export async function playAzanSound({ verifyPlayback = true, timeoutMs = 950, alertMeta = null } = {}) {
   if (activeStartPromise) {
     return activeStartPromise;
   }
@@ -333,6 +338,26 @@ export async function playAzanSound({ verifyPlayback = true, timeoutMs = 950 } =
   isPlaybackStarting = true;
   activeStartPromise = (async () => {
     try {
+      const nativeMod = getNativeAzanModule();
+      if (nativeMod && typeof nativeMod.playNow === 'function') {
+        try {
+          const pName = alertMeta?.prayerName || 'Azaan';
+          const mName = alertMeta?.masjidName || 'Jamait App';
+          const tStr =
+            alertMeta?.timeStr ||
+            new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const offsetMins = typeof alertMeta?.offsetMinutes === 'number' ? alertMeta.offsetMinutes : 0;
+          const isExact = alertMeta?.isExactTime !== undefined ? Boolean(alertMeta.isExactTime) : true;
+          await nativeMod.playNow(pName, mName, tStr, offsetMins, isExact);
+          isAudioPlaying = true;
+          playbackRemainingSeconds = AZAN_DURATION_SECONDS;
+          notifyListeners();
+          return true;
+        } catch (nativeErr) {
+          console.warn('Native AzanForegroundService fallback to expo-audio:', nativeErr?.message);
+        }
+      }
+
       const audio = getAudioModule();
       if (!audio || typeof audio.createAudioPlayer !== 'function') {
         console.warn('Audio player not available; visual alert will still show.');
@@ -344,7 +369,8 @@ export async function playAzanSound({ verifyPlayback = true, timeoutMs = 950 } =
       }
 
       const sources = await resolveAzanSources();
-      const modes = ['duckOthers', 'mixWithOthers'];
+      // Prefer 'doNotMix' first so Android MediaSession & lock-screen playback continue when screen turns off
+      const modes = ['doNotMix', 'doNotMixPersistent', 'duckOthers', 'mixWithOthers'];
       const deadline = Date.now() + timeoutMs;
 
       for (const mode of modes) {
@@ -404,7 +430,11 @@ export async function stopAzanSound({ dismissNotifications = true } = {}) {
   }
   playbackRemainingSeconds = 0;
 
-  // 1. Stop any active OS Azan notification sound when dismissed by user
+  // 1. Stop native foreground service + any active OS Azan notification sound when dismissed by user
+  const nativeMod = getNativeAzanModule();
+  if (nativeMod && typeof nativeMod.stopNow === 'function') {
+    nativeMod.stopNow().catch(() => {});
+  }
   if (dismissNotifications) {
     try {
       const { dismissAzanNotifications } = require('./NotificationService');
@@ -470,6 +500,70 @@ export function isAzanAudioPlaying() {
 
 export function isAzanActuallyPlaying() {
   return Boolean(isAudioPlaying && currentPlayer && currentPlayer.playing);
+}
+
+/**
+ * Sync live state from native AzanForegroundService when present (Android lock-screen/background playback).
+ */
+export async function syncNativeAzanState(onNativeAlert = null) {
+  const nativeMod = getNativeAzanModule();
+  if (!nativeMod || typeof nativeMod.getState !== 'function') return null;
+  try {
+    const st = await nativeMod.getState();
+    if (st && typeof st === 'object') {
+      if (st.isPlaying) {
+        isAudioPlaying = true;
+        playbackRemainingSeconds =
+          typeof st.remainingSeconds === 'number' ? st.remainingSeconds : AZAN_DURATION_SECONDS;
+        notifyListeners();
+        if (typeof onNativeAlert === 'function') {
+          onNativeAlert({
+            prayerName: st.prayerName || 'Azaan',
+            masjidName: st.masjidName || 'Jamait App',
+            timeStr: st.timeStr || '',
+            offsetMinutes: typeof st.offsetMinutes === 'number' ? st.offsetMinutes : 0,
+            isExactTime: Boolean(st.isExactTime),
+            isTest: Boolean(st.isTest),
+          });
+        }
+      } else if (!currentPlayer && isAudioPlaying) {
+        isAudioPlaying = false;
+        playbackRemainingSeconds = 0;
+        notifyListeners();
+      }
+      return st;
+    }
+  } catch (_) {}
+  return null;
+}
+
+export function subscribeNativeAzanEvents(onNativeAlert = null) {
+  if (Platform.OS !== 'android') return () => {};
+  const sub = DeviceEventEmitter.addListener('AzanNativeStateChanged', (st) => {
+    if (!st || typeof st !== 'object') return;
+    isAudioPlaying = Boolean(st.isPlaying);
+    playbackRemainingSeconds = st.isPlaying
+      ? typeof st.remainingSeconds === 'number'
+        ? st.remainingSeconds
+        : AZAN_DURATION_SECONDS
+      : 0;
+    notifyListeners();
+    if (st.isPlaying && typeof onNativeAlert === 'function') {
+      onNativeAlert({
+        prayerName: st.prayerName || 'Azaan',
+        masjidName: st.masjidName || 'Jamait App',
+        timeStr: st.timeStr || '',
+        offsetMinutes: typeof st.offsetMinutes === 'number' ? st.offsetMinutes : 0,
+        isExactTime: Boolean(st.isExactTime),
+        isTest: Boolean(st.isTest),
+      });
+    }
+  });
+  return () => {
+    try {
+      sub?.remove?.();
+    } catch (_) {}
+  };
 }
 
 /**
@@ -585,6 +679,17 @@ export async function checkAndTriggerEarliestAzan(masjidsList = [], onTrigger = 
   const isTimeForAlert = currentMinutes >= alertMinutes && currentMinutes <= earliestPrayer.targetMins;
 
   if (isTimeForAlert) {
+    const nativeMod = getNativeAzanModule();
+    if (nativeMod && typeof nativeMod.getState === 'function') {
+      try {
+        const nativeSt = await nativeMod.getState();
+        if (nativeSt?.isPlaying || nativeSt?.lastAlertedKey === alertUniqueKey) {
+          lastMemoryAlertKey = alertUniqueKey;
+          return null;
+        }
+      } catch (_) {}
+    }
+
     if (lastMemoryAlertKey === alertUniqueKey) {
       return null;
     }
@@ -599,11 +704,6 @@ export async function checkAndTriggerEarliestAzan(masjidsList = [], onTrigger = 
     lastMemoryAlertKey = alertUniqueKey;
     await AsyncStorage.setItem(STORAGE_KEY_LAST_ALERTED, alertUniqueKey);
 
-    // Play Azan voice if not already started by notification listener
-    if (!isAudioPlaying && !isPlaybackStarting) {
-      await playAzanSound();
-    }
-
     const alertData = {
       prayerName: earliestPrayer.prayerName,
       masjidName: earliestPrayer.masjidName,
@@ -611,6 +711,11 @@ export async function checkAndTriggerEarliestAzan(masjidsList = [], onTrigger = 
       offsetMinutes,
       isExactTime: currentMinutes >= earliestPrayer.targetMins,
     };
+
+    // Play Azan voice if not already started by notification listener
+    if (!isAudioPlaying && !isPlaybackStarting) {
+      await playAzanSound({ alertMeta: alertData });
+    }
 
     if (typeof onTrigger === 'function') {
       onTrigger(alertData);

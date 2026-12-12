@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Modal, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, ActivityIndicator, Linking, Platform } from 'react-native';
 import styles from '../styles/AzanAlertModal.styles';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -12,6 +12,7 @@ import {
   setAzanAlertEnabled,
   getAzanAlertOffset,
   setAzanAlertOffset,
+  getNativeAzanModule,
   AZAN_DURATION_SECONDS,
 } from '../services/AzanAlertService';
 import {
@@ -112,6 +113,7 @@ export function AzanSettingsModal({ visible, onClose }) {
   const [offset, setOffset] = useState(2);
   const [isPlayingTest, setIsPlayingTest] = useState(false);
   const [notifPermissionDenied, setNotifPermissionDenied] = useState(false);
+  const [exactAlarmDenied, setExactAlarmDenied] = useState(false);
 
   const [testRemainingSeconds, setTestRemainingSeconds] = useState(AZAN_DURATION_SECONDS);
 
@@ -132,14 +134,28 @@ export function AzanSettingsModal({ visible, onClose }) {
   }, []);
 
   const loadSettings = async () => {
-    const [isEn, off, permStatus] = await Promise.all([
+    const nativeMod = getNativeAzanModule();
+    const [isEn, off, permStatus, nativeState] = await Promise.all([
       getAzanAlertEnabled(),
       getAzanAlertOffset(),
       getNotificationPermissionStatus(),
+      nativeMod?.getState ? nativeMod.getState().catch(() => null) : Promise.resolve(null),
     ]);
     setEnabled(isEn);
     setOffset(off);
     setNotifPermissionDenied(permStatus === 'denied');
+    setExactAlarmDenied(
+      Platform.OS === 'android' && Boolean(nativeState) && nativeState.canScheduleExactAlarms === false
+    );
+  };
+
+  const handleEnableExactAlarm = async () => {
+    const nativeMod = getNativeAzanModule();
+    if (nativeMod?.openExactAlarmSettings) {
+      await nativeMod.openExactAlarmSettings();
+    } else {
+      Linking.openSettings().catch(() => {});
+    }
   };
 
   const handleEnableNotifPermission = async () => {
@@ -196,7 +212,7 @@ export function AzanSettingsModal({ visible, onClose }) {
       Toast.show({
         type: 'success',
         text1: 'Test Azaan 3s me aayega',
-        text2: 'Notification aane par Azaan ki awaz khud bajegi.',
+        text2: 'Ab phone lock kar ke bhi check kar sakte hain (background Azaan chalegi).',
       });
     } else {
       Toast.show({
@@ -251,6 +267,37 @@ export function AzanSettingsModal({ visible, onClose }) {
               </View>
               <View style={{ backgroundColor: '#d97706', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}>
                 <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>Allow</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          {exactAlarmDenied && (
+            <TouchableOpacity
+              onPress={handleEnableExactAlarm}
+              activeOpacity={0.85}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: '#fef3c7',
+                borderColor: '#f59e0b',
+                borderWidth: 1,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                marginBottom: 12,
+              }}
+            >
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#92400e' }}>
+                  Exact Alarm Permission Needed
+                </Text>
+                <Text style={{ fontSize: 11, color: '#78350f', marginTop: 1 }}>
+                  Allow exact alarms so Azan plays reliably while screen is locked.
+                </Text>
+              </View>
+              <View style={{ backgroundColor: '#d97706', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}>
+                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>Enable</Text>
               </View>
             </TouchableOpacity>
           )}

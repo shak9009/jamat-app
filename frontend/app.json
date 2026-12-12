@@ -14,7 +14,8 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow JamaitApp to record voice messages for Q&A support."
+          "microphonePermission": "Allow JamaitApp to record voice messages for Q&A support.",
+          "enableBackgroundPlayback": true
         }
       ],
       [
@@ -45,7 +46,11 @@
         "SCHEDULE_EXACT_ALARM",
         "RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
-        "RECORD_AUDIO"
+        "RECORD_AUDIO",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "WAKE_LOCK",
+        "MODIFY_AUDIO_SETTINGS"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/JamatLogo.png",

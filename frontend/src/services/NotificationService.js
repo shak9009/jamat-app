@@ -1,4 +1,4 @@
-import { AppState, Platform } from 'react-native';
+import { AppState, NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getAzanAlertEnabled,
@@ -9,8 +9,14 @@ import { supabase } from '../config/supabaseClient';
 
 let Notifications = null;
 // Android 8+ caches NotificationChannel sound permanently by ID; bump channel ID from legacy channels
-const LEGACY_CHANNEL_IDS = ['azan_alerts', 'azan_alerts_v2', 'azan_alerts_v3', 'azan_alerts_v4'];
-const CHANNEL_ID = 'azan_alerts_v5';
+const LEGACY_CHANNEL_IDS = [
+  'azan_alerts',
+  'azan_alerts_v2',
+  'azan_alerts_v3',
+  'azan_alerts_v4',
+  'azan_alerts_v5',
+];
+const CHANNEL_ID = 'azan_alerts_v6';
 const AZAN_SOUND_FILE = 'azan.mp3';
 const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
 const STALE_RESPONSE_WINDOW_MS = 15 * 60 * 1000;
@@ -47,33 +53,31 @@ async function getNotifications() {
             };
           }
 
-          // When backgrounded/locked/transitioning, let Android NotificationChannel play res/raw/azan.mp3.
-          // When active in foreground, try verified in-app playback first; if it fails or isn't audible,
-          // automatically let the OS NotificationChannel play res/raw/azan.mp3 with the banner.
-          let shouldPlayOsSound = AppState.currentState !== 'active';
-          if (!shouldPlayOsSound) {
-            try {
-              const {
-                playAzanSound,
-                isAzanActuallyPlaying,
-              } = require('./AzanAlertService');
-              if (isAzanActuallyPlaying()) {
-                shouldPlayOsSound = false;
-              } else {
-                const token = `${notification?.request?.identifier || 'azan'}:${Date.now()}`;
-                activeNotificationHandlerToken = token;
-                const startedInApp = await playAzanSound({
-                  verifyPlayback: true,
-                  timeoutMs: 900,
-                });
-                if (activeNotificationHandlerToken === token) {
-                  activeNotificationHandlerToken = null;
-                }
-                shouldPlayOsSound = !startedInApp;
+          // Try verified background-capable Azan playback first (both active & locked/backgrounded JS states);
+          // only let OS NotificationChannel play res/raw/azan.mp3 if JS/native playback did not start.
+          let shouldPlayOsSound = false;
+          try {
+            const {
+              playAzanSound,
+              isAzanActuallyPlaying,
+            } = require('./AzanAlertService');
+            if (isAzanActuallyPlaying()) {
+              shouldPlayOsSound = false;
+            } else {
+              const token = `${notification?.request?.identifier || 'azan'}:${Date.now()}`;
+              activeNotificationHandlerToken = token;
+              const startedInApp = await playAzanSound({
+                verifyPlayback: true,
+                timeoutMs: 900,
+                alertMeta: data,
+              });
+              if (activeNotificationHandlerToken === token) {
+                activeNotificationHandlerToken = null;
               }
-            } catch (_) {
-              shouldPlayOsSound = true;
+              shouldPlayOsSound = !startedInApp;
             }
+          } catch (_) {
+            shouldPlayOsSound = true;
           }
 
           return {
@@ -138,14 +142,17 @@ export const setupNotificationChannel = async () => {
 
       const createdChannel = await notif.setNotificationChannelAsync(CHANNEL_ID, {
         name: 'Prayer & Azan Voice Alerts',
-        description: 'Plays Azan voice alert at configured prayer times even when the app is closed.',
+        description: 'Plays Azan voice alert on Alarm channel even when locked.',
         importance: notif.AndroidImportance?.HIGH ?? 6,
         vibrationPattern: [0, 300, 200, 300],
         lightColor: '#0a3d1f',
         sound: AZAN_SOUND_FILE,
         audioAttributes: {
-          usage: notif.AndroidAudioUsage?.NOTIFICATION ?? 5,
+          usage: notif.AndroidAudioUsage?.ALARM ?? 4,
           contentType: notif.AndroidAudioContentType?.SONIFICATION ?? 4,
+          flags: {
+            enforceAudibility: true,
+          },
         },
         enableVibrate: true,
         bypassDnd: true,
@@ -172,6 +179,14 @@ export const initializeNotifications = async () => {
  */
 export const scheduleTestAzanNotification = async (delaySeconds = 3) => {
   try {
+    const safeDelay = Math.max(2, Number(delaySeconds) || 3);
+    const nativeMod = Platform.OS === 'android' ? NativeModules?.AzanNativeModule : null;
+    if (nativeMod && typeof nativeMod.scheduleTestAzan === 'function') {
+      await requestPermissions();
+      await nativeMod.scheduleTestAzan(safeDelay);
+      return true;
+    }
+
     const notif = await getNotifications();
     if (!notif || typeof notif.scheduleNotificationAsync !== 'function') return false;
 
@@ -201,7 +216,7 @@ export const scheduleTestAzanNotification = async (delaySeconds = 3) => {
       },
       trigger: {
         type: intervalType,
-        seconds: Math.max(2, Number(delaySeconds) || 3),
+        seconds: safeDelay,
         repeats: false,
         channelId: CHANNEL_ID,
       },
@@ -295,6 +310,10 @@ async function runScheduleAzanNotifications(
     }
 
     if (!enabled || !Array.isArray(masjidsList) || masjidsList.length === 0) {
+      const nativeModOff = Platform.OS === 'android' ? NativeModules?.AzanNativeModule : null;
+      if (nativeModOff && typeof nativeModOff.scheduleAlarms === 'function') {
+        await nativeModOff.scheduleAlarms('[]', false).catch(() => {});
+      }
       return false;
     }
 
@@ -315,6 +334,11 @@ async function runScheduleAzanNotifications(
     ];
 
     const dailyType = notif.SchedulableTriggerInputTypes?.DAILY || 'daily';
+    const nativeAlarmsPayload = [];
+    const nativeMod = Platform.OS === 'android' ? NativeModules?.AzanNativeModule : null;
+    const useNativeAlarmService = Boolean(
+      nativeMod && typeof nativeMod.scheduleAlarms === 'function'
+    );
 
     // Pick the earliest Masjid's Azan time for each of the 5 daily prayers
     for (const p of prayers) {
@@ -359,6 +383,20 @@ async function runScheduleAzanNotifications(
           alertMinute < 0 ||
           alertMinute > 59
         ) {
+          continue;
+        }
+
+        if (useNativeAlarmService) {
+          nativeAlarmsPayload.push({
+            key: p.key,
+            prayerName: p.name,
+            masjidName: earliest.masjidName,
+            timeStr: earliest.timeStr,
+            offsetMinutes,
+            isExactTime: offsetMinutes === 0,
+            hour: alertHour,
+            minute: alertMinute,
+          });
           continue;
         }
 
@@ -413,6 +451,10 @@ async function runScheduleAzanNotifications(
       } catch (prayerErr) {
         console.warn(`[NotificationService] Failed to schedule ${p.name}:`, prayerErr?.message);
       }
+    }
+
+    if (useNativeAlarmService) {
+      await nativeMod.scheduleAlarms(JSON.stringify(nativeAlarmsPayload), true);
     }
 
     return true;
