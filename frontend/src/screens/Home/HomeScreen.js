@@ -561,6 +561,13 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardText}>Quran</Text>
           </TouchableOpacity>
 
+          <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('NooraniQaida')} activeOpacity={0.8}>
+            <View style={[styles.cardIconWrapper, { backgroundColor: '#fef9ec' }]}>
+              <Ionicons name="school" size={32} color="#8f680d" />
+            </View>
+            <Text style={styles.cardText}>Qaida</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('HadithBooks')} activeOpacity={0.8}>
             <View style={[styles.cardIconWrapper, { backgroundColor: '#eef6f0' }]}>
               <Ionicons name="library" size={32} color="#1b6b3c" />

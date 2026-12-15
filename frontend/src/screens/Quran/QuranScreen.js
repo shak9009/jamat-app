@@ -905,6 +905,34 @@ function QuranScreenComponent({ navigation }) {
         <Ionicons name="chevron-forward" size={18} color="#1b6b3c" />
       </TouchableOpacity>
 
+      {/* Noorani Qaida & Aasan Tajweed Quick Access */}
+      <TouchableOpacity
+        style={[
+          styles.lastReadPill,
+          {
+            marginTop: 8,
+            paddingVertical: 9,
+            backgroundColor: '#fef9ec',
+            borderColor: '#edd79a',
+          },
+        ]}
+        onPress={() => navigation.navigate('NooraniQaida')}
+        activeOpacity={0.8}
+      >
+        <View style={[styles.lastReadIconCircle, { backgroundColor: '#f6e8be' }]}>
+          <Ionicons name="school-outline" size={15} color="#8f680d" />
+        </View>
+        <View style={{ flex: 1, marginLeft: 10 }}>
+          <Text style={[styles.lastReadText, { fontSize: 12.5, color: '#6b4e09' }]} numberOfLines={1}>
+            Noorani Qaida & Aasan Tajweed (Salma Kaukab)
+          </Text>
+          <Text style={[styles.lastReadLabel, { marginTop: 1, color: '#7c6222' }]} numberOfLines={1}>
+            نورانی قاعدہ و آسان تجوید • Offline Lessons & Progress
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#8f680d" />
+      </TouchableOpacity>
+
       {/* Filter Tabs */}
       <View style={styles.filtersContainer}>
         {[
