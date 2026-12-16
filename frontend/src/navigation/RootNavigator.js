@@ -31,6 +31,7 @@ import CustomHeader from '../components/CustomHeader';
 import QuranScreen from '../screens/Quran/QuranScreen';
 import SurahDetailScreen from '../screens/Quran/SurahDetailScreen';
 import NooraniQaidaScreen from '../screens/Quran/NooraniQaidaScreen';
+import QiblaScreen from '../screens/Qibla/QiblaScreen';
 // 13-Line & 15-Line Mushaf route disabled (commented out)
 // import MushafScreen from '../screens/Quran/MushafScreen';
 import DuaScreen from '../screens/Dua/DuaScreen';
@@ -72,6 +73,7 @@ function UserFlow() {
       <Stack.Screen name="Quran" component={QuranScreen} />
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
       <Stack.Screen name="NooraniQaida" component={NooraniQaidaScreen} />
+      <Stack.Screen name="Qibla" component={QiblaScreen} />
       {/* <Stack.Screen name="Mushaf" component={MushafScreen} /> */}
       <Stack.Screen name="Dua" component={DuaScreen} />
       <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
@@ -97,6 +99,7 @@ function AdminFlow() {
       <Stack.Screen name="Quran" component={QuranScreen} />
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
       <Stack.Screen name="NooraniQaida" component={NooraniQaidaScreen} />
+      <Stack.Screen name="Qibla" component={QiblaScreen} />
       {/* <Stack.Screen name="Mushaf" component={MushafScreen} /> */}
       <Stack.Screen name="Dua" component={DuaScreen} />
       <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />
@@ -124,6 +127,7 @@ function MasterAdminFlow() {
       <Stack.Screen name="Quran" component={QuranScreen} />
       <Stack.Screen name="SurahDetail" component={SurahDetailScreen} />
       <Stack.Screen name="NooraniQaida" component={NooraniQaidaScreen} />
+      <Stack.Screen name="Qibla" component={QiblaScreen} />
       {/* <Stack.Screen name="Mushaf" component={MushafScreen} /> */}
       <Stack.Screen name="Dua" component={DuaScreen} />
       <Stack.Screen name="HadithBooks" component={HadithBooksScreen} />

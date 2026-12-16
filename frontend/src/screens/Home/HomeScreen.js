@@ -568,6 +568,13 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.cardText}>Qaida</Text>
           </TouchableOpacity>
 
+          <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('Qibla')} activeOpacity={0.8}>
+            <View style={[styles.cardIconWrapper, { backgroundColor: '#e6f4ec' }]}>
+              <Ionicons name="compass" size={32} color="#0e4d29" />
+            </View>
+            <Text style={styles.cardText}>Qibla</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('HadithBooks')} activeOpacity={0.8}>
             <View style={[styles.cardIconWrapper, { backgroundColor: '#eef6f0' }]}>
               <Ionicons name="library" size={32} color="#1b6b3c" />
