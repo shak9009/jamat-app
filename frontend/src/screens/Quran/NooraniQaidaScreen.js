@@ -23,6 +23,8 @@ import {
   NOORANI_COMPLETED_STORAGE_KEY,
 } from '../../data/nooraniQaidaData';
 
+const TILE_COLUMNS = 3;
+
 const SHORT_FONT_LABELS = {
   'IndoPak-Nastaleeq': 'IndoPak',
   'IndoPak-DigitalKhatt': 'Khatt',
@@ -267,50 +269,73 @@ export default function NooraniQaidaScreen() {
 
               {item.tiles && item.tiles.length > 0 ? (
                 <View style={styles.tilesGrid}>
-                  {item.tiles.map((tile, idx) => {
-                    const isSelected = selectedIdx === idx;
+                  {Array.from({ length: Math.ceil(item.tiles.length / TILE_COLUMNS) }, (_, rowIdx) => {
+                    const startIdx = rowIdx * TILE_COLUMNS;
+                    const rowItems = item.tiles
+                      .slice(startIdx, startIdx + TILE_COLUMNS)
+                      .map((tile, colOffset) => ({ tile, idx: startIdx + colOffset }));
+                    const emptySlots = TILE_COLUMNS - rowItems.length;
+                    const visualRow = [
+                      ...Array.from({ length: emptySlots }, (_, s) => ({
+                        empty: true,
+                        key: `${item.id}-sp-${rowIdx}-${s}`,
+                      })),
+                      ...rowItems.reverse(),
+                    ];
+
                     return (
-                      <TouchableOpacity
-                        key={`${item.id}-t-${idx}`}
-                        style={[
-                          styles.tile,
-                          tile.heavy && styles.tileHeavy,
-                          isSelected && styles.tileActive,
-                        ]}
-                        activeOpacity={0.75}
-                        onPress={() =>
-                          setSelectedTilesByLesson((prev) => ({
-                            ...prev,
-                            [item.id]: prev[item.id] === idx ? null : idx,
-                          }))
-                        }
-                      >
-                        <Text
-                          style={[
-                            styles.tileArabic,
-                            arabicTextStyle,
-                            tile.arabic.length > 6 && { fontSize: 19 },
-                          ]}
-                          allowFontScaling={false}
-                        >
-                          {formatArabic(tile.arabic)}
-                        </Text>
-                        {tile.heavy ? (
-                          <View style={styles.tileHeavyBadge}>
-                            <Text style={styles.tileHeavyBadgeText}>Heavy</Text>
-                          </View>
-                        ) : null}
-                        <Text style={styles.tileRoman} numberOfLines={1}>
-                          {tile.roman}
-                        </Text>
-                        <Text
-                          style={[styles.tileUrdu, urduTextStyle]}
-                          numberOfLines={1}
-                          allowFontScaling={false}
-                        >
-                          {tile.urdu}
-                        </Text>
-                      </TouchableOpacity>
+                      <View key={`${item.id}-r-${rowIdx}`} style={styles.tilesRow}>
+                        {visualRow.map((cell) => {
+                          if (cell.empty) {
+                            return <View key={cell.key} style={styles.tileSpacer} />;
+                          }
+                          const { tile, idx } = cell;
+                          const isSelected = selectedIdx === idx;
+                          return (
+                            <TouchableOpacity
+                              key={`${item.id}-t-${idx}`}
+                              style={[
+                                styles.tile,
+                                tile.heavy && styles.tileHeavy,
+                                isSelected && styles.tileActive,
+                              ]}
+                              activeOpacity={0.75}
+                              onPress={() =>
+                                setSelectedTilesByLesson((prev) => ({
+                                  ...prev,
+                                  [item.id]: prev[item.id] === idx ? null : idx,
+                                }))
+                              }
+                            >
+                              <Text
+                                style={[
+                                  styles.tileArabic,
+                                  arabicTextStyle,
+                                  tile.arabic.length > 6 && { fontSize: 19 },
+                                ]}
+                                allowFontScaling={false}
+                              >
+                                {formatArabic(tile.arabic)}
+                              </Text>
+                              {tile.heavy ? (
+                                <View style={styles.tileHeavyBadge}>
+                                  <Text style={styles.tileHeavyBadgeText}>Heavy</Text>
+                                </View>
+                              ) : null}
+                              <Text style={styles.tileRoman} numberOfLines={1}>
+                                {tile.roman}
+                              </Text>
+                              <Text
+                                style={[styles.tileUrdu, urduTextStyle]}
+                                numberOfLines={1}
+                                allowFontScaling={false}
+                              >
+                                {tile.urdu}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
                     );
                   })}
                 </View>

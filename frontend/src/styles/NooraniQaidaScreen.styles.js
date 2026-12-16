@@ -347,13 +347,17 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
   },
   tilesGrid: {
-    flexDirection: 'row-reverse',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-start',
     gap: 8,
   },
+  tilesRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  tileSpacer: {
+    flex: 1,
+  },
   tile: {
-    width: '31.5%',
+    flex: 1,
     minHeight: 86,
     backgroundColor: '#f9fcfa',
     borderRadius: 11,
