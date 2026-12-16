@@ -19,7 +19,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   headerTopRow: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
@@ -31,12 +31,14 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 18,
     fontWeight: '700',
+    textAlign: 'right',
   },
   headerUrduTitle: {
     color: '#d9f2e1',
     fontSize: 18,
     fontWeight: 'normal',
-    textAlign: 'left',
+    textAlign: 'right',
+    writingDirection: 'rtl',
     includeFontPadding: true,
     marginTop: 2,
   },
@@ -63,6 +65,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     overflow: 'hidden',
     marginTop: 12,
+    alignItems: 'flex-end',
   },
   progressFill: {
     height: '100%',
@@ -70,7 +73,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   headerControlsRow: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 10,
@@ -81,6 +84,7 @@ const styles = StyleSheet.create({
     color: '#d9f2e1',
     fontSize: 12,
     fontWeight: '600',
+    textAlign: 'right',
   },
   fontPill: {
     flexDirection: 'row',
@@ -99,7 +103,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tabRow: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     marginHorizontal: 14,
     marginTop: 12,
     backgroundColor: '#e2ede5',
@@ -136,10 +140,11 @@ const styles = StyleSheet.create({
     color: '#5a7865',
     marginTop: 1,
     fontWeight: 'normal',
+    writingDirection: 'rtl',
     includeFontPadding: true,
   },
   searchWrap: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     backgroundColor: '#ffffff',
     marginHorizontal: 14,
@@ -157,6 +162,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#1b3526',
     paddingVertical: 0,
+    textAlign: 'right',
   },
   listContent: {
     paddingHorizontal: 14,
@@ -171,7 +177,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 10,
   },
@@ -182,11 +188,13 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
     color: '#6b4e09',
+    textAlign: 'right',
   },
   bookCreditSub: {
     fontSize: 12,
     color: '#7c6222',
     marginTop: 2,
+    textAlign: 'right',
   },
   bookCreditUrdu: {
     fontSize: 16,
@@ -212,7 +220,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fbfffc',
   },
   lessonHeader: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     paddingHorizontal: 13,
     paddingVertical: 12,
@@ -225,7 +233,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   badgeRow: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 6,
@@ -262,6 +270,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#143322',
+    textAlign: 'right',
   },
   lessonUrduTitle: {
     fontSize: 18,
@@ -299,11 +308,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#1f5b37',
     fontWeight: '600',
+    textAlign: 'right',
   },
   englishParagraph: {
     fontSize: 13,
     color: '#3c5244',
     lineHeight: 19,
+    textAlign: 'right',
   },
   previewCard: {
     backgroundColor: '#eef8f1',
@@ -333,11 +344,12 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: '#396249',
     textAlign: 'center',
+    writingDirection: 'rtl',
   },
   tilesGrid: {
-    flexDirection: 'row',
+    flexDirection: 'row-reverse',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     gap: 8,
   },
   tile: {
@@ -393,6 +405,7 @@ const styles = StyleSheet.create({
     color: '#4c6154',
     fontWeight: 'normal',
     textAlign: 'center',
+    writingDirection: 'rtl',
     includeFontPadding: true,
   },
   pointsContainer: {
@@ -405,11 +418,12 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.4,
     marginTop: 2,
+    textAlign: 'right',
   },
   pointRow: {
     backgroundColor: '#f8faf9',
-    borderLeftWidth: 3,
-    borderLeftColor: '#1b6b3c',
+    borderRightWidth: 3,
+    borderRightColor: '#1b6b3c',
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -419,6 +433,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#123821',
+    textAlign: 'right',
   },
   pointUrdu: {
     fontSize: 16.5,
@@ -431,6 +446,7 @@ const styles = StyleSheet.create({
   pointRoman: {
     fontSize: 12,
     color: '#4a6454',
+    textAlign: 'right',
   },
   examplesContainer: {
     gap: 7,
@@ -456,6 +472,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     color: '#3c634b',
+    textAlign: 'right',
   },
   emptyState: {
     alignItems: 'center',

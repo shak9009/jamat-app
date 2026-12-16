@@ -130,6 +130,7 @@ export default function NooraniQaidaScreen() {
       fontFamily: URDU_FONT_FAMILY,
       fontWeight: 'normal',
       includeFontPadding: true,
+      writingDirection: 'rtl',
     }),
     []
   );
