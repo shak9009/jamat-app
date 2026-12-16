@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
+import { Magnetometer } from 'expo-sensors';
 import Svg, {
   Circle,
   Line,
@@ -67,6 +69,11 @@ export default function QiblaScreen() {
   const [isDetecting, setIsDetecting] = useState(false);
   const [isDraggingDial, setIsDraggingDial] = useState(false);
 
+  // Live hardware compass sensor state
+  const [useLiveSensor, setUseLiveSensor] = useState(true);
+  const [sensorStatus, setSensorStatus] = useState('starting'); // 'starting' | 'live_fused' | 'live_mag' | 'manual' | 'unavailable'
+  const [headingAccuracy, setHeadingAccuracy] = useState(null);
+
   const [showCityModal, setShowCityModal] = useState(false);
   const [cityQuery, setCityQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -80,6 +87,7 @@ export default function QiblaScreen() {
   const dragStartAngleRef = useRef(0);
   const dragStartHeadingRef = useRef(0);
   const headingRef = useRef(0);
+  const smoothedHeadingRef = useRef(null);
   headingRef.current = phoneHeading;
 
   const urduTextStyle = useMemo(
@@ -128,7 +136,21 @@ export default function QiblaScreen() {
       }
     };
     loadSaved();
-    return () => {
+    const isSensorLive = sensorStatus === 'live_fused' || sensorStatus === 'live_mag';
+  const liveBadgeLabel =
+    sensorStatus === 'live_fused'
+      ? 'LIVE COMPASS'
+      : sensorStatus === 'live_mag'
+        ? 'LIVE (FLAT)'
+        : sensorStatus === 'starting'
+          ? 'STARTING SENSOR...'
+          : sensorStatus === 'unavailable'
+            ? 'NO SENSOR (MANUAL)'
+            : 'MANUAL MODE';
+  const showCalibrationHint =
+    sensorStatus === 'live_fused' && headingAccuracy !== null && headingAccuracy <= 1;
+
+  return () => {
       mounted = false;
     };
   }, []);
@@ -145,6 +167,207 @@ export default function QiblaScreen() {
       await AsyncStorage.setItem(QIBLA_LOCATION_STORAGE_KEY, JSON.stringify(loc));
     } catch (_) {}
   }, []);
+
+  const applyLiveHeading = useCallback((rawHeading, sourceStatus, accuracy = null) => {
+    const cleanRaw = normalizeAngle(rawHeading);
+    if (smoothedHeadingRef.current === null) {
+      smoothedHeadingRef.current = cleanRaw;
+    } else {
+      const delta = getShortestAngleDelta(smoothedHeadingRef.current, cleanRaw);
+      smoothedHeadingRef.current = normalizeAngle(smoothedHeadingRef.current + delta * 0.28);
+    }
+    const nextHeading = Math.round(smoothedHeadingRef.current);
+    setPhoneHeading((prev) => (prev === nextHeading ? prev : nextHeading));
+    setSensorStatus(sourceStatus);
+    if (accuracy !== null && accuracy !== undefined) {
+      setHeadingAccuracy(accuracy);
+    }
+  }, []);
+
+  // Automatic GPS location lookup helper (falls back to IP geolocation if GPS/permission unavailable)
+  const detectGpsOrIpLocation = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setIsDetecting(true);
+      try {
+        let gpsLocation = null;
+        try {
+          const perm = await Location.requestForegroundPermissionsAsync();
+          if (perm?.status === 'granted') {
+            const servicesEnabled = await Location.hasServicesEnabledAsync().catch(() => true);
+            if (servicesEnabled) {
+              const pos =
+                (await Location.getLastKnownPositionAsync({ maxAge: 300000 }).catch(() => null)) ||
+                (await Location.getCurrentPositionAsync({
+                  accuracy: Location.Accuracy.Balanced,
+                }));
+              if (pos?.coords) {
+                const { latitude, longitude } = pos.coords;
+                let label = `GPS Location`;
+                try {
+                  const places = await Location.reverseGeocodeAsync({ latitude, longitude });
+                  const first = Array.isArray(places) ? places[0] : null;
+                  const composed = [
+                    first?.city || first?.subregion || first?.district,
+                    first?.region,
+                    first?.country,
+                  ]
+                    .filter(Boolean)
+                    .join(', ');
+                  if (composed) label = composed;
+                } catch (_) {}
+                gpsLocation = {
+                  name: label,
+                  latitude,
+                  longitude,
+                  source: 'gps',
+                };
+              }
+            }
+          }
+        } catch (_) {
+          // Fall back to IP lookup below
+        }
+
+        if (gpsLocation) {
+          await saveLocation(gpsLocation);
+          if (!silent) {
+            Toast.show({
+              type: 'success',
+              text1: 'GPS Location Updated',
+              text2: gpsLocation.name,
+            });
+          }
+          return;
+        }
+
+        if (silent) return;
+        const ipDetected = await fetchIpLocation();
+        await saveLocation(ipDetected);
+        Toast.show({
+          type: 'success',
+          text1: 'Location Updated',
+          text2: `${ipDetected.name} (approx. via network)`,
+        });
+      } catch (err) {
+        if (!silent) {
+          Toast.show({
+            type: 'error',
+            text1: 'Auto-Detect Failed',
+            text2: err?.message || 'Please choose a city manually.',
+          });
+        }
+      } finally {
+        if (!silent) setIsDetecting(false);
+      }
+    },
+    [saveLocation]
+  );
+
+  // Live hardware compass subscription (fused tilt-compensated heading -> Magnetometer fallback)
+  useEffect(() => {
+    if (!useLiveSensor) {
+      setSensorStatus('manual');
+      smoothedHeadingRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    let headingSub = null;
+    let magSub = null;
+    let fallbackTimer = null;
+    let receivedFusedHeading = false;
+
+    const startMagnetometerFallback = async () => {
+      if (cancelled || receivedFusedHeading) return;
+      try {
+        const available = await Magnetometer.isAvailableAsync();
+        if (cancelled || receivedFusedHeading) return;
+        if (!available) {
+          setSensorStatus('unavailable');
+          return;
+        }
+        Magnetometer.setUpdateInterval(80);
+        magSub = Magnetometer.addListener(({ x, y }) => {
+          if (cancelled || receivedFusedHeading) return;
+          if (typeof x !== 'number' || typeof y !== 'number') return;
+          if (x === 0 && y === 0) return;
+          // Android portrait coords: +y = top (North -> 0°), -x = left (East -> 90°)
+          const headingDeg = normalizeAngle((Math.atan2(-x, y) * 180) / Math.PI);
+          applyLiveHeading(headingDeg, 'live_mag', null);
+        });
+        setSensorStatus('live_mag');
+      } catch (_) {
+        if (!cancelled && !receivedFusedHeading) {
+          setSensorStatus('unavailable');
+        }
+      }
+    };
+
+    const startLiveCompass = async () => {
+      setSensorStatus('starting');
+      smoothedHeadingRef.current = null;
+
+      try {
+        // Request foreground permission so Android provides True North (declination-corrected)
+        const perm = await Location.requestForegroundPermissionsAsync().catch(() => null);
+        if (cancelled) return;
+        if (perm?.status === 'granted') {
+          detectGpsOrIpLocation({ silent: true });
+        }
+
+        headingSub = await Location.watchHeadingAsync(
+          (headingObj) => {
+            if (cancelled || !headingObj) return;
+            const raw =
+              typeof headingObj.trueHeading === 'number' && headingObj.trueHeading >= 0
+                ? headingObj.trueHeading
+                : headingObj.magHeading;
+            if (typeof raw !== 'number' || !Number.isFinite(raw)) return;
+
+            receivedFusedHeading = true;
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
+            }
+            if (magSub) {
+              magSub.remove();
+              magSub = null;
+            }
+            applyLiveHeading(raw, 'live_fused', headingObj.accuracy);
+          },
+          () => {
+            startMagnetometerFallback();
+          }
+        );
+
+        // If fused heading emits nothing within 2.5s, fall back to raw magnetometer
+        fallbackTimer = setTimeout(() => {
+          if (!receivedFusedHeading) {
+            startMagnetometerFallback();
+          }
+        }, 2500);
+      } catch (_) {
+        startMagnetometerFallback();
+      }
+    };
+
+    startLiveCompass();
+
+    return () => {
+      cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (headingSub?.remove) {
+        try {
+          headingSub.remove();
+        } catch (_) {}
+      }
+      if (magSub?.remove) {
+        try {
+          magSub.remove();
+        } catch (_) {}
+      }
+    };
+  }, [useLiveSensor, applyLiveHeading, detectGpsOrIpLocation]);
 
   const qiblaBearing = useMemo(
     () => calculateQiblaBearing(location.latitude, location.longitude),
@@ -192,14 +415,33 @@ export default function QiblaScreen() {
       relX = ne.locationX;
       relY = ne.locationY;
     }
-    return (Math.atan2(relY - center, relX - center) * 180) / Math.PI;
+    const isSensorLive = sensorStatus === 'live_fused' || sensorStatus === 'live_mag';
+  const liveBadgeLabel =
+    sensorStatus === 'live_fused'
+      ? 'LIVE COMPASS'
+      : sensorStatus === 'live_mag'
+        ? 'LIVE (FLAT)'
+        : sensorStatus === 'starting'
+          ? 'STARTING SENSOR...'
+          : sensorStatus === 'unavailable'
+            ? 'NO SENSOR (MANUAL)'
+            : 'MANUAL MODE';
+  const showCalibrationHint =
+    sensorStatus === 'live_fused' && headingAccuracy !== null && headingAccuracy <= 1;
+
+  return (Math.atan2(relY - center, relX - center) * 180) / Math.PI;
   };
+
+  const allowManualDrag = !useLiveSensor || sensorStatus === 'unavailable';
+  const allowManualDragRef = useRef(allowManualDrag);
+  allowManualDragRef.current = allowManualDrag;
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, gs) => Math.abs(gs.dx) > 2 || Math.abs(gs.dy) > 2,
+        onStartShouldSetPanResponder: () => allowManualDragRef.current,
+        onMoveShouldSetPanResponder: (_, gs) =>
+          allowManualDragRef.current && (Math.abs(gs.dx) > 2 || Math.abs(gs.dy) > 2),
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt) => {
           setIsDraggingDial(true);
@@ -225,26 +467,7 @@ export default function QiblaScreen() {
     [center, persistHeading]
   );
 
-  const handleAutoDetect = async () => {
-    setIsDetecting(true);
-    try {
-      const detected = await fetchIpLocation();
-      await saveLocation(detected);
-      Toast.show({
-        type: 'success',
-        text1: 'Location Updated',
-        text2: `${detected.name} (approx. via network)`,
-      });
-    } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Auto-Detect Failed',
-        text2: err?.message || 'Please choose a city manually.',
-      });
-    } finally {
-      setIsDetecting(false);
-    }
-  };
+  const handleAutoDetect = () => detectGpsOrIpLocation({ silent: false });
 
   const handleCitySearch = async () => {
     const q = cityQuery.trim();
@@ -335,6 +558,20 @@ export default function QiblaScreen() {
   const needleTip = polarToCartesian(center, center, dialRadius - 12, qiblaBearing);
   const needleTail = polarToCartesian(center, center, 26, normalizeAngle(qiblaBearing + 180));
 
+  const isSensorLive = sensorStatus === 'live_fused' || sensorStatus === 'live_mag';
+  const liveBadgeLabel =
+    sensorStatus === 'live_fused'
+      ? 'LIVE COMPASS'
+      : sensorStatus === 'live_mag'
+        ? 'LIVE (FLAT)'
+        : sensorStatus === 'starting'
+          ? 'STARTING SENSOR...'
+          : sensorStatus === 'unavailable'
+            ? 'NO SENSOR (MANUAL)'
+            : 'MANUAL MODE';
+  const showCalibrationHint =
+    sensorStatus === 'live_fused' && headingAccuracy !== null && headingAccuracy <= 1;
+
   return (
     <ScrollView
       style={styles.container}
@@ -369,10 +606,40 @@ export default function QiblaScreen() {
             {turnDirectionText}
           </Text>
         </View>
+
+        <View style={styles.modeRow}>
+          <View style={styles.liveBadge}>
+            <View style={[styles.liveDot, isSensorLive && styles.liveDotActive]} />
+            <Text style={styles.liveBadgeText}>{liveBadgeLabel}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.modeToggleBtn}
+            onPress={() => setUseLiveSensor((prev) => !prev)}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name={useLiveSensor ? 'hand-left-outline' : 'radio-outline'}
+              size={13}
+              color="#0e4d29"
+            />
+            <Text style={styles.modeToggleText}>
+              {useLiveSensor ? 'Manual' : 'Live Compass'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Main Compass Dial Card */}
       <View style={[styles.compassCard, isAligned && styles.compassCardAligned]}>
+        {showCalibrationHint ? (
+          <View style={styles.calibrationPill}>
+            <Ionicons name="sync-outline" size={13} color="#7c5c0c" />
+            <Text style={styles.calibrationText}>
+              Move phone in a figure-8 to calibrate compass
+            </Text>
+          </View>
+        ) : null}
+
         <View style={styles.pointerLabelRow}>
           <Ionicons name="triangle" size={11} color={isAligned ? '#1b6b3c' : '#d4af37'} />
           <Text style={styles.pointerLabel}>Top of Phone ({roundedHeading}°)</Text>
@@ -444,7 +711,21 @@ export default function QiblaScreen() {
               {/* Cardinal Labels (N, E, S, W) */}
               {cardLabels.map((c) => {
                 const pos = polarToCartesian(center, center, labelRadius, c.deg);
-                return (
+                const isSensorLive = sensorStatus === 'live_fused' || sensorStatus === 'live_mag';
+  const liveBadgeLabel =
+    sensorStatus === 'live_fused'
+      ? 'LIVE COMPASS'
+      : sensorStatus === 'live_mag'
+        ? 'LIVE (FLAT)'
+        : sensorStatus === 'starting'
+          ? 'STARTING SENSOR...'
+          : sensorStatus === 'unavailable'
+            ? 'NO SENSOR (MANUAL)'
+            : 'MANUAL MODE';
+  const showCalibrationHint =
+    sensorStatus === 'live_fused' && headingAccuracy !== null && headingAccuracy <= 1;
+
+  return (
                   <SvgText
                     key={c.label}
                     x={pos.x}
@@ -520,68 +801,76 @@ export default function QiblaScreen() {
         </View>
 
         <Text style={styles.dialHint}>
-          Drag the dial or use the controls below to align “N” with North.
+          {isSensorLive
+            ? sensorStatus === 'live_mag'
+              ? 'Hold phone flat and turn until the gold Kaaba marker lines up at the top.'
+              : 'Rotate your phone until the gold Kaaba marker lines up at the top.'
+            : sensorStatus === 'unavailable'
+              ? 'No magnetic sensor detected on this device. Drag the dial to align North manually.'
+              : 'Drag the dial or use the controls below to align “N” with North.'}
         </Text>
 
-        {/* Manual Dial Alignment Controls */}
-        <View style={styles.controlsBox}>
-          <View style={styles.controlsHeader}>
-            <Text style={styles.controlsLabel}>Align North (Phone Heading)</Text>
-            <Text style={styles.controlsValue}>{roundedHeading}°</Text>
-          </View>
+        {/* Manual Dial Alignment Controls (shown in manual mode or when sensor is unavailable) */}
+        {!isSensorLive ? (
+          <View style={styles.controlsBox}>
+            <View style={styles.controlsHeader}>
+              <Text style={styles.controlsLabel}>Align North (Phone Heading)</Text>
+              <Text style={styles.controlsValue}>{roundedHeading}°</Text>
+            </View>
 
-          <CustomSlider
-            value={roundedHeading}
-            minimumValue={0}
-            maximumValue={360}
-            step={1}
-            onValueChange={(val) => setPhoneHeading(normalizeAngle(val))}
-            onSlidingComplete={(val) => persistHeading(val)}
-            minimumTrackTintColor="#1b6b3c"
-            maximumTrackTintColor="#d7e6dc"
-            thumbTintColor="#d4af37"
-            thumbSize={22}
-            trackHeight={6}
-          />
+            <CustomSlider
+              value={roundedHeading}
+              minimumValue={0}
+              maximumValue={360}
+              step={1}
+              onValueChange={(val) => setPhoneHeading(normalizeAngle(val))}
+              onSlidingComplete={(val) => persistHeading(val)}
+              minimumTrackTintColor="#1b6b3c"
+              maximumTrackTintColor="#d7e6dc"
+              thumbTintColor="#d4af37"
+              thumbSize={22}
+              trackHeight={6}
+            />
 
-          <View style={styles.stepRow}>
-            <TouchableOpacity
-              style={styles.stepBtn}
-              onPress={() => persistHeading(phoneHeading - 15)}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.stepBtnText}>-15°</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.stepBtn}
-              onPress={() => persistHeading(phoneHeading - 1)}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.stepBtnText}>-1°</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.stepBtn, styles.stepBtnPrimary]}
-              onPress={() => persistHeading(qiblaBearing)}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.stepBtnText, styles.stepBtnTextPrimary]}>Face Qibla</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.stepBtn}
-              onPress={() => persistHeading(phoneHeading + 1)}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.stepBtnText}>+1°</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.stepBtn}
-              onPress={() => persistHeading(phoneHeading + 15)}
-              activeOpacity={0.75}
-            >
-              <Text style={styles.stepBtnText}>+15°</Text>
-            </TouchableOpacity>
+            <View style={styles.stepRow}>
+              <TouchableOpacity
+                style={styles.stepBtn}
+                onPress={() => persistHeading(phoneHeading - 15)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.stepBtnText}>-15°</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.stepBtn}
+                onPress={() => persistHeading(phoneHeading - 1)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.stepBtnText}>-1°</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.stepBtn, styles.stepBtnPrimary]}
+                onPress={() => persistHeading(qiblaBearing)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.stepBtnText, styles.stepBtnTextPrimary]}>Face Qibla</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.stepBtn}
+                onPress={() => persistHeading(phoneHeading + 1)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.stepBtnText}>+1°</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.stepBtn}
+                onPress={() => persistHeading(phoneHeading + 15)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.stepBtnText}>+15°</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        </View>
+        ) : null}
       </View>
 
       {/* Key Metrics */}
@@ -672,16 +961,15 @@ export default function QiblaScreen() {
       <View style={styles.infoBanner}>
         <Ionicons name="information-circle" size={20} color="#9a720f" />
         <View style={styles.infoTextCol}>
-          <Text style={styles.infoTitle}>How to use this compass</Text>
+          <Text style={styles.infoTitle}>How to use live Qibla compass</Text>
           <Text style={styles.infoBody}>
-            For {location.name}, the Kaaba lies at {roundedBearing}° ({cardinal.english}). Align
-            “N” on the dial with North (using a landmark, sun direction, or Maps) and face the
-            gold Kaaba marker. Automatic live magnetic rotation requires a rebuilt APK with
-            compass & GPS sensors.
+            Hold your phone flat away from magnets or metal objects and turn slowly until the gold
+            Kaaba marker lines up with the top pointer ({roundedBearing}° {cardinal.english} from
+            True North). Tap “Auto Detect” for exact GPS coordinates.
           </Text>
           <Text style={[styles.infoUrdu, urduTextStyle]} allowFontScaling={false}>
-            {location.name} سے قبلہ {roundedBearing}° ({cardinal.urdu}) کی طرف ہے۔ پہلے ڈائل پر
-            شمال (N) کو درست سمت میں ملائیں، پھر سنہری کعبہ نشان کی طرف رخ کریں۔
+            فون کو سیدھا رکھیں (لوہے یا مقناطیس سے دور) اور آہستہ گھمائیں جب تک سنہری کعبہ نشان اوپر
+            تیر کے بالکل سامنے نہ آ جائے ({roundedBearing}° {cardinal.urdu})۔
           </Text>
         </View>
       </View>
@@ -759,7 +1047,21 @@ export default function QiblaScreen() {
               <Text style={styles.citySectionLabel}>Popular Cities (Offline)</Text>
               {filteredPresets.map((city) => {
                 const isSelected = location.name === city.name;
-                return (
+                const isSensorLive = sensorStatus === 'live_fused' || sensorStatus === 'live_mag';
+  const liveBadgeLabel =
+    sensorStatus === 'live_fused'
+      ? 'LIVE COMPASS'
+      : sensorStatus === 'live_mag'
+        ? 'LIVE (FLAT)'
+        : sensorStatus === 'starting'
+          ? 'STARTING SENSOR...'
+          : sensorStatus === 'unavailable'
+            ? 'NO SENSOR (MANUAL)'
+            : 'MANUAL MODE';
+  const showCalibrationHint =
+    sensorStatus === 'live_fused' && headingAccuracy !== null && headingAccuracy <= 1;
+
+  return (
                   <TouchableOpacity
                     key={city.name}
                     style={[styles.cityItem, isSelected && styles.cityItemActive]}

@@ -12,6 +12,18 @@
       "expo-sharing",
       "expo-asset",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow JamaitApp to use your location to show accurate live Qibla direction."
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Allow JamaitApp to use your compass sensor for live Qibla direction."
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": "Allow JamaitApp to record voice messages for Q&A support.",
@@ -43,6 +55,8 @@
     "android": {
       "package": "com.jamaitapp.app",
       "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
         "SCHEDULE_EXACT_ALARM",
         "RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
@@ -62,7 +76,7 @@
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.1.0",
     "extra": {
       "eas": {
         "projectId": "c3fd8f67-c5a4-4953-b380-421f82076e1b"
