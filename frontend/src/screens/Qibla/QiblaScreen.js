@@ -316,7 +316,7 @@ export default function QiblaScreen() {
     []
   );
 
-  const dialRotation = -normalizeAngle(phoneHeading);
+  const dialRotation = (360 - normalizeAngle(phoneHeading)) % 360;
   const roundedBearing = Math.round(qiblaBearing);
   const roundedHeading = Math.round(normalizeAngle(phoneHeading));
   const roundedDelta = Math.round(absDelta);
@@ -383,8 +383,12 @@ export default function QiblaScreen() {
           style={[styles.compassStage, { width: compassSize, height: compassSize }]}
           {...panResponder.panHandlers}
         >
-          <View pointerEvents="none">
-          <Svg width={compassSize} height={compassSize}>
+          <View pointerEvents="none" style={{ width: compassSize, height: compassSize }}>
+          <Svg
+            width={compassSize}
+            height={compassSize}
+            viewBox={`0 0 ${compassSize} ${compassSize}`}
+          >
             {/* Fixed outer decorative ring */}
             <Circle
               cx={center}
@@ -412,7 +416,7 @@ export default function QiblaScreen() {
             />
 
             {/* Rotating Compass Card + Qibla Needle */}
-            <G transform={`rotate(${dialRotation}, ${center}, ${center})`}>
+            <G rotation={dialRotation} originX={center} originY={center}>
               {/* Subtle inner rings */}
               <Circle
                 cx={center}
@@ -421,7 +425,7 @@ export default function QiblaScreen() {
                 fill="none"
                 stroke="#edf4ef"
                 strokeWidth={1.2}
-                strokeDasharray="4,4"
+                strokeDasharray="4 4"
               />
 
               {/* Degree Tick Marks */}
@@ -467,7 +471,7 @@ export default function QiblaScreen() {
               />
 
               {/* Arrowhead pointing straight toward Kaaba */}
-              <G transform={`rotate(${qiblaBearing}, ${center}, ${center})`}>
+              <G rotation={qiblaBearing} originX={center} originY={center}>
                 <Path
                   d={`M ${center} ${center - dialRadius + 9} L ${center - 9} ${
                     center - dialRadius + 25
@@ -477,19 +481,23 @@ export default function QiblaScreen() {
               </G>
 
               {/* Kaaba Badge along the Qibla ray */}
-              <G transform={`translate(${kaabaPoint.x - 11}, ${kaabaPoint.y - 11})`}>
-                <Rect
-                  x={0}
-                  y={0}
-                  width={22}
-                  height={22}
-                  rx={4}
-                  fill="#111827"
-                  stroke="#ffd76a"
-                  strokeWidth={1.6}
-                />
-                <Rect x={0} y={5} width={22} height={3.5} fill="#ffd76a" />
-              </G>
+              <Rect
+                x={kaabaPoint.x - 11}
+                y={kaabaPoint.y - 11}
+                width={22}
+                height={22}
+                rx={4}
+                fill="#111827"
+                stroke="#ffd76a"
+                strokeWidth={1.6}
+              />
+              <Rect
+                x={kaabaPoint.x - 11}
+                y={kaabaPoint.y - 6}
+                width={22}
+                height={3.5}
+                fill="#ffd76a"
+              />
             </G>
 
             {/* Fixed Center Pivot Hub */}

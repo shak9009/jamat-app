@@ -281,6 +281,7 @@ export default function MasterAdminDashboardScreen({ navigation }) {
 
   const menuItems = [
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs' },
+    { label: 'Qibla Direction', screen: 'Qibla', icon: 'compass', color: '#0e4d29', description: 'Compass & Bearing to Kaaba' },
     { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Duas with Voice & Tasbih' },
     { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Azan voice & timing alerts' },
