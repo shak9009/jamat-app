@@ -25,8 +25,9 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 export default function AdminAnalyticsChart({
   stats = { users: 142, admins: 1, masterAdmins: 1 },
   usersList = [],
+  rukuniyatStats = { total: 0, pending: 0, approved: 0, rejected: 0, monthly: [] },
 }) {
-  const [activeTab, setActiveTab] = useState('growth'); // 'growth' | 'roles' | 'activity'
+  const [activeTab, setActiveTab] = useState('growth'); // 'growth' | 'rukuniyat' | 'roles' | 'activity'
   const [selectedMonthIndex, setSelectedMonthIndex] = useState(null);
 
   // Compute total accounts
@@ -309,6 +310,148 @@ export default function AdminAnalyticsChart({
     </View>
   );
 
+  const renderRukuniyatChart = () => {
+    const rkTotal = Number(rukuniyatStats?.total) || 0;
+    const rkPending = Number(rukuniyatStats?.pending) || 0;
+    const rkApproved = Number(rukuniyatStats?.approved) || 0;
+    const rkRejected = Number(rukuniyatStats?.rejected) || 0;
+    const rkMonthly =
+      Array.isArray(rukuniyatStats?.monthly) && rukuniyatStats.monthly.length > 0
+        ? rukuniyatStats.monthly
+        : monthlyData.map((m) => ({ month: m.month, year: m.year, count: 0 }));
+    const maxRk = Math.max(...rkMonthly.map((m) => Number(m.count) || 0), 10);
+    const safeTotal = Math.max(rkTotal, 1);
+
+    const statusRows = [
+      { label: 'Approved', count: rkApproved, color: '#16a34a' },
+      { label: 'Pending', count: rkPending, color: '#d97706' },
+      { label: 'Rejected', count: rkRejected, color: '#dc2626' },
+    ];
+
+    const formatCompact = (val) => {
+      const n = Number(val) || 0;
+      if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+      return String(n);
+    };
+
+    return (
+      <View style={styles.chartWrapper}>
+        <Svg width={chartWidth} height={chartHeight}>
+          <Defs>
+            <LinearGradient id="rkBarGrad" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor="#0c4324" stopOpacity="0.95" />
+              <Stop offset="100%" stopColor="#d4af37" stopOpacity="0.55" />
+            </LinearGradient>
+          </Defs>
+
+          {[0, 0.5, 1].map((pct, idx) => {
+            const y = chartHeight - paddingY - pct * usableHeight;
+            return (
+              <G key={`rk-grid-${idx}`}>
+                <Line
+                  x1={paddingX}
+                  y1={y}
+                  x2={chartWidth - paddingX}
+                  y2={y}
+                  stroke="#e8edf2"
+                  strokeDasharray="4 4"
+                  strokeWidth="1"
+                />
+                <SvgText
+                  x={paddingX - 4}
+                  y={y + 3}
+                  fill="#94a3b8"
+                  fontSize="8.5"
+                  fontWeight="600"
+                  textAnchor="end"
+                >
+                  {formatCompact(Math.round(pct * maxRk))}
+                </SvgText>
+              </G>
+            );
+          })}
+
+          {rkMonthly.map((d, i) => {
+            const countVal = Number(d.count) || 0;
+            const barWidth = 24;
+            const barHeight = Math.max(4, (countVal / maxRk) * usableHeight);
+            const divisor = Math.max(1, rkMonthly.length - 1);
+            const x = paddingX + (i / divisor) * usableWidth - barWidth / 2;
+            const y = chartHeight - paddingY - barHeight;
+
+            return (
+              <G key={`rk-bar-${d.month}-${i}`}>
+                <Rect
+                  x={x}
+                  y={y}
+                  width={barWidth}
+                  height={barHeight}
+                  rx={6}
+                  fill="url(#rkBarGrad)"
+                />
+                {countVal > 0 ? (
+                  <SvgText
+                    x={x + barWidth / 2}
+                    y={y - 5}
+                    fill="#0c4324"
+                    fontSize="8.5"
+                    fontWeight="bold"
+                    textAnchor="middle"
+                  >
+                    {formatCompact(countVal)}
+                  </SvgText>
+                ) : null}
+                <SvgText
+                  x={x + barWidth / 2}
+                  y={chartHeight - 8}
+                  fill="#64748b"
+                  fontSize="10.5"
+                  fontWeight="700"
+                  textAnchor="middle"
+                >
+                  {d.month}
+                </SvgText>
+              </G>
+            );
+          })}
+        </Svg>
+
+        <View style={styles.breakdownList}>
+          {statusRows.map((row) => {
+            const pct = ((row.count / safeTotal) * 100).toFixed(1);
+            return (
+              <View key={row.label} style={styles.breakdownItem}>
+                <View style={styles.breakdownHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={[styles.dotIndicator, { backgroundColor: row.color }]} />
+                    <Text style={styles.breakdownLabel}>{row.label}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={styles.breakdownCount}>
+                      {row.count.toLocaleString('en-IN')}
+                    </Text>
+                    <Text style={styles.breakdownPercent}>({pct}%)</Text>
+                  </View>
+                </View>
+                <View style={styles.progressBarTrack}>
+                  <View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        width: `${Math.max(Number(pct), rkTotal > 0 ? 2 : 0)}%`,
+                        backgroundColor: row.color,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+    );
+  };
+
   // Render Role Donut & Breakdown
   const renderRolesChart = () => {
     const size = 150;
@@ -573,12 +716,28 @@ export default function AdminAnalyticsChart({
         >
           <Ionicons
             name="trending-up"
-            size={14}
+            size={13}
             color={activeTab === 'growth' ? '#fff' : '#64748b'}
-            style={{ marginRight: 4 }}
+            style={{ marginRight: 3 }}
           />
           <Text style={[styles.tabButtonText, activeTab === 'growth' && styles.tabButtonTextActive]}>
-            User Growth
+            Users
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabButton, activeTab === 'rukuniyat' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('rukuniyat')}
+          activeOpacity={0.8}
+        >
+          <Ionicons
+            name="card"
+            size={13}
+            color={activeTab === 'rukuniyat' ? '#fff' : '#64748b'}
+            style={{ marginRight: 3 }}
+          />
+          <Text style={[styles.tabButtonText, activeTab === 'rukuniyat' && styles.tabButtonTextActive]}>
+            Rukuniyat
           </Text>
         </TouchableOpacity>
 
@@ -589,9 +748,9 @@ export default function AdminAnalyticsChart({
         >
           <Ionicons
             name="pie-chart"
-            size={14}
+            size={13}
             color={activeTab === 'roles' ? '#fff' : '#64748b'}
-            style={{ marginRight: 4 }}
+            style={{ marginRight: 3 }}
           />
           <Text style={[styles.tabButtonText, activeTab === 'roles' && styles.tabButtonTextActive]}>
             Roles
@@ -605,12 +764,12 @@ export default function AdminAnalyticsChart({
         >
           <Ionicons
             name="calendar"
-            size={14}
+            size={13}
             color={activeTab === 'activity' ? '#fff' : '#64748b'}
-            style={{ marginRight: 4 }}
+            style={{ marginRight: 3 }}
           />
           <Text style={[styles.tabButtonText, activeTab === 'activity' && styles.tabButtonTextActive]}>
-            Weekly Pattern
+            Weekly
           </Text>
         </TouchableOpacity>
       </View>
@@ -618,6 +777,7 @@ export default function AdminAnalyticsChart({
       {/* Main Chart Render */}
       <View style={styles.chartContent}>
         {activeTab === 'growth' && renderGrowthChart()}
+        {activeTab === 'rukuniyat' && renderRukuniyatChart()}
         {activeTab === 'roles' && renderRolesChart()}
         {activeTab === 'activity' && renderWeeklyChart()}
       </View>

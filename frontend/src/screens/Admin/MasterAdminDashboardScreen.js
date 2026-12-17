@@ -34,8 +34,25 @@ export default function MasterAdminDashboardScreen({ navigation }) {
   const [loadingBoard, setLoadingBoard] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [usersList, setUsersList] = useState([]);
+  const [rukuniyatStats, setRukuniyatStats] = useState({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    monthly: [],
+    loading: true,
+  });
 
   useEffect(() => {
+    AsyncStorage.getItem('cache_master_rk_overview_v1')
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.total === 'number') {
+          setRukuniyatStats({ ...parsed, loading: false });
+        }
+      })
+      .catch(() => {});
     fetchDashboardData();
   }, []);
 
@@ -93,6 +110,66 @@ export default function MasterAdminDashboardScreen({ navigation }) {
       if (masjidsData && masjidsData.length > 0) {
         scheduleAzanNotifications(masjidsData).catch(() => {});
       }
+
+      // Fast HEAD-only exact counts for Rukuniyat Overview & Monthly Chart (zero 100k row download!)
+      (async () => {
+        try {
+          const now = new Date();
+          const monthSlots = [];
+          for (let offset = 5; offset >= 0; offset -= 1) {
+            const start = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+            const end = new Date(now.getFullYear(), now.getMonth() - offset + 1, 1);
+            monthSlots.push({
+              month: start.toLocaleString('en-US', { month: 'short' }),
+              year: start.getFullYear(),
+              startIso: start.toISOString(),
+              endIso: end.toISOString(),
+            });
+          }
+
+          const [rkTotal, rkPending, rkApproved, rkRejected, ...rkMonthRes] = await Promise.all([
+            supabase.from('rukuniyat_applications').select('id', { count: 'exact', head: true }),
+            supabase
+              .from('rukuniyat_applications')
+              .select('id', { count: 'exact', head: true })
+              .eq('status', 'pending'),
+            supabase
+              .from('rukuniyat_applications')
+              .select('id', { count: 'exact', head: true })
+              .in('status', ['approved', 'verified']),
+            supabase
+              .from('rukuniyat_applications')
+              .select('id', { count: 'exact', head: true })
+              .eq('status', 'rejected'),
+            ...monthSlots.map((slot) =>
+              supabase
+                .from('rukuniyat_applications')
+                .select('id', { count: 'exact', head: true })
+                .gte('created_at', slot.startIso)
+                .lt('created_at', slot.endIso)
+            ),
+          ]);
+
+          const nextRk = {
+            total: rkTotal.count || 0,
+            pending: rkPending.count || 0,
+            approved: rkApproved.count || 0,
+            rejected: rkRejected.count || 0,
+            monthly: monthSlots.map((slot, idx) => ({
+              month: slot.month,
+              year: slot.year,
+              count: rkMonthRes[idx]?.count || 0,
+            })),
+            loading: false,
+          };
+          setRukuniyatStats(nextRk);
+          AsyncStorage.setItem('cache_master_rk_overview_v1', JSON.stringify(nextRk)).catch(
+            () => {}
+          );
+        } catch (_) {
+          setRukuniyatStats((prev) => ({ ...prev, loading: false }));
+        }
+      })();
     } catch (err) {
       console.error(err);
       setStats(prev => ({ ...prev, loading: false }));
@@ -375,6 +452,68 @@ export default function MasterAdminDashboardScreen({ navigation }) {
         </View>
       </View>
 
+      {/* Permanent Rukuniyat Overview Card (Exact DB Counts — Zero Crash at 1,00,000+) */}
+      <TouchableOpacity
+        activeOpacity={0.88}
+        onPress={() => navigation.navigate('Rukuniyat')}
+        style={{
+          backgroundColor: '#0c4324',
+          borderRadius: 18,
+          padding: 14,
+          marginBottom: 15,
+          borderWidth: 1.5,
+          borderColor: '#d4af37',
+          shadowColor: '#072a16',
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: 0.16,
+          shadowRadius: 8,
+          elevation: 4,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Ionicons name="id-card" size={18} color="#ffd76a" />
+            <Text style={{ fontSize: 15, fontWeight: '800', color: '#ffffff' }}>
+              Rukuniyat Overview
+            </Text>
+          </View>
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#ffd76a' }}>
+            Open Details →
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 7 }}>
+          {[
+            { label: 'Total', value: rukuniyatStats.total, color: '#ffd76a' },
+            { label: 'Pending', value: rukuniyatStats.pending, color: '#fbbf24' },
+            { label: 'Approved', value: rukuniyatStats.approved, color: '#4ade80' },
+            { label: 'Rejected', value: rukuniyatStats.rejected, color: '#f87171' },
+          ].map((tile) => (
+            <View
+              key={tile.label}
+              style={{
+                flex: 1,
+                backgroundColor: 'rgba(255,255,255,0.1)',
+                borderRadius: 11,
+                paddingVertical: 8,
+                paddingHorizontal: 4,
+                alignItems: 'center',
+              }}
+            >
+              {rukuniyatStats.loading ? (
+                <ActivityIndicator size="small" color={tile.color} />
+              ) : (
+                <Text style={{ fontSize: 13.5, fontWeight: '900', color: tile.color }} numberOfLines={1}>
+                  {(Number(tile.value) || 0).toLocaleString('en-IN')}
+                </Text>
+              )}
+              <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#d9f2e1', marginTop: 2 }}>
+                {tile.label}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </TouchableOpacity>
+
       {/* Download Users Excel Button */}
       <TouchableOpacity
         style={styles.downloadBtn}
@@ -393,7 +532,11 @@ export default function MasterAdminDashboardScreen({ navigation }) {
       </TouchableOpacity>
 
       {/* Interactive Platform Analytics & Graphs */}
-      <AdminAnalyticsChart stats={stats} usersList={usersList} />
+      <AdminAnalyticsChart
+        stats={stats}
+        usersList={usersList}
+        rukuniyatStats={rukuniyatStats}
+      />
 
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Admin Controls</Text>

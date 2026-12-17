@@ -1,7 +1,7 @@
 const express = require('express');
 const { supabase } = require('../config/supabaseClient');
 const { verifyToken, requireAdmin, requireMasterAdmin } = require('../middleware/authMiddleware');
-const { generateUsersExcel } = require('../services/excelService');
+const { generateUsersExcel, generateRukuniyatExcel } = require('../services/excelService');
 
 module.exports = function () {
   const router = express.Router();
@@ -384,6 +384,66 @@ module.exports = function () {
 
   router.post('/users/export-excel', requireMasterAdmin, handleExportExcel);
   router.get('/users/export-excel', requireMasterAdmin, handleExportExcel);
+
+  // ------------------------------------------------------------------
+  // POST /api/admin/rukuniyat/export-excel
+  // Branded A4 Landscape ExcelJS export WITH BOTH LOGOS (Master Admin ONLY)
+  // ------------------------------------------------------------------
+  const handleExportRukuniyatExcel = async (req, res) => {
+    try {
+      const searchQuery = String(req.body?.searchQuery || req.query?.searchQuery || '')
+        .trim()
+        .replace(/[,()%*\\]/g, '');
+      const cap = Math.min(Math.max(parseInt(req.body?.limit || req.query?.limit || '5000', 10) || 5000, 1), 10000);
+      const orFilter = searchQuery
+        ? `name.ilike.%${searchQuery}%,phone.ilike.%${searchQuery}%,aadhaar.ilike.%${searchQuery}%,door_no.ilike.%${searchQuery}%,area.ilike.%${searchQuery}%,status.ilike.%${searchQuery}%`
+        : null;
+
+      let countQuery = supabase.from('rukuniyat_applications').select('id', { count: 'exact', head: true });
+      if (orFilter) countQuery = countQuery.or(orFilter);
+      const { count: totalCount } = await countQuery;
+
+      const records = [];
+      const chunkSize = 1000;
+      for (let off = 0; off < cap; off += chunkSize) {
+        let q = supabase
+          .from('rukuniyat_applications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(off, Math.min(cap, off + chunkSize) - 1);
+        if (orFilter) q = q.or(orFilter);
+        const { data, error } = await q;
+        if (error) throw error;
+        if (!Array.isArray(data) || data.length === 0) break;
+        records.push(...data);
+        if (data.length < chunkSize) break;
+      }
+
+      const buffer = await generateRukuniyatExcel(records, { totalCount, searchQuery });
+      const fileName = `Shahar_Jamat_Rukuniyat_${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+      const shouldReturnBase64 = req.body?.returnBase64 === true || req.body?.returnBase64 === 'true' || req.query?.format === 'base64';
+      if (shouldReturnBase64) {
+        return res.json({
+          success: true,
+          fileName,
+          count: records.length,
+          totalCount: totalCount || records.length,
+          base64: Buffer.from(buffer).toString('base64'),
+        });
+      }
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.send(Buffer.from(buffer));
+    } catch (err) {
+      console.error('Error exporting Rukuniyat Excel:', err);
+      return res.status(500).json({ error: 'Failed to generate Rukuniyat Excel: ' + err.message });
+    }
+  };
+
+  router.post('/rukuniyat/export-excel', requireMasterAdmin, handleExportRukuniyatExcel);
+  router.get('/rukuniyat/export-excel', requireMasterAdmin, handleExportRukuniyatExcel);
 
   router.delete('/users/bulk', requireMasterAdmin, async (req, res) => {
     const { userIds } = req.body;

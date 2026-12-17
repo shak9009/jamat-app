@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,24 +9,54 @@ import {
   Switch,
   Alert,
   RefreshControl,
+  Image,
+  Modal,
+  Linking,
+  Platform,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../config/supabaseClient';
 import { URDU_FONT_FAMILY } from '../../constants/fonts';
+import { uploadImageToSupabase } from '../../services/imageUploadService';
 import {
   exportRukuniyatExcel,
   exportRukuniyatPdf,
 } from '../../services/rukuniyatExportService';
+import RukuniyatIdCardModal, {
+  RukuniyatIdCard,
+} from '../../components/RukuniyatIdCardModal';
 import styles from '../../styles/RukuniyatScreen.styles';
+
+const PAGE_SIZE = 10; // Strict 10 rows per page in Master Admin (crash-proof at 1,00,000+ rows)
+const MAX_EXCEL_EXPORT = 5000;
+const MAX_PDF_EXPORT = 1200; // 20 pages x EXACTLY 60 records/page
+const LOCAL_EXTRAS_KEY = 'rukuniyat_local_extras_v1';
+const CACHE_META_KEY = 'rukuniyat_screen_cache_v2';
 
 const DEFAULT_CONFIG = {
   enabled: false,
-  title: 'Buy Rukuniyat',
+  schedule_enabled: false,
+  start_at: null,
+  end_at: null,
   fee: 0,
+  upi_id: '',
+  title: 'Buy Rukuniyat',
   note: 'Coming Soon',
 };
+
+// Module-level memory cache so reopening the Rukuniyat screen/tab NEVER reloads repeatedly
+const memoryCache = {
+  byRoleKey: {},
+};
+
+function formatIndianNumber(n) {
+  return (Number(n) || 0).toLocaleString('en-IN');
+}
 
 function isMissingTableError(error) {
   if (!error) return false;
@@ -37,6 +67,12 @@ function isMissingTableError(error) {
     msg.includes('does not exist') ||
     msg.includes('could not find the table')
   );
+}
+
+function isMissingColumnError(error) {
+  if (!error) return false;
+  const msg = String(error.message || error.details || '').toLowerCase();
+  return error.code === 'PGRST204' || error.code === '42703' || msg.includes('column');
 }
 
 function formatAadhaarGrouped(raw) {
@@ -58,6 +94,19 @@ function formatShortDate(iso) {
   });
 }
 
+function formatDateTimeShort(iso) {
+  if (!iso) return 'Not Set';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Not Set';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function statusColors(status) {
   const key = String(status || 'pending').toLowerCase();
   if (key === 'approved' || key === 'verified') {
@@ -69,13 +118,41 @@ function statusColors(status) {
   return { bg: '#fef3c7', text: '#92400e' };
 }
 
-const PAGE_SIZE = 50;
-const MAX_EXCEL_EXPORT = 5000;
-const MAX_PDF_EXPORT = 1000;
+function evaluateWindowState(cfg, nowDate = new Date()) {
+  if (!cfg?.enabled) {
+    return { isOpen: false, state: 'disabled', label: 'COMING SOON', detail: 'Currently disabled by Master Admin.' };
+  }
+  if (!cfg.schedule_enabled) {
+    return { isOpen: true, state: 'open', label: 'OPEN', detail: 'Open for User & Admin registrations.' };
+  }
+  const nowMs = nowDate.getTime();
+  const startMs = cfg.start_at ? new Date(cfg.start_at).getTime() : null;
+  const endMs = cfg.end_at ? new Date(cfg.end_at).getTime() : null;
 
-function formatIndianNumber(n) {
-  const num = Number(n) || 0;
-  return num.toLocaleString('en-IN');
+  if (startMs && nowMs < startMs) {
+    return {
+      isOpen: false,
+      state: 'scheduled',
+      label: 'SCHEDULED',
+      detail: `Opens on ${formatDateTimeShort(cfg.start_at)}`,
+    };
+  }
+  if (endMs && nowMs > endMs) {
+    return {
+      isOpen: false,
+      state: 'ended',
+      label: 'CLOSED',
+      detail: `Window closed on ${formatDateTimeShort(cfg.end_at)}`,
+    };
+  }
+  return {
+    isOpen: true,
+    state: 'open',
+    label: 'OPEN',
+    detail: endMs
+      ? `Open until ${formatDateTimeShort(cfg.end_at)}`
+      : 'Scheduled window is currently open.',
+  };
 }
 
 function buildSearchFilter(rawQuery) {
@@ -90,31 +167,54 @@ function buildSearchFilter(rawQuery) {
 export default function RukuniyatScreen() {
   const { user, role } = useAuth();
   const isMasterAdmin = role === 'master_admin';
-  // ONLY Master Admin can view all Rukuniyat records, counts, pending/approved stats & exports.
-  const canViewAll = isMasterAdmin;
+  const cacheKey = `${role || 'user'}:${user?.id || 'anon'}`;
+  const cached = memoryCache.byRoleKey[cacheKey];
 
-  const [config, setConfig] = useState(DEFAULT_CONFIG);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [config, setConfig] = useState(() => cached?.config || DEFAULT_CONFIG);
+  const [donationDetails, setDonationDetails] = useState(() => cached?.donationDetails || null);
+  const [loading, setLoading] = useState(() => !cached);
+  const [pageLoading, setPageLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [tableMissing, setTableMissing] = useState(false);
-  const [records, setRecords] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, matching: 0 });
-  const [hasMore, setHasMore] = useState(false);
 
-  // Form state (always disabled while config.enabled === false)
+  // Records & Strict 10/page Pagination
+  const [records, setRecords] = useState(() => cached?.records || []);
+  const [page, setPage] = useState(() => cached?.page || 1);
+  const [stats, setStats] = useState(
+    () => cached?.stats || { total: 0, pending: 0, approved: 0, rejected: 0, matching: 0 }
+  );
+  const [searchQuery, setSearchQuery] = useState(() => cached?.searchQuery || '');
+  const [debouncedQuery, setDebouncedQuery] = useState(() => cached?.searchQuery || '');
+  const [localExtrasMap, setLocalExtrasMap] = useState({});
+
+  // Identity Card Modal
+  const [selectedCardRecord, setSelectedCardRecord] = useState(null);
+
+  // User & Admin Form State (Master Admin does NOT submit form!)
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [aadhaar, setAadhaar] = useState('');
   const [doorNo, setDoorNo] = useState('');
   const [area, setArea] = useState('');
+  const [photo, setPhoto] = useState(null); // { uri, base64, mimeType, fileName }
   const [submitting, setSubmitting] = useState(false);
 
-  // Master Admin state
-  const [togglingConfig, setTogglingConfig] = useState(false);
-  const [exportingType, setExportingType] = useState(null); // 'excel' | 'pdf' | null
+  // Payment Prompt Modal State
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [paymentRef, setPaymentRef] = useState('');
+
+  // Master Admin Config Draft State
+  const [draftEnabled, setDraftEnabled] = useState(false);
+  const [draftScheduleEnabled, setDraftScheduleEnabled] = useState(false);
+  const [draftStartAt, setDraftStartAt] = useState(() => new Date());
+  const [draftEndAt, setDraftEndAt] = useState(() => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+  const [draftFee, setDraftFee] = useState('0');
+  const [draftUpiId, setDraftUpiId] = useState('');
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [pickerState, setPickerState] = useState(null); // { target: 'start'|'end', mode: 'date'|'time' }
+  const [exportingType, setExportingType] = useState(null);
+
+  const searchMountedRef = useRef(false);
 
   const urduStyle = useMemo(
     () => ({
@@ -126,47 +226,81 @@ export default function RukuniyatScreen() {
     []
   );
 
+  const syncDraftFromConfig = useCallback((cfg) => {
+    setDraftEnabled(Boolean(cfg?.enabled));
+    setDraftScheduleEnabled(Boolean(cfg?.schedule_enabled));
+    setDraftStartAt(cfg?.start_at ? new Date(cfg.start_at) : new Date());
+    setDraftEndAt(
+      cfg?.end_at ? new Date(cfg.end_at) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    );
+    setDraftFee(String(Number(cfg?.fee) || 0));
+    setDraftUpiId(String(cfg?.upi_id || ''));
+  }, []);
+
+  const persistMemory = useCallback(
+    (patch) => {
+      const next = {
+        ...(memoryCache.byRoleKey[cacheKey] || {}),
+        ...patch,
+        ts: Date.now(),
+      };
+      memoryCache.byRoleKey[cacheKey] = next;
+    },
+    [cacheKey]
+  );
+
+  // Sync local photo/payment fallback cache once
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(searchQuery);
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+    AsyncStorage.getItem(LOCAL_EXTRAS_KEY)
+      .then((raw) => {
+        if (raw) setLocalExtrasMap(JSON.parse(raw) || {});
+      })
+      .catch(() => {});
+  }, []);
 
+  // Load config & stats ONCE (skip reloading when returning to screen if already cached!)
   const fetchStats = useCallback(async () => {
-    if (!canViewAll) return;
-    try {
-      const [totalRes, pendingRes, approvedRes] = await Promise.all([
-        supabase.from('rukuniyat_applications').select('id', { count: 'exact', head: true }),
-        supabase
-          .from('rukuniyat_applications')
-          .select('id', { count: 'exact', head: true })
-          .eq('status', 'pending'),
-        supabase
-          .from('rukuniyat_applications')
-          .select('id', { count: 'exact', head: true })
-          .in('status', ['approved', 'verified']),
-      ]);
-      setStats((prev) => ({
-        ...prev,
-        total: totalRes.count ?? prev.total,
-        pending: pendingRes.count ?? prev.pending,
-        approved: approvedRes.count ?? prev.approved,
-      }));
-    } catch (_) {}
-  }, [canViewAll]);
+    if (!isMasterAdmin) return null;
+    const [totalRes, pendingRes, approvedRes, rejectedRes] = await Promise.all([
+      supabase.from('rukuniyat_applications').select('id', { count: 'exact', head: true }),
+      supabase
+        .from('rukuniyat_applications')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'pending'),
+      supabase
+        .from('rukuniyat_applications')
+        .select('id', { count: 'exact', head: true })
+        .in('status', ['approved', 'verified']),
+      supabase
+        .from('rukuniyat_applications')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'rejected'),
+    ]);
+    return {
+      total: totalRes.count || 0,
+      pending: pendingRes.count || 0,
+      approved: approvedRes.count || 0,
+      rejected: rejectedRes.count || 0,
+    };
+  }, [isMasterAdmin]);
 
-  const fetchRecordsPage = useCallback(
-    async ({ offset = 0, append = false, queryText = debouncedQuery } = {}) => {
-      const orFilter = canViewAll ? buildSearchFilter(queryText) : null;
+  const fetchPage = useCallback(
+    async ({ targetPage = 1, queryText = '', withExactCount = false } = {}) => {
+      const from = (targetPage - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const orFilter = isMasterAdmin ? buildSearchFilter(queryText) : null;
 
       let query = supabase
         .from('rukuniyat_applications')
-        .select('*', { count: 'exact' })
+        .select('*', withExactCount ? { count: 'exact' } : undefined)
         .order('created_at', { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
+        .range(from, to);
 
-      if (!canViewAll && user?.id) {
+      if (!isMasterAdmin) {
+        if (!user?.id) {
+          setRecords([]);
+          return { list: [], count: 0 };
+        }
         query = query.eq('user_id', user.id);
       }
       if (orFilter) {
@@ -178,123 +312,303 @@ export default function RukuniyatScreen() {
         if (isMissingTableError(error)) {
           setTableMissing(true);
           setRecords([]);
-          setHasMore(false);
-        } else {
-          setTableMissing(false);
-          console.warn('Rukuniyat load warning:', error.message);
+          return { list: [], count: 0 };
         }
-        return;
+        throw error;
       }
 
       setTableMissing(false);
       const list = Array.isArray(rows) ? rows : [];
-      setRecords((prev) => (append ? [...prev, ...list] : list));
-      const totalMatching = typeof count === 'number' ? count : offset + list.length;
-      setStats((prev) => ({ ...prev, matching: totalMatching }));
-      setHasMore(offset + list.length < totalMatching);
+      setRecords(list);
+      setPage(targetPage);
+      persistMemory({ records: list, page: targetPage, searchQuery: queryText });
+      return { list, count };
     },
-    [canViewAll, user?.id, debouncedQuery]
+    [isMasterAdmin, user?.id, persistMemory]
   );
 
-  const loadData = useCallback(async () => {
-    try {
-      // 1. Load Rukuniyat enabled/disabled config (defaults to Coming Soon / disabled)
-      const { data: settingsRow } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('id', 'rukuniyat_config')
-        .maybeSingle();
-
-      if (settingsRow && settingsRow.value && typeof settingsRow.value === 'object') {
-        setConfig({
-          ...DEFAULT_CONFIG,
-          ...settingsRow.value,
-          enabled: Boolean(settingsRow.value.enabled),
-        });
-      } else {
-        setConfig(DEFAULT_CONFIG);
+  const loadAll = useCallback(
+    async ({ force = false } = {}) => {
+      if (!force && memoryCache.byRoleKey[cacheKey]?.loadedOnce) {
+        syncDraftFromConfig(memoryCache.byRoleKey[cacheKey].config);
+        setLoading(false);
+        return;
       }
+      try {
+        // Hydrate persisted AsyncStorage snapshot on first cold load
+        if (!force) {
+          const snapRaw = await AsyncStorage.getItem(`${CACHE_META_KEY}_${cacheKey}`).catch(
+            () => null
+          );
+          if (snapRaw) {
+            try {
+              const snap = JSON.parse(snapRaw);
+              if (snap?.config) setConfig(snap.config);
+              if (snap?.stats) setStats(snap.stats);
+              if (Array.isArray(snap?.records)) setRecords(snap.records);
+              setLoading(false);
+            } catch (_) {}
+          }
+        }
 
-      // 2. Load exact stats + first page (50 rows) so 1,00,000+ records stay instant on mobile
-      await Promise.all([
-        fetchStats(),
-        fetchRecordsPage({ offset: 0, append: false, queryText: debouncedQuery }),
-      ]);
-    } catch (err) {
-      console.warn('Rukuniyat fetch error:', err?.message || err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [fetchStats, fetchRecordsPage, debouncedQuery]);
+        const [settingsRes, donationRes] = await Promise.all([
+          supabase
+            .from('app_settings')
+            .select('value')
+            .eq('id', 'rukuniyat_config')
+            .maybeSingle(),
+          supabase
+            .from('app_settings')
+            .select('value')
+            .eq('id', 'donation_details')
+            .maybeSingle(),
+        ]);
 
+        const nextConfig =
+          settingsRes?.data?.value && typeof settingsRes.data.value === 'object'
+            ? {
+                ...DEFAULT_CONFIG,
+                ...settingsRes.data.value,
+                enabled: Boolean(settingsRes.data.value.enabled),
+                schedule_enabled: Boolean(settingsRes.data.value.schedule_enabled),
+              }
+            : DEFAULT_CONFIG;
+
+        setConfig(nextConfig);
+        syncDraftFromConfig(nextConfig);
+
+        const nextDonation = donationRes?.data?.value || null;
+        setDonationDetails(nextDonation);
+
+        const [nextStats, pageRes] = await Promise.all([
+          fetchStats(),
+          fetchPage({
+            targetPage: 1,
+            queryText: debouncedQuery,
+            withExactCount: Boolean(isMasterAdmin && debouncedQuery.trim()),
+          }),
+        ]);
+
+        const finalStats = nextStats
+          ? {
+              ...nextStats,
+              matching:
+                typeof pageRes?.count === 'number' ? pageRes.count : nextStats.total,
+            }
+          : {
+              total: pageRes?.list?.length || 0,
+              pending: 0,
+              approved: 0,
+              rejected: 0,
+              matching: pageRes?.list?.length || 0,
+            };
+
+        setStats(finalStats);
+        persistMemory({
+          loadedOnce: true,
+          config: nextConfig,
+          donationDetails: nextDonation,
+          stats: finalStats,
+          records: pageRes?.list || [],
+          page: 1,
+          searchQuery: debouncedQuery,
+        });
+
+        AsyncStorage.setItem(
+          `${CACHE_META_KEY}_${cacheKey}`,
+          JSON.stringify({
+            config: nextConfig,
+            stats: finalStats,
+            records: pageRes?.list || [],
+          })
+        ).catch(() => {});
+      } catch (err) {
+        console.warn('Rukuniyat load warning:', err?.message || err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [cacheKey, debouncedQuery, fetchPage, fetchStats, isMasterAdmin, persistMemory, syncDraftFromConfig]
+  );
+
+  // Run ONLY ONCE per mount (uses memoryCache so tab/screen revisits show ZERO loading spinner)
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadAll({ force: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleLoadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      await fetchRecordsPage({ offset: records.length, append: true, queryText: debouncedQuery });
-    } finally {
-      setLoadingMore(false);
+  // Debounced server-side search (skips initial mount so zero duplicate fetch!)
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return undefined;
     }
-  };
+    const timer = setTimeout(async () => {
+      setDebouncedQuery(searchQuery);
+      if (!isMasterAdmin) return;
+      setPageLoading(true);
+      try {
+        const res = await fetchPage({
+          targetPage: 1,
+          queryText: searchQuery,
+          withExactCount: true,
+        });
+        setStats((prev) => {
+          const updated = {
+            ...prev,
+            matching: typeof res?.count === 'number' ? res.count : prev.total,
+          };
+          persistMemory({ stats: updated, searchQuery });
+          return updated;
+        });
+      } catch (err) {
+        console.warn('Rukuniyat search warning:', err?.message);
+      } finally {
+        setPageLoading(false);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadData();
+    loadAll({ force: true });
   };
 
-  const handleToggleEnabled = async (nextEnabled) => {
-    if (!isMasterAdmin) return;
-    setTogglingConfig(true);
-    const nextConfig = {
-      ...config,
-      enabled: nextEnabled,
-      note: nextEnabled ? 'Open for applications' : 'Coming Soon',
-    };
+  const handlePageChange = async (nextPage) => {
+    const totalPages = Math.max(1, Math.ceil(stats.matching / PAGE_SIZE));
+    if (nextPage < 1 || nextPage > totalPages || pageLoading) return;
+    setPageLoading(true);
     try {
-      const { error } = await supabase
-        .from('app_settings')
-        .upsert(
-          {
-            id: 'rukuniyat_config',
-            value: nextConfig,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'id' }
-        );
-
-      if (error) throw error;
-
-      setConfig(nextConfig);
-      Toast.show({
-        type: 'success',
-        text1: nextEnabled ? 'Buy Rukuniyat Enabled' : 'Set to Coming Soon',
-        text2: nextEnabled
-          ? 'Users can now submit Rukuniyat details.'
-          : 'Form is now disabled as Coming Soon.',
-      });
+      await fetchPage({ targetPage: nextPage, queryText: debouncedQuery, withExactCount: false });
     } catch (err) {
-      Alert.alert(
-        'Update Failed',
-        err?.message ||
-          'Please ensure backend/supabase/rukuniyat_migration.sql has been executed in Supabase.'
-      );
+      Toast.show({ type: 'error', text1: 'Load Failed', text2: err?.message });
     } finally {
-      setTogglingConfig(false);
+      setPageLoading(false);
     }
   };
 
-  const handleSubmit = async () => {
-    if (!config.enabled) {
+  const handleSaveMasterConfig = async () => {
+    if (!isMasterAdmin) return;
+    if (draftScheduleEnabled && draftEndAt.getTime() <= draftStartAt.getTime()) {
+      Alert.alert('Invalid Time Window', 'End date/time must be after Start date/time.');
+      return;
+    }
+    setSavingConfig(true);
+    const nextConfig = {
+      ...config,
+      enabled: draftEnabled,
+      schedule_enabled: draftScheduleEnabled,
+      start_at: draftScheduleEnabled ? draftStartAt.toISOString() : null,
+      end_at: draftScheduleEnabled ? draftEndAt.toISOString() : null,
+      fee: Math.max(0, Number(draftFee) || 0),
+      upi_id: draftUpiId.trim(),
+      note: draftEnabled ? 'Open for applications' : 'Coming Soon',
+    };
+    try {
+      const { error } = await supabase.from('app_settings').upsert(
+        {
+          id: 'rukuniyat_config',
+          value: nextConfig,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+      setConfig(nextConfig);
+      persistMemory({ config: nextConfig });
       Toast.show({
-        type: 'info',
-        text1: 'Coming Soon',
-        text2: 'Buy Rukuniyat is currently disabled.',
+        type: 'success',
+        text1: 'Settings Saved',
+        text2: nextConfig.enabled
+          ? nextConfig.schedule_enabled
+            ? 'Rukuniyat time window saved.'
+            : 'Buy Rukuniyat is now OPEN.'
+          : 'Set to Coming Soon (Disabled).',
       });
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Could not save settings.');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const onDateTimePicked = (_event, selectedDate) => {
+    const current = pickerState;
+    setPickerState(null);
+    if (!selectedDate || !current) return;
+
+    const base = current.target === 'start' ? new Date(draftStartAt) : new Date(draftEndAt);
+    if (current.mode === 'date') {
+      base.setFullYear(
+        selectedDate.getFullYear(),
+        selectedDate.getMonth(),
+        selectedDate.getDate()
+      );
+    } else {
+      base.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
+    }
+
+    if (current.target === 'start') {
+      setDraftStartAt(base);
+    } else {
+      setDraftEndAt(base);
+    }
+  };
+
+  const pickMemberPhoto = async (useCamera = false) => {
+    try {
+      if (useCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permission Needed', 'Allow camera access to capture a member photo.');
+          return;
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permission Needed', 'Allow gallery access to choose a member photo.');
+          return;
+        }
+      }
+
+      const result = useCamera
+        ? await ImagePicker.launchCameraAsync({
+            allowsEditing: true,
+            aspect: [3, 4],
+            quality: 0.65,
+            base64: true,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            allowsEditing: true,
+            aspect: [3, 4],
+            quality: 0.65,
+            base64: true,
+          });
+
+      if (!result.canceled && result.assets?.[0]) {
+        const asset = result.assets[0];
+        setPhoto({
+          uri: asset.uri,
+          base64: asset.base64,
+          mimeType: asset.mimeType || 'image/jpeg',
+          fileName: asset.fileName || `rukuniyat-${Date.now()}.jpg`,
+        });
+      }
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Photo Error', text2: err?.message });
+    }
+  };
+
+  const windowState = useMemo(() => evaluateWindowState(config), [config]);
+  const isFormDisabled = !windowState.isOpen;
+
+  const handleOpenPaymentPrompt = () => {
+    if (isFormDisabled) {
+      Toast.show({ type: 'info', text1: windowState.label, text2: windowState.detail });
       return;
     }
 
@@ -309,73 +623,166 @@ export default function RukuniyatScreen() {
       return;
     }
     if (cleanPhone.length !== 10) {
-      Toast.show({
-        type: 'error',
-        text1: 'Invalid Phone',
-        text2: 'Please enter a 10-digit phone number.',
-      });
+      Toast.show({ type: 'error', text1: 'Invalid Phone', text2: 'Enter a 10-digit mobile number.' });
       return;
     }
     if (cleanAadhaar.length !== 12) {
-      Toast.show({
-        type: 'error',
-        text1: 'Invalid Aadhaar',
-        text2: 'Please enter a 12-digit Aadhaar number.',
-      });
+      Toast.show({ type: 'error', text1: 'Invalid Aadhaar', text2: 'Enter a 12-digit Aadhaar number.' });
       return;
     }
     if (!cleanDoor || !cleanArea) {
+      Toast.show({ type: 'error', text1: 'Address Required', text2: 'Enter both Door No. and Area.' });
+      return;
+    }
+    if (!photo?.uri) {
+      Toast.show({ type: 'error', text1: 'Photo Required', text2: 'Please upload a member photo for your ID Card.' });
+      return;
+    }
+
+    setPaymentRef('');
+    setShowPaymentModal(true);
+  };
+
+  const handleOpenUpiApp = async () => {
+    const upiId = config.upi_id || donationDetails?.upi_id || '';
+    const amount = Number(config.fee) || 0;
+    if (!upiId) {
+      Toast.show({ type: 'info', text1: 'UPI Not Set', text2: 'Use bank details shown below or pay offline.' });
+      return;
+    }
+    const url = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
+      'Shahar Jamaat-e-Ahle Hadees Kurnool'
+    )}&am=${amount > 0 ? amount : ''}&cu=INR&tn=${encodeURIComponent('Rukuniyat Registration')}`;
+    try {
+      await Linking.openURL(url);
+    } catch (_) {
+      Alert.alert('UPI App Not Found', `Pay to UPI ID: ${upiId}`);
+    }
+  };
+
+  const handleConfirmPaymentAndSubmit = async () => {
+    const fee = Number(config.fee) || 0;
+    if (fee > 0 && paymentRef.trim().length < 4) {
       Toast.show({
         type: 'error',
-        text1: 'Address Required',
-        text2: 'Please enter both Door No. and Area.',
+        text1: 'Payment Ref Required',
+        text2: 'Enter your UPI / UTR Transaction ID after paying.',
       });
       return;
     }
 
     setSubmitting(true);
     try {
-      const { error } = await supabase.from('rukuniyat_applications').insert([
-        {
-          user_id: user?.id || null,
-          name: cleanName,
-          phone: cleanPhone,
-          aadhaar: cleanAadhaar,
-          door_no: cleanDoor,
-          area: cleanArea,
-          status: 'pending',
-        },
-      ]);
+      // 1. Upload member photo to Supabase Storage
+      let uploadedPhotoUrl = null;
+      if (photo?.base64 || photo?.uri) {
+        try {
+          const uploaded = await uploadImageToSupabase({
+            uri: photo.uri,
+            base64Image: photo.base64,
+            fileName: photo.fileName,
+            mimeType: photo.mimeType,
+            folder: 'rukuniyat',
+            bucket: 'images',
+          });
+          uploadedPhotoUrl = uploaded?.url || null;
+        } catch (upErr) {
+          console.warn('Photo upload fallback:', upErr?.message);
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const basePayload = {
+        user_id: user?.id || null,
+        name: name.trim(),
+        phone: phone.replace(/\D/g, ''),
+        aadhaar: aadhaar.replace(/\D/g, ''),
+        door_no: doorNo.trim(),
+        area: area.trim(),
+        status: 'pending',
+      };
+      const extendedPayload = {
+        ...basePayload,
+        photo_url: uploadedPhotoUrl,
+        payment_status: fee > 0 ? 'paid' : 'free',
+        payment_amount: fee,
+        payment_ref: paymentRef.trim() || null,
+      };
+
+      let insertedRow = null;
+      let { data, error } = await supabase
+        .from('rukuniyat_applications')
+        .insert([extendedPayload])
+        .select()
+        .single();
+
+      // Graceful fallback if user has not yet run rukuniyat_v2_migration.sql ALTER TABLE
+      if (error && isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('rukuniyat_applications')
+          .insert([basePayload])
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         if (isMissingTableError(error)) {
-          Alert.alert(
-            'Setup Required',
-            isMasterAdmin
-              ? 'Run backend/supabase/rukuniyat_migration.sql in your Supabase SQL Editor once to save Rukuniyat applications.'
-              : 'Buy Rukuniyat is not open yet. Please check back soon.'
-          );
+          Alert.alert('Setup Required', 'Buy Rukuniyat database setup is pending.');
           return;
         }
         throw error;
       }
 
+      insertedRow = {
+        ...(data || extendedPayload),
+        created_at: data?.created_at || nowIso,
+        photo_url: data?.photo_url || uploadedPhotoUrl || photo?.uri || null,
+        payment_status: data?.payment_status || (fee > 0 ? 'paid' : 'free'),
+        payment_amount: data?.payment_amount ?? fee,
+        payment_ref: data?.payment_ref || paymentRef.trim() || null,
+      };
+
+      // Cache local photo/payment fallback keyed by row id so ID Card shows photo immediately
+      if (insertedRow?.id) {
+        const nextExtras = {
+          ...localExtrasMap,
+          [insertedRow.id]: {
+            photo_url: insertedRow.photo_url,
+            payment_status: insertedRow.payment_status,
+            payment_amount: insertedRow.payment_amount,
+            payment_ref: insertedRow.payment_ref,
+          },
+        };
+        setLocalExtrasMap(nextExtras);
+        AsyncStorage.setItem(LOCAL_EXTRAS_KEY, JSON.stringify(nextExtras)).catch(() => {});
+      }
+
+      setShowPaymentModal(false);
       setName('');
       setPhone('');
       setAadhaar('');
       setDoorNo('');
       setArea('');
+      setPhoto(null);
+      setPaymentRef('');
+
+      // Prepend to user's own list & immediately open the compact Identity Card!
+      setRecords((prev) => [insertedRow, ...prev]);
+      persistMemory({ records: [insertedRow, ...records] });
+      setSelectedCardRecord(insertedRow);
+
       Toast.show({
         type: 'success',
-        text1: 'Submitted Successfully',
-        text2: 'Your Rukuniyat application has been recorded.',
+        text1: 'Rukuniyat Registered!',
+        text2: 'Your digital Identity Card is ready.',
       });
-      loadData();
     } catch (err) {
       Toast.show({
         type: 'error',
         text1: 'Submission Failed',
-        text2: err?.message || 'Could not submit Rukuniyat form.',
+        text2: err?.message || 'Could not submit Rukuniyat.',
       });
     } finally {
       setSubmitting(false);
@@ -390,95 +797,119 @@ export default function RukuniyatScreen() {
         .update({ status: nextStatus, updated_at: new Date().toISOString() })
         .eq('id', recordId);
       if (error) throw error;
-      setRecords((prev) =>
-        prev.map((r) => (r.id === recordId ? { ...r, status: nextStatus } : r))
-      );
-      fetchStats();
+      const nextList = records.map((r) => (r.id === recordId ? { ...r, status: nextStatus } : r));
+      setRecords(nextList);
+      persistMemory({ records: nextList });
+      const freshStats = await fetchStats();
+      if (freshStats) {
+        setStats((prev) => ({ ...prev, ...freshStats }));
+        persistMemory({ stats: { ...stats, ...freshStats } });
+      }
       Toast.show({
         type: 'success',
         text1: 'Status Updated',
         text2: `Marked as ${nextStatus.toUpperCase()}.`,
       });
     } catch (err) {
-      Toast.show({
-        type: 'error',
-        text1: 'Update Failed',
-        text2: err?.message || 'Could not update record status.',
-      });
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: err?.message });
     }
   };
 
   const handleExport = async (type) => {
     if (!isMasterAdmin) return;
     if (stats.matching === 0 && records.length === 0) {
-      Toast.show({
-        type: 'info',
-        text1: 'No Records',
-        text2: 'There are no Rukuniyat records to export yet.',
-      });
+      Toast.show({ type: 'info', text1: 'No Records', text2: 'Nothing to export yet.' });
       return;
     }
 
-    const cap = type === 'excel' ? MAX_EXCEL_EXPORT : MAX_PDF_EXPORT;
     setExportingType(type);
     try {
-      const orFilter = buildSearchFilter(debouncedQuery);
-      const exportRows = [];
-      const chunkSize = 1000;
-      for (let off = 0; off < cap; off += chunkSize) {
-        let q = supabase
-          .from('rukuniyat_applications')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .range(off, Math.min(cap, off + chunkSize) - 1);
-        if (orFilter) q = q.or(orFilter);
-        const { data, error } = await q;
-        if (error) throw error;
-        if (!Array.isArray(data) || data.length === 0) break;
-        exportRows.push(...data);
-        if (data.length < chunkSize) break;
-      }
-
-      if (exportRows.length === 0) {
-        Toast.show({ type: 'info', text1: 'No Records', text2: 'Nothing matched your filter.' });
-        return;
-      }
-
-      const cappedNote =
-        stats.matching > cap
-          ? ` (latest ${formatIndianNumber(exportRows.length)} of ${formatIndianNumber(stats.matching)})`
-          : '';
-
       if (type === 'excel') {
-        await exportRukuniyatExcel(exportRows);
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token || null;
+
+        // Fetch local fallback chunk too in case backend ExcelJS service is sleeping
+        let fallbackRows = [];
+        if (!token) {
+          const orFilter = buildSearchFilter(debouncedQuery);
+          let q = supabase
+            .from('rukuniyat_applications')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .range(0, 999);
+          if (orFilter) q = q.or(orFilter);
+          const { data } = await q;
+          fallbackRows = Array.isArray(data) ? data : [];
+        } else {
+          fallbackRows = records;
+        }
+
+        const res = await exportRukuniyatExcel(fallbackRows, {
+          token,
+          searchQuery: debouncedQuery,
+          limit: MAX_EXCEL_EXPORT,
+          totalCount: stats.matching,
+        });
         Toast.show({
           type: 'success',
-          text1: 'Excel Ready',
-          text2: `${formatIndianNumber(exportRows.length)} record(s) exported${cappedNote}.`,
+          text1: res.withLogo ? 'Branded Excel Ready!' : 'Excel Ready',
+          text2: `${formatIndianNumber(res.count)} record(s) exported${
+            res.withLogo ? ' with Jamat logos.' : '.'
+          }`,
         });
       } else {
-        await exportRukuniyatPdf(exportRows);
+        // PDF: fetch up to 1,200 rows (= 20 pages x EXACTLY 60 rows per page!)
+        const orFilter = buildSearchFilter(debouncedQuery);
+        const exportRows = [];
+        const chunkSize = 600;
+        for (let off = 0; off < MAX_PDF_EXPORT; off += chunkSize) {
+          let q = supabase
+            .from('rukuniyat_applications')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .range(off, Math.min(MAX_PDF_EXPORT, off + chunkSize) - 1);
+          if (orFilter) q = q.or(orFilter);
+          const { data, error } = await q;
+          if (error) throw error;
+          if (!Array.isArray(data) || data.length === 0) break;
+          exportRows.push(...data);
+          if (data.length < chunkSize) break;
+        }
+
+        const res = await exportRukuniyatPdf(exportRows);
         Toast.show({
           type: 'success',
-          text1: 'PDF Ready',
-          text2: `${formatIndianNumber(exportRows.length)} record(s) exported${cappedNote}.`,
+          text1: 'PDF Ready (60/page)!',
+          text2: `${formatIndianNumber(res.count)} record(s) across ${res.pages} page(s).`,
         });
       }
     } catch (err) {
       Toast.show({
         type: 'error',
         text1: 'Export Failed',
-        text2: err?.message || `Could not export ${type.toUpperCase()} file.`,
+        text2: err?.message || `Could not export ${type.toUpperCase()}.`,
       });
     } finally {
       setExportingType(null);
     }
   };
 
-  const pendingCount = stats.pending;
-  const approvedCount = stats.approved;
+  const enrichRecord = useCallback(
+    (rec) => {
+      const extra = rec?.id ? localExtrasMap[rec.id] : null;
+      if (!extra) return rec;
+      return {
+        ...rec,
+        photo_url: rec.photo_url || extra.photo_url || null,
+        payment_status: rec.payment_status || extra.payment_status || 'pending',
+        payment_amount: rec.payment_amount ?? extra.payment_amount ?? 0,
+        payment_ref: rec.payment_ref || extra.payment_ref || null,
+      };
+    },
+    [localExtrasMap]
+  );
 
-  const isFormDisabled = !config.enabled;
+  const totalPages = Math.max(1, Math.ceil(stats.matching / PAGE_SIZE));
 
   return (
     <ScrollView
@@ -489,110 +920,226 @@ export default function RukuniyatScreen() {
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          colors={['#0e4d29']}
-          tintColor="#0e4d29"
+          colors={['#0c4324']}
+          tintColor="#0c4324"
         />
       }
     >
       {/* Hero Banner */}
       <View style={styles.heroCard}>
         <View style={styles.heroTopRow}>
+          <Image
+            source={require('../../../assets/JamatLogo.png')}
+            style={styles.heroLogo}
+            resizeMode="contain"
+          />
           <View style={styles.heroTitleCol}>
             <Text style={styles.heroTitle}>Buy Rukuniyat</Text>
             <Text style={[styles.heroUrdu, urduStyle]} allowFontScaling={false}>
-              رکنیت خریدنا
+              رکنیت خریدنا — کرنول
             </Text>
           </View>
           <View
             style={[
               styles.statusBadge,
-              config.enabled ? styles.statusBadgeLive : styles.statusBadgeSoon,
+              windowState.isOpen
+                ? styles.statusBadgeLive
+                : windowState.state === 'ended'
+                  ? styles.statusBadgeClosed
+                  : styles.statusBadgeSoon,
             ]}
           >
             <Ionicons
-              name={config.enabled ? 'checkmark-circle' : 'lock-closed'}
-              size={13}
-              color={config.enabled ? '#052e16' : '#451a03'}
+              name={windowState.isOpen ? 'checkmark-circle' : 'lock-closed'}
+              size={12}
+              color={windowState.isOpen ? '#052e16' : '#451a03'}
             />
             <Text
               style={[
                 styles.statusBadgeText,
-                { color: config.enabled ? '#052e16' : '#451a03' },
+                { color: windowState.isOpen ? '#052e16' : '#451a03' },
               ]}
             >
-              {config.enabled ? 'OPEN' : 'COMING SOON'}
+              {windowState.label}
             </Text>
           </View>
         </View>
         <Text style={styles.heroSubtitle}>
-          {config.enabled
-            ? 'Fill in your Aadhaar, Name, Phone Number, Door No. & Area to apply for Rukuniyat.'
-            : 'Buy Rukuniyat registration is currently disabled and will open soon, In Sha Allah.'}
+          Shahar Jamaat-e-Ahle Hadees, Kurnool — Digital Rukuniyat Registration & Identity Card.
         </Text>
+        <View style={styles.windowBanner}>
+          <Ionicons name="time-outline" size={14} color="#ffd76a" />
+          <Text style={styles.windowBannerText}>{windowState.detail}</Text>
+        </View>
       </View>
 
-      {/* Coming Soon Notice */}
-      {isFormDisabled ? (
+      {/* Closed / Scheduled Notice for Users & Admins */}
+      {!isMasterAdmin && isFormDisabled ? (
         <View style={styles.comingSoonBanner}>
           <Ionicons name="time-outline" size={22} color="#b45309" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.comingSoonTitle}>Coming Soon — Temporarily Disabled</Text>
-            <Text style={styles.comingSoonText}>
-              You can preview the required fields below. Master Admin can enable registrations when
-              ready.
-            </Text>
+            <Text style={styles.comingSoonTitle}>{windowState.label}</Text>
+            <Text style={styles.comingSoonText}>{windowState.detail}</Text>
             <Text style={[styles.comingSoonUrdu, urduStyle]} allowFontScaling={false}>
-              یہ سہولت فی الحال بند ہے اور جلد شروع کی جائے گی۔
+              یہ سہولت فی الحال بند ہے، مقررہ وقت پر کھلے گی۔
             </Text>
           </View>
         </View>
       ) : null}
 
-      {/* Master Admin Controls & Excel / PDF Export */}
+      {/* Master Admin Controls: Enable/Disable + Start/End Time Window + Exports */}
       {isMasterAdmin ? (
         <View style={styles.card}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Master Admin Controls</Text>
-            <Ionicons name="shield-checkmark" size={20} color="#0e4d29" />
+            <Ionicons name="shield-checkmark" size={20} color="#0c4324" />
           </View>
 
           <View style={styles.toggleRow}>
             <View style={styles.toggleTextCol}>
               <Text style={styles.toggleTitle}>Enable Buy Rukuniyat</Text>
               <Text style={styles.toggleDesc}>
-                {config.enabled
-                  ? 'Currently ON — users can fill & submit.'
-                  : 'Currently OFF — shown as Coming Soon.'}
+                Turn ON to accept User & Admin registrations.
               </Text>
             </View>
-            {togglingConfig ? (
-              <ActivityIndicator size="small" color="#0e4d29" />
-            ) : (
-              <Switch
-                value={config.enabled}
-                onValueChange={handleToggleEnabled}
-                trackColor={{ false: '#cbd5e1', true: '#86c99d' }}
-                thumbColor={config.enabled ? '#0e4d29' : '#f8fafc'}
-              />
-            )}
+            <Switch
+              value={draftEnabled}
+              onValueChange={setDraftEnabled}
+              trackColor={{ false: '#cbd5e1', true: '#86c99d' }}
+              thumbColor={draftEnabled ? '#0c4324' : '#f8fafc'}
+            />
           </View>
+
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleTextCol}>
+              <Text style={styles.toggleTitle}>Schedule Time Window</Text>
+              <Text style={styles.toggleDesc}>
+                Auto-open from Start Time to End Time only.
+              </Text>
+            </View>
+            <Switch
+              value={draftScheduleEnabled}
+              onValueChange={setDraftScheduleEnabled}
+              trackColor={{ false: '#cbd5e1', true: '#86c99d' }}
+              thumbColor={draftScheduleEnabled ? '#0c4324' : '#f8fafc'}
+            />
+          </View>
+
+          {draftScheduleEnabled ? (
+            <View style={styles.scheduleBox}>
+              <Text style={styles.subLabel}>Start Date & Time</Text>
+              <View style={styles.scheduleRow}>
+                <TouchableOpacity
+                  style={styles.scheduleBtn}
+                  onPress={() => setPickerState({ target: 'start', mode: 'date' })}
+                >
+                  <Ionicons name="calendar" size={14} color="#0c4324" />
+                  <Text style={styles.scheduleBtnText}>{formatShortDate(draftStartAt)}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.scheduleBtn}
+                  onPress={() => setPickerState({ target: 'start', mode: 'time' })}
+                >
+                  <Ionicons name="time-outline" size={14} color="#0c4324" />
+                  <Text style={styles.scheduleBtnText}>
+                    {draftStartAt.toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={[styles.subLabel, { marginTop: 4 }]}>End Date & Time</Text>
+              <View style={styles.scheduleRow}>
+                <TouchableOpacity
+                  style={styles.scheduleBtn}
+                  onPress={() => setPickerState({ target: 'end', mode: 'date' })}
+                >
+                  <Ionicons name="calendar" size={14} color="#b91c1c" />
+                  <Text style={styles.scheduleBtnText}>{formatShortDate(draftEndAt)}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.scheduleBtn}
+                  onPress={() => setPickerState({ target: 'end', mode: 'time' })}
+                >
+                  <Ionicons name="time-outline" size={14} color="#b91c1c" />
+                  <Text style={styles.scheduleBtnText}>
+                    {draftEndAt.toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.doorAreaRow}>
+            <View style={[styles.fieldGroup, { flex: 0.4 }]}>
+              <Text style={styles.subLabel}>Fee (₹)</Text>
+              <View style={styles.inputWrap}>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  value={draftFee}
+                  onChangeText={(v) => setDraftFee(v.replace(/\D/g, ''))}
+                  placeholder="0"
+                />
+              </View>
+            </View>
+            <View style={[styles.fieldGroup, { flex: 0.6 }]}>
+              <Text style={styles.subLabel}>UPI ID (Optional)</Text>
+              <View style={styles.inputWrap}>
+                <TextInput
+                  style={styles.input}
+                  autoCapitalize="none"
+                  value={draftUpiId}
+                  onChangeText={setDraftUpiId}
+                  placeholder="jamat@upi"
+                />
+              </View>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.saveConfigBtn}
+            onPress={handleSaveMasterConfig}
+            disabled={savingConfig}
+            activeOpacity={0.85}
+          >
+            {savingConfig ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Ionicons name="checkmark-circle" size={16} color="#ffffff" />
+            )}
+            <Text style={styles.saveConfigBtnText}>
+              {savingConfig ? 'Saving...' : 'Save Schedule & Fee Settings'}
+            </Text>
+          </TouchableOpacity>
 
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
               <Text style={styles.statVal}>{formatIndianNumber(stats.total)}</Text>
-              <Text style={styles.statLbl}>Total Filled</Text>
+              <Text style={styles.statLbl}>Total</Text>
             </View>
             <View style={styles.statBox}>
               <Text style={[styles.statVal, { color: '#b45309' }]}>
-                {formatIndianNumber(pendingCount)}
+                {formatIndianNumber(stats.pending)}
               </Text>
               <Text style={styles.statLbl}>Pending</Text>
             </View>
             <View style={styles.statBox}>
               <Text style={[styles.statVal, { color: '#16a34a' }]}>
-                {formatIndianNumber(approvedCount)}
+                {formatIndianNumber(stats.approved)}
               </Text>
               <Text style={styles.statLbl}>Approved</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={[styles.statVal, { color: '#b91c1c' }]}>
+                {formatIndianNumber(stats.rejected)}
+              </Text>
+              <Text style={styles.statLbl}>Rejected</Text>
             </View>
           </View>
 
@@ -608,7 +1155,7 @@ export default function RukuniyatScreen() {
               ) : (
                 <Ionicons name="download" size={16} color="#fff" />
               )}
-              <Text style={styles.exportBtnText}>Download Excel</Text>
+              <Text style={styles.exportBtnText}>Excel (With Logo)</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -622,262 +1169,318 @@ export default function RukuniyatScreen() {
               ) : (
                 <Ionicons name="document-text" size={16} color="#fff" />
               )}
-              <Text style={styles.exportBtnText}>Download PDF</Text>
+              <Text style={styles.exportBtnText}>PDF (60 / Page)</Text>
             </TouchableOpacity>
           </View>
         </View>
       ) : null}
 
-      {/* Buy Rukuniyat Form (Preview when Coming Soon, active when Enabled) */}
-      <View style={[styles.card, isFormDisabled && styles.cardDisabled]}>
-        <Text style={styles.sectionTitle}>Rukuniyat Form</Text>
-        <Text style={[styles.sectionSubUrdu, urduStyle]} allowFontScaling={false}>
-          رکنیت فارم کی تفصیلات
-        </Text>
+      {/* Form — ONLY for Users & Admins (Master Admin does NOT submit!) */}
+      {!isMasterAdmin ? (
+        <View style={[styles.card, isFormDisabled && styles.cardDisabled]}>
+          <Text style={styles.sectionTitle}>Rukuniyat Registration Form</Text>
+          <Text style={[styles.sectionSubUrdu, urduStyle]} allowFontScaling={false}>
+            رکنیت فارم اور فوٹو اپ لوڈ
+          </Text>
 
-        {/* Full Name */}
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>Full Name *</Text>
-            <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
-              پورا نام
-            </Text>
-          </View>
-          <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-            <Ionicons name="person" size={18} color={isFormDisabled ? '#8a9a90' : '#0e4d29'} />
-            <TextInput
-              style={[styles.input, isFormDisabled && styles.inputDisabledText]}
-              placeholder="Enter full name"
-              placeholderTextColor="#8a9a90"
-              value={name}
-              onChangeText={setName}
-              editable={!isFormDisabled}
-            />
-          </View>
-        </View>
-
-        {/* Phone Number */}
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>Phone Number *</Text>
-            <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
-              فون نمبر
-            </Text>
-          </View>
-          <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-            <Ionicons name="call" size={18} color={isFormDisabled ? '#8a9a90' : '#0e4d29'} />
-            <TextInput
-              style={[styles.input, isFormDisabled && styles.inputDisabledText]}
-              placeholder="10-digit mobile number"
-              placeholderTextColor="#8a9a90"
-              keyboardType="phone-pad"
-              maxLength={10}
-              value={phone}
-              onChangeText={(v) => setPhone(v.replace(/\D/g, '').slice(0, 10))}
-              editable={!isFormDisabled}
-            />
-          </View>
-        </View>
-
-        {/* Aadhaar Number */}
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>Aadhaar Number *</Text>
-            <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
-              آدھار نمبر
-            </Text>
-          </View>
-          <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-            <Ionicons name="card" size={18} color={isFormDisabled ? '#8a9a90' : '#0e4d29'} />
-            <TextInput
-              style={[styles.input, isFormDisabled && styles.inputDisabledText]}
-              placeholder="12-digit Aadhaar number"
-              placeholderTextColor="#8a9a90"
-              keyboardType="number-pad"
-              maxLength={12}
-              value={aadhaar}
-              onChangeText={(v) => setAadhaar(v.replace(/\D/g, '').slice(0, 12))}
-              editable={!isFormDisabled}
-            />
-          </View>
-        </View>
-
-        {/* Door Number & Area Together */}
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>Door No. & Area *</Text>
-            <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
-              ڈور نمبر اور ایریا
-            </Text>
-          </View>
-          <View style={styles.doorAreaRow}>
-            <View style={styles.doorCol}>
-              <Text style={styles.subLabel}>Door No.</Text>
-              <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-                <Ionicons
-                  name="home"
-                  size={16}
-                  color={isFormDisabled ? '#8a9a90' : '#0e4d29'}
-                />
-                <TextInput
-                  style={[styles.input, isFormDisabled && styles.inputDisabledText]}
-                  placeholder="D.No"
-                  placeholderTextColor="#8a9a90"
-                  value={doorNo}
-                  onChangeText={setDoorNo}
-                  editable={!isFormDisabled}
-                />
-              </View>
+          {/* Member Photo Upload */}
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Member Photo *</Text>
+              <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
+                رکن کی تصویر
+              </Text>
             </View>
-
-            <View style={styles.areaCol}>
-              <Text style={styles.subLabel}>Area / Locality</Text>
-              <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-                <Ionicons
-                  name="location"
-                  size={16}
-                  color={isFormDisabled ? '#8a9a90' : '#0e4d29'}
-                />
-                <TextInput
-                  style={[styles.input, isFormDisabled && styles.inputDisabledText]}
-                  placeholder="Enter area / street"
-                  placeholderTextColor="#8a9a90"
-                  value={area}
-                  onChangeText={setArea}
-                  editable={!isFormDisabled}
-                />
+            <View style={styles.photoPickerRow}>
+              <View style={styles.photoPreviewBox}>
+                {photo?.uri ? (
+                  <Image
+                    source={{ uri: photo.uri }}
+                    style={styles.photoPreviewImg}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Ionicons name="person" size={32} color="#7c9686" />
+                )}
+              </View>
+              <View style={styles.photoBtnsCol}>
+                <TouchableOpacity
+                  style={styles.photoActionBtn}
+                  onPress={() => pickMemberPhoto(false)}
+                  disabled={isFormDisabled}
+                >
+                  <Ionicons name="image-outline" size={16} color="#0c4324" />
+                  <Text style={styles.photoActionText}>Choose Gallery Photo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.photoActionBtn}
+                  onPress={() => pickMemberPhoto(true)}
+                  disabled={isFormDisabled}
+                >
+                  <Ionicons name="camera-outline" size={16} color="#0c4324" />
+                  <Text style={styles.photoActionText}>Capture Camera Photo</Text>
+                </TouchableOpacity>
               </View>
             </View>
           </View>
-        </View>
 
-        <TouchableOpacity
-          style={[styles.submitBtn, isFormDisabled && styles.submitBtnDisabled]}
-          onPress={handleSubmit}
-          disabled={isFormDisabled || submitting}
-          activeOpacity={0.85}
-        >
-          {submitting ? (
-            <ActivityIndicator size="small" color="#ffffff" />
-          ) : (
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Full Name *</Text>
+              <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
+                پورا نام
+              </Text>
+            </View>
+            <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
+              <Ionicons name="person" size={17} color={isFormDisabled ? '#8a9a90' : '#0c4324'} />
+              <TextInput
+                style={[styles.input, isFormDisabled && styles.inputDisabledText]}
+                placeholder="Enter full name"
+                placeholderTextColor="#8a9a90"
+                value={name}
+                onChangeText={setName}
+                editable={!isFormDisabled}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Phone Number *</Text>
+              <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
+                فون نمبر
+              </Text>
+            </View>
+            <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
+              <Ionicons name="call" size={17} color={isFormDisabled ? '#8a9a90' : '#0c4324'} />
+              <TextInput
+                style={[styles.input, isFormDisabled && styles.inputDisabledText]}
+                placeholder="10-digit mobile number"
+                placeholderTextColor="#8a9a90"
+                keyboardType="phone-pad"
+                maxLength={10}
+                value={phone}
+                onChangeText={(v) => setPhone(v.replace(/\D/g, '').slice(0, 10))}
+                editable={!isFormDisabled}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Aadhaar Number *</Text>
+              <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
+                آدھار نمبر
+              </Text>
+            </View>
+            <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
+              <Ionicons name="card" size={17} color={isFormDisabled ? '#8a9a90' : '#0c4324'} />
+              <TextInput
+                style={[styles.input, isFormDisabled && styles.inputDisabledText]}
+                placeholder="12-digit Aadhaar number"
+                placeholderTextColor="#8a9a90"
+                keyboardType="number-pad"
+                maxLength={12}
+                value={aadhaar}
+                onChangeText={(v) => setAadhaar(v.replace(/\D/g, '').slice(0, 12))}
+                editable={!isFormDisabled}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Door No. & Area *</Text>
+              <Text style={[styles.labelUrdu, urduStyle]} allowFontScaling={false}>
+                ڈور نمبر اور ایریا
+              </Text>
+            </View>
+            <View style={styles.doorAreaRow}>
+              <View style={styles.doorCol}>
+                <Text style={styles.subLabel}>Door No.</Text>
+                <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
+                  <Ionicons name="home" size={15} color={isFormDisabled ? '#8a9a90' : '#0c4324'} />
+                  <TextInput
+                    style={[styles.input, isFormDisabled && styles.inputDisabledText]}
+                    placeholder="D.No"
+                    placeholderTextColor="#8a9a90"
+                    value={doorNo}
+                    onChangeText={setDoorNo}
+                    editable={!isFormDisabled}
+                  />
+                </View>
+              </View>
+              <View style={styles.areaCol}>
+                <Text style={styles.subLabel}>Area / Locality</Text>
+                <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
+                  <Ionicons
+                    name="location"
+                    size={15}
+                    color={isFormDisabled ? '#8a9a90' : '#0c4324'}
+                  />
+                  <TextInput
+                    style={[styles.input, isFormDisabled && styles.inputDisabledText]}
+                    placeholder="Enter area / street"
+                    placeholderTextColor="#8a9a90"
+                    value={area}
+                    onChangeText={setArea}
+                    editable={!isFormDisabled}
+                  />
+                </View>
+              </View>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.submitBtn, isFormDisabled && styles.submitBtnDisabled]}
+            onPress={handleOpenPaymentPrompt}
+            disabled={isFormDisabled || submitting}
+            activeOpacity={0.85}
+          >
             <Ionicons
-              name={isFormDisabled ? 'lock-closed' : 'checkmark-circle'}
+              name={isFormDisabled ? 'lock-closed' : 'card'}
               size={18}
               color="#ffffff"
             />
-          )}
-          <Text style={styles.submitBtnText}>
-            {isFormDisabled ? 'Coming Soon (Disabled)' : 'Submit Rukuniyat'}
-          </Text>
-        </TouchableOpacity>
-      </View>
+            <Text style={styles.submitBtnText}>
+              {isFormDisabled
+                ? `${windowState.label} (Disabled)`
+                : Number(config.fee) > 0
+                  ? `Proceed to Payment (₹${config.fee})`
+                  : 'Proceed & Get Identity Card'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
-      {/* Records List (All for Master Admin ONLY; Own for User/Admin if submitted) */}
-      {(canViewAll || records.length > 0) ? (
+      {/* Own Compact Identity Card Preview for Users & Admins after submitting */}
+      {!isMasterAdmin && records.length > 0 ? (
+        <View style={styles.card}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>My Rukuniyat Identity Card</Text>
+            <Ionicons name="id-card" size={20} color="#0c4324" />
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => setSelectedCardRecord(enrichRecord(records[0]))}
+            style={{ alignItems: 'center' }}
+          >
+            <RukuniyatIdCard record={enrichRecord(records[0])} />
+          </TouchableOpacity>
+          <Text
+            style={{
+              textAlign: 'center',
+              fontSize: 11,
+              color: '#5c7265',
+              marginTop: 8,
+              fontWeight: '600',
+            }}
+          >
+            Tap card to view fullscreen ID Card
+          </Text>
+        </View>
+      ) : null}
+
+      {/* Master Admin Records List (Strict 10 per page — tap any row to open Identity Card!) */}
+      {isMasterAdmin ? (
         <View style={styles.card}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>
-              {canViewAll
-                ? `Rukuniyat Records (${formatIndianNumber(stats.matching)})`
-                : `My Rukuniyat Submissions (${formatIndianNumber(records.length)})`}
+              Rukuniyat Records ({formatIndianNumber(stats.matching)})
             </Text>
-            <Ionicons name="people" size={18} color="#0e4d29" />
+            <Ionicons name="people" size={18} color="#0c4324" />
           </View>
 
-          {tableMissing && isMasterAdmin ? (
+          {tableMissing ? (
             <View style={styles.setupNotice}>
               <Ionicons name="alert-circle" size={18} color="#1d4ed8" />
               <Text style={styles.setupNoticeText}>
-                One-time step: Run backend/supabase/rukuniyat_migration.sql in Supabase SQL Editor
-                to create the Rukuniyat table and enable saving, viewing, Excel and PDF exports.
+                Run backend/supabase/rukuniyat_migration.sql once in Supabase SQL Editor to enable
+                saving and viewing Rukuniyat records.
               </Text>
             </View>
           ) : null}
 
-          {canViewAll && (stats.total > 0 || searchQuery.length > 0) ? (
-            <View style={styles.searchWrap}>
-              <Ionicons name="list" size={16} color="#5c7265" />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search name, phone, Aadhaar, door no or area..."
-                placeholderTextColor="#8a9a90"
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-              />
-              {searchQuery ? (
-                <TouchableOpacity onPress={() => setSearchQuery('')}>
-                  <Ionicons name="close" size={16} color="#5c7265" />
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ) : null}
+          <View style={styles.searchWrap}>
+            <Ionicons name="list" size={16} color="#5c7265" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search name, phone, Aadhaar, door no or area..."
+              placeholderTextColor="#8a9a90"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Ionicons name="close" size={16} color="#5c7265" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
 
-          {loading ? (
-            <ActivityIndicator size="small" color="#0e4d29" style={{ marginVertical: 18 }} />
+          {loading || pageLoading ? (
+            <ActivityIndicator size="small" color="#0c4324" style={{ marginVertical: 20 }} />
           ) : records.length === 0 ? (
             <View style={styles.emptyBox}>
               <Ionicons name="file-tray-full" size={30} color="#a4b8ac" />
-              <Text style={styles.emptyText}>
-                {stats.total === 0
-                  ? 'No Rukuniyat applications filled yet.'
-                  : 'No matching records found.'}
-              </Text>
+              <Text style={styles.emptyText}>No matching records found.</Text>
             </View>
           ) : (
-            <>
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  color: '#5c7265',
-                  fontWeight: '600',
-                  marginBottom: 8,
-                }}
-              >
-                Showing {formatIndianNumber(records.length)} of{' '}
-                {formatIndianNumber(canViewAll ? stats.matching : records.length)} record(s)
-              </Text>
-              {records.map((rec, idx) => {
+            records.map((rawRec, idx) => {
+              const rec = enrichRecord(rawRec);
               const badge = statusColors(rec.status);
+              const globalSno = (page - 1) * PAGE_SIZE + idx + 1;
               const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || '']
                 .filter(Boolean)
                 .join(', ');
+
               return (
-                <View key={rec.id || `rk-${idx}`} style={styles.recordCard}>
+                <TouchableOpacity
+                  key={rec.id || `rk-${idx}`}
+                  style={styles.recordCard}
+                  activeOpacity={0.85}
+                  onPress={() => setSelectedCardRecord(rec)}
+                >
                   <View style={styles.recordTopRow}>
-                    <Text style={styles.recordName} numberOfLines={1}>
-                      {idx + 1}. {rec.name}
-                    </Text>
-                    <View style={[styles.recordStatusPill, { backgroundColor: badge.bg }]}>
-                      <Text style={[styles.recordStatusText, { color: badge.text }]}>
-                        {String(rec.status || 'pending').toUpperCase()}
+                    <View style={styles.recordThumb}>
+                      {rec.photo_url ? (
+                        <Image
+                          source={{ uri: rec.photo_url }}
+                          style={styles.recordThumbImg}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Ionicons name="person" size={22} color="#7c9686" />
+                      )}
+                    </View>
+                    <View style={styles.recordInfoCol}>
+                      <View style={styles.recordNameRow}>
+                        <Text style={styles.recordName} numberOfLines={1}>
+                          {formatIndianNumber(globalSno)}. {rec.name}
+                        </Text>
+                        <View style={[styles.recordStatusPill, { backgroundColor: badge.bg }]}>
+                          <Text style={[styles.recordStatusText, { color: badge.text }]}>
+                            {String(rec.status || 'pending').toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.recordLineText} numberOfLines={1}>
+                        {rec.phone || '-'} • {formatAadhaarGrouped(rec.aadhaar)}
+                      </Text>
+                      <Text style={styles.recordLineText} numberOfLines={1}>
+                        {combinedAddr || '-'}
+                      </Text>
+                      <Text style={[styles.recordLineText, { color: '#5c7265', fontSize: 11 }]}>
+                        {formatShortDate(rec.created_at)}
                       </Text>
                     </View>
                   </View>
 
-                  <View style={styles.recordLine}>
-                    <Ionicons name="call" size={14} color="#5c7265" />
-                    <Text style={styles.recordLineText}>{rec.phone || '-'}</Text>
-                  </View>
-
-                  <View style={styles.recordLine}>
-                    <Ionicons name="card" size={14} color="#5c7265" />
-                    <Text style={styles.recordLineText}>
-                      Aadhaar: {formatAadhaarGrouped(rec.aadhaar)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.recordLine}>
-                    <Ionicons name="home" size={14} color="#5c7265" />
-                    <Text style={styles.recordLineText}>{combinedAddr || '-'}</Text>
-                  </View>
-
-                  <View style={styles.recordLine}>
-                    <Ionicons name="calendar" size={14} color="#5c7265" />
-                    <Text style={styles.recordLineText}>{formatShortDate(rec.created_at)}</Text>
-                  </View>
-
-                  {isMasterAdmin ? (
-                    <View style={styles.recordActionsRow}>
+                  <View style={styles.recordActionsRow}>
+                    <View style={styles.tapCardHint}>
+                      <Ionicons name="id-card" size={14} color="#0c4324" />
+                      <Text style={styles.tapCardHintText}>Tap to open ID Card</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
                       {String(rec.status).toLowerCase() !== 'approved' ? (
                         <TouchableOpacity
                           style={[styles.miniActionBtn, { backgroundColor: '#16a34a' }]}
@@ -891,50 +1494,158 @@ export default function RukuniyatScreen() {
                           style={[styles.miniActionBtn, { backgroundColor: '#d97706' }]}
                           onPress={() => handleUpdateStatus(rec.id, 'pending')}
                         >
-                          <Text style={styles.miniActionText}>Set Pending</Text>
+                          <Text style={styles.miniActionText}>Pending</Text>
                         </TouchableOpacity>
                       ) : null}
                     </View>
-                  ) : null}
-                </View>
-              );
-            })}
-              {hasMore ? (
-                <TouchableOpacity
-                  style={{
-                    backgroundColor: '#eaf5ee',
-                    borderWidth: 1,
-                    borderColor: '#86c99d',
-                    borderRadius: 12,
-                    paddingVertical: 12,
-                    alignItems: 'center',
-                    marginTop: 4,
-                    flexDirection: 'row',
-                    justifyContent: 'center',
-                    gap: 8,
-                  }}
-                  onPress={handleLoadMore}
-                  disabled={loadingMore}
-                  activeOpacity={0.8}
-                >
-                  {loadingMore ? (
-                    <ActivityIndicator size="small" color="#0e4d29" />
-                  ) : (
-                    <Ionicons name="chevron-down-circle" size={18} color="#0e4d29" />
-                  )}
-                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0e4d29' }}>
-                    {loadingMore
-                      ? 'Loading more...'
-                      : `Load More (${formatIndianNumber(
-                          Math.min(PAGE_SIZE, stats.matching - records.length)
-                        )})`}
-                  </Text>
+                  </View>
                 </TouchableOpacity>
-              ) : null}
-            </>
+              );
+            })
           )}
+
+          {/* Strict 10/page Pagination Controls */}
+          {stats.matching > PAGE_SIZE ? (
+            <View style={styles.paginationBar}>
+              <TouchableOpacity
+                style={[styles.pageBtn, page <= 1 && styles.pageBtnDisabled]}
+                onPress={() => handlePageChange(page - 1)}
+                disabled={page <= 1 || pageLoading}
+              >
+                <Ionicons name="chevron-back" size={15} color="#fff" />
+                <Text style={styles.pageBtnText}>Prev</Text>
+              </TouchableOpacity>
+
+              <View style={styles.pageInfoCol}>
+                <Text style={styles.pageInfoMain}>
+                  Page {formatIndianNumber(page)} of {formatIndianNumber(totalPages)}
+                </Text>
+                <Text style={styles.pageInfoSub}>10 records per page</Text>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.pageBtn, page >= totalPages && styles.pageBtnDisabled]}
+                onPress={() => handlePageChange(page + 1)}
+                disabled={page >= totalPages || pageLoading}
+              >
+                <Text style={styles.pageBtnText}>Next</Text>
+                <Ionicons name="chevron-forward" size={15} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </View>
       ) : null}
+
+      {/* Payment Prompt Modal (after clicking Submit on Rukuniyat form) */}
+      <Modal
+        visible={showPaymentModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowPaymentModal(false)}
+      >
+        <View style={styles.payBackdrop}>
+          <View style={styles.payCard}>
+            <Text style={styles.payTitle}>Complete Payment</Text>
+            <View style={styles.paySummaryBox}>
+              <Text style={styles.paySummaryText}>Name: {name}</Text>
+              <Text style={styles.paySummaryText}>Phone: {phone}</Text>
+              <Text style={styles.paySummaryText}>
+                Address: D.No {doorNo}, {area}
+              </Text>
+              <View style={styles.payFeeRow}>
+                <Text style={styles.payFeeLabel}>Rukuniyat Fee</Text>
+                <Text style={styles.payFeeValue}>
+                  {Number(config.fee) > 0 ? `₹${config.fee}` : 'FREE'}
+                </Text>
+              </View>
+            </View>
+
+            {Number(config.fee) > 0 ? (
+              <>
+                <View style={styles.payBankBox}>
+                  {config.upi_id ? (
+                    <Text style={styles.payBankText}>UPI ID: {config.upi_id}</Text>
+                  ) : null}
+                  {donationDetails?.bank_name ? (
+                    <Text style={styles.payBankText}>Bank: {donationDetails.bank_name}</Text>
+                  ) : null}
+                  {donationDetails?.account_no ? (
+                    <Text style={styles.payBankText}>A/C: {donationDetails.account_no}</Text>
+                  ) : null}
+                  {donationDetails?.ifsc ? (
+                    <Text style={styles.payBankText}>IFSC: {donationDetails.ifsc}</Text>
+                  ) : null}
+                </View>
+
+                {config.upi_id ? (
+                  <TouchableOpacity style={styles.upiBtn} onPress={handleOpenUpiApp}>
+                    <Ionicons name="card" size={16} color="#fff" />
+                    <Text style={styles.upiBtnText}>Pay ₹{config.fee} via UPI App</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Transaction / UTR Reference ID *</Text>
+                  <View style={[styles.inputWrap, { marginTop: 5 }]}>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Enter UPI / Bank Ref No."
+                      value={paymentRef}
+                      onChangeText={setPaymentRef}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
+
+            <View style={styles.payBtnsRow}>
+              <TouchableOpacity
+                style={styles.payCancelBtn}
+                onPress={() => setShowPaymentModal(false)}
+                disabled={submitting}
+              >
+                <Text style={styles.payCancelText}>Back</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.payConfirmBtn}
+                onPress={handleConfirmPaymentAndSubmit}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Ionicons name="checkmark-circle" size={16} color="#fff" />
+                )}
+                <Text style={styles.payConfirmText}>
+                  {submitting
+                    ? 'Submitting...'
+                    : Number(config.fee) > 0
+                      ? 'Confirm & Submit'
+                      : 'Submit & Open Card'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Date/Time Picker for Master Admin Schedule Window */}
+      {pickerState ? (
+        <DateTimePicker
+          value={pickerState.target === 'start' ? draftStartAt : draftEndAt}
+          mode={pickerState.mode}
+          is24Hour={false}
+          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+          onChange={onDateTimePicked}
+        />
+      ) : null}
+
+      {/* Compact Identity Card Modal (tap any row / after submit) */}
+      <RukuniyatIdCardModal
+        visible={Boolean(selectedCardRecord)}
+        record={selectedCardRecord}
+        onClose={() => setSelectedCardRecord(null)}
+      />
     </ScrollView>
   );
 }

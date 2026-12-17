@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS public.rukuniyat_applications (
   aadhaar TEXT NOT NULL,
   door_no TEXT NOT NULL,
   area TEXT NOT NULL,
+  photo_url TEXT,
+  payment_status TEXT NOT NULL DEFAULT 'pending',
+  payment_amount NUMERIC NOT NULL DEFAULT 0,
+  payment_ref TEXT,
   status TEXT NOT NULL DEFAULT 'pending', -- pending, verified, approved, rejected
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -29,6 +33,12 @@ CREATE TABLE IF NOT EXISTS public.rukuniyat_applications (
 
 CREATE INDEX IF NOT EXISTS idx_rukuniyat_created_at
   ON public.rukuniyat_applications (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_rukuniyat_status
+  ON public.rukuniyat_applications (status);
+
+CREATE INDEX IF NOT EXISTS idx_rukuniyat_status_created_at
+  ON public.rukuniyat_applications (status, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_rukuniyat_user_id
   ON public.rukuniyat_applications (user_id);
