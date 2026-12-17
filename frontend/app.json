@@ -50,8 +50,26 @@
       ]
     ],
     "platforms": [
-      "android"
+      "android",
+      "ios"
     ],
+    "ios": {
+      "bundleIdentifier": "com.jamaitapp.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationWhenInUseUsageDescription": "Allow JamaitApp to use your location to show accurate live Qibla direction and daily Sehri/Iftar timings.",
+        "NSMotionUsageDescription": "Allow JamaitApp to use your compass and motion sensors for live Qibla direction.",
+        "NSMicrophoneUsageDescription": "Allow JamaitApp to record voice messages for Q&A support.",
+        "NSCameraUsageDescription": "Allow JamaitApp to take photos for profile pictures and support requests.",
+        "NSPhotoLibraryUsageDescription": "Allow JamaitApp to choose photos for profile pictures and support requests.",
+        "NSPhotoLibraryAddUsageDescription": "Allow JamaitApp to save exported files and images.",
+        "NSFaceIDUsageDescription": "Allow JamaitApp to authenticate securely with Face ID.",
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
+    },
     "android": {
       "package": "com.jamaitapp.app",
       "permissions": [

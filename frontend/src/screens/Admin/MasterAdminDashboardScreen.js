@@ -14,6 +14,7 @@ import { downloadUsersExcelFile } from '../../services/excelExportService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { parseRequestDetails } from '../../utils/requestFormatters';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
+import RamadanTimingsBanner from '../../components/RamadanTimingsBanner';
 import { pickAndUpdateProfileAvatar } from '../../utils/profileImageHelper';
 
 export default function MasterAdminDashboardScreen({ navigation }) {
@@ -282,6 +283,8 @@ export default function MasterAdminDashboardScreen({ navigation }) {
   const menuItems = [
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs' },
     { label: 'Qibla Direction', screen: 'Qibla', icon: 'compass', color: '#0e4d29', description: 'Compass & Bearing to Kaaba' },
+    { label: 'Islamic Calendar', screen: 'IslamicCalendar', icon: 'calendar', color: '#145c33', description: 'Ahle Hadees Hijri, Ramadan & Eid' },
+    { label: 'Rukuniyat (Exports)', screen: 'Rukuniyat', icon: 'card', color: '#b45309', description: 'Coming Soon • Excel & PDF Download' },
     { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Duas with Voice & Tasbih' },
     { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Azan voice & timing alerts' },
@@ -342,6 +345,8 @@ export default function MasterAdminDashboardScreen({ navigation }) {
           <Text style={styles.headerSubtitle}>Welcome back, {user?.name || user?.email?.split('@')[0] || 'Master Admin'}!</Text>
         </View>
       </View>
+
+      <RamadanTimingsBanner navigation={navigation} />
 
       {/* Unified Stats Grid */}
       <View style={styles.statsContainer}>

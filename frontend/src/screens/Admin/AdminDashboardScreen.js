@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { openMasjidLocation } from '../../utils/mapLinking';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
+import RamadanTimingsBanner from '../../components/RamadanTimingsBanner';
 import { pickAndUpdateProfileAvatar } from '../../utils/profileImageHelper';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -34,6 +35,8 @@ export default function AdminDashboardScreen({ navigation }) {
   const menuItems = [
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs with Voice' },
     { label: 'Qibla Direction', screen: 'Qibla', icon: 'compass', color: '#0e4d29', description: 'Compass, Bearing & Distance to Kaaba' },
+    { label: 'Islamic Calendar', screen: 'IslamicCalendar', icon: 'calendar', color: '#145c33', description: 'Ahle Hadees Hijri, Ramadan & Eid' },
+    { label: 'Buy Rukuniyat (Soon)', screen: 'Rukuniyat', icon: 'card', color: '#b45309', description: 'Coming Soon • Preview Form & Records' },
     { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated • Offline' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Authentic Duas with Audio & Counter' },
     { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Configure Azan voice & timing' },
@@ -436,6 +439,8 @@ export default function AdminDashboardScreen({ navigation }) {
             )}
           </View>
         )}
+
+        <RamadanTimingsBanner navigation={navigation} />
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Quick Actions</Text>

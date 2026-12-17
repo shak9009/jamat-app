@@ -10,6 +10,7 @@ import { API_URL } from '../../config/apiConfig';
 import Toast from 'react-native-toast-message';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
+import RamadanTimingsBanner from '../../components/RamadanTimingsBanner';
 import { getAzanAlertEnabled, getAzanAlertOffset } from '../../services/AzanAlertService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { openMasjidLocation } from '../../utils/mapLinking';
@@ -548,6 +549,11 @@ export default function HomeScreen({ navigation }) {
           </View>
         )}
 
+        <RamadanTimingsBanner
+          navigation={navigation}
+          style={{ width: SCREEN_WIDTH - 40 }}
+        />
+
         <View style={styles.gridSectionHeader}>
           <Text style={styles.gridSectionTitle}>Quick Services</Text>
         </View>
@@ -573,6 +579,36 @@ export default function HomeScreen({ navigation }) {
               <Ionicons name="compass" size={32} color="#0e4d29" />
             </View>
             <Text style={styles.cardText}>Qibla</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('IslamicCalendar')} activeOpacity={0.8}>
+            <View style={[styles.cardIconWrapper, { backgroundColor: '#eef7f1' }]}>
+              <Ionicons name="calendar" size={32} color="#0e4d29" />
+            </View>
+            <Text style={styles.cardText}>Calendar</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('Rukuniyat')} activeOpacity={0.8}>
+            <View
+              style={{
+                position: 'absolute',
+                top: 6,
+                right: 6,
+                backgroundColor: '#fef3c7',
+                borderColor: '#f59e0b',
+                borderWidth: 1,
+                borderRadius: 6,
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                zIndex: 2,
+              }}
+            >
+              <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#92400e' }}>SOON</Text>
+            </View>
+            <View style={[styles.cardIconWrapper, { backgroundColor: '#fffbeb' }]}>
+              <Ionicons name="card" size={32} color="#b45309" />
+            </View>
+            <Text style={styles.cardText}>Rukuniyat</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('HadithBooks')} activeOpacity={0.8}>
