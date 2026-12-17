@@ -1,10 +1,11 @@
 import React from 'react';
-import { ActivityIndicator, View, Text, Image } from 'react-native';
+import { ActivityIndicator, View, Text, Image, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { URDU_FONT_FAMILY } from '../constants/fonts';
 
 import CompleteProfileScreen from '../screens/Auth/CompleteProfileScreen';
 import LoginScreen from '../screens/Auth/LoginScreen';
@@ -157,8 +158,87 @@ const SkeletonScreen = () => (
   </View>
 );
 
+const AuthRedirectLoader = ({ logoUrl }) => (
+  <View style={overlayStyles.backdrop} pointerEvents="auto">
+    <View style={overlayStyles.card}>
+      <Image
+        source={logoUrl ? { uri: logoUrl } : require('../../assets/JamatLogo.png')}
+        style={overlayStyles.logo}
+        resizeMode="contain"
+      />
+      <ActivityIndicator size="large" color="#0e4d29" style={overlayStyles.spinner} />
+      <Text style={overlayStyles.title}>Signing in with Google...</Text>
+      <Text style={overlayStyles.subtitle}>
+        Verifying your account and opening your dashboard...
+      </Text>
+      <Text style={overlayStyles.urdu} allowFontScaling={false}>
+        براہ کرم انتظار کریں — آپ کا صفحہ لوڈ ہو رہا ہے
+      </Text>
+    </View>
+  </View>
+);
+
+const overlayStyles = StyleSheet.create({
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(244, 249, 245, 0.96)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 28,
+    zIndex: 9999,
+    elevation: 9999,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#ffffff',
+    borderRadius: 22,
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#cde2d5',
+    shadowColor: '#0a3d1f',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  logo: {
+    width: 82,
+    height: 82,
+    marginBottom: 14,
+  },
+  spinner: {
+    marginBottom: 14,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0e4d29',
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 13,
+    color: '#4e6658',
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 19,
+  },
+  urdu: {
+    fontFamily: URDU_FONT_FAMILY,
+    fontSize: 15,
+    color: '#1b6b3c',
+    marginTop: 10,
+    textAlign: 'center',
+    fontWeight: 'normal',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+  },
+});
+
 export default function RootNavigator() {
-  const { user, initializing, role, needsProfileCompletion } = useAuth();
+  const { user, initializing, oauthLoading, role, needsProfileCompletion } = useAuth();
   const { globalSettings } = useSettings();
 
   if (initializing) {
@@ -178,17 +258,20 @@ export default function RootNavigator() {
   }
 
   return (
-    <NavigationContainer>
-      {!user ? <AuthFlow /> :
-       !role ? <SkeletonScreen /> :
-       needsProfileCompletion ? (
-         <Stack.Navigator screenOptions={{ headerShown: false }}>
-           <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />
-         </Stack.Navigator>
-       ) :
-       role === 'master_admin' ? <MasterAdminFlow /> :
-       role === 'admin' ? <AdminFlow /> :
-       <UserFlow />}
-    </NavigationContainer>
+    <View style={{ flex: 1 }}>
+      <NavigationContainer>
+        {!user ? <AuthFlow /> :
+         !role ? <SkeletonScreen /> :
+         needsProfileCompletion ? (
+           <Stack.Navigator screenOptions={{ headerShown: false }}>
+             <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />
+           </Stack.Navigator>
+         ) :
+         role === 'master_admin' ? <MasterAdminFlow /> :
+         role === 'admin' ? <AdminFlow /> :
+         <UserFlow />}
+      </NavigationContainer>
+      {oauthLoading ? <AuthRedirectLoader logoUrl={globalSettings?.logo_url} /> : null}
+    </View>
   );
 }

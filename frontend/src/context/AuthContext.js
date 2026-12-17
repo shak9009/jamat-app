@@ -45,9 +45,36 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [role, setRole] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const isAuthenticatingRef = useRef(false);
   const initialBootstrapDoneRef = useRef(false);
   const pendingOAuthStateRef = useRef(null);
+  const lastHandledOAuthUrlRef = useRef(null);
+  const oauthGraceTimerRef = useRef(null);
+  const oauthHideTimerRef = useRef(null);
+
+  const clearOauthTimers = () => {
+    if (oauthGraceTimerRef.current) {
+      clearTimeout(oauthGraceTimerRef.current);
+      oauthGraceTimerRef.current = null;
+    }
+    if (oauthHideTimerRef.current) {
+      clearTimeout(oauthHideTimerRef.current);
+      oauthHideTimerRef.current = null;
+    }
+  };
+
+  const finishOauthLoadingSoon = (delayMs = 200) => {
+    clearOauthTimers();
+    if (delayMs <= 0) {
+      setOauthLoading(false);
+      return;
+    }
+    oauthHideTimerRef.current = setTimeout(() => {
+      oauthHideTimerRef.current = null;
+      setOauthLoading(false);
+    }, delayMs);
+  };
 
   const applyProfileFromSession = async (session) => {
     if (!session?.user) {
@@ -99,8 +126,17 @@ export const AuthProvider = ({ children }) => {
 
     const handleDeepLinkUrl = async (incomingUrl) => {
       if (pendingOAuthStateRef.current) return;
+      if (!incomingUrl || lastHandledOAuthUrlRef.current === incomingUrl) return;
       const payload = extractOAuthPayloadFromUrl(incomingUrl);
-      if (!payload || payload.error) return;
+      if (!payload) return;
+      lastHandledOAuthUrlRef.current = incomingUrl;
+      if (payload.error) {
+        clearOauthTimers();
+        setOauthLoading(false);
+        return;
+      }
+      clearOauthTimers();
+      setOauthLoading(true);
       try {
         if (payload.access_token && payload.refresh_token) {
           await supabase.auth.setSession({
@@ -114,6 +150,8 @@ export const AuthProvider = ({ children }) => {
         }
       } catch (err) {
         console.warn('OAuth deep-link error:', err?.message);
+      } finally {
+        finishOauthLoadingSoon(200);
       }
     };
 
@@ -176,6 +214,7 @@ export const AuthProvider = ({ children }) => {
     bootstrap();
 
     return () => {
+      clearOauthTimers();
       if (subscription && typeof subscription.unsubscribe === 'function') {
         subscription.unsubscribe();
       }
@@ -247,14 +286,20 @@ export const AuthProvider = ({ children }) => {
         pendingOAuthStateRef.current = null;
       };
 
-      const completeWithPayload = async (payload) => {
+      const completeWithPayload = async (payload, rawUrl = null) => {
         if (settled || !payload) return;
+        if (rawUrl && lastHandledOAuthUrlRef.current === rawUrl) return;
+        if (rawUrl) lastHandledOAuthUrlRef.current = rawUrl;
         settled = true;
         cleanup();
         if (payload.error) {
+          clearOauthTimers();
+          setOauthLoading(false);
           resolve({ success: false, error: payload.error });
           return;
         }
+        clearOauthTimers();
+        setOauthLoading(true);
         try {
           if (payload.access_token && payload.refresh_token) {
             const { error: setErr } = await supabase.auth.setSession({
@@ -262,34 +307,46 @@ export const AuthProvider = ({ children }) => {
               refresh_token: payload.refresh_token,
             });
             if (setErr) {
+              finishOauthLoadingSoon(0);
               resolve({ success: false, error: setErr.message });
               return;
             }
           } else if (payload.code) {
             const { error: exErr } = await supabase.auth.exchangeCodeForSession(payload.code);
             if (exErr) {
+              finishOauthLoadingSoon(0);
               resolve({ success: false, error: exErr.message });
               return;
             }
           }
           await refreshUserProfile();
+          finishOauthLoadingSoon(200);
           resolve({ success: true });
         } catch (err) {
+          finishOauthLoadingSoon(0);
           resolve({ success: false, error: err?.message || 'Session error' });
         }
       };
 
       linkSub = Linking.addEventListener('url', (event) => {
-        const payload = extractOAuthPayloadFromUrl(event?.url);
+        const rawUrl = event?.url;
+        const payload = extractOAuthPayloadFromUrl(rawUrl);
         if (payload) {
-          completeWithPayload(payload);
+          completeWithPayload(payload, rawUrl);
         }
       });
 
-      const listenerRes = supabase.auth.onAuthStateChange((_evt, sess) => {
+      const listenerRes = supabase.auth.onAuthStateChange(async (_evt, sess) => {
         if (sess?.user && !settled) {
           settled = true;
           cleanup();
+          clearOauthTimers();
+          setOauthLoading(true);
+          try {
+            await applyProfileFromSession(sess);
+          } finally {
+            finishOauthLoadingSoon(200);
+          }
           resolve({ success: true });
         }
       });
@@ -297,19 +354,39 @@ export const AuthProvider = ({ children }) => {
 
       appSub = AppState.addEventListener('change', async (nextState) => {
         if (nextState === 'active' && !settled) {
+          // Immediately show loader when returning from Google browser before redirect finishes
+          clearOauthTimers();
+          setOauthLoading(true);
+
           const initial = await Linking.getInitialURL().catch(() => null);
-          const urlPayload = extractOAuthPayloadFromUrl(initial);
+          const urlPayload =
+            initial && initial !== lastHandledOAuthUrlRef.current
+              ? extractOAuthPayloadFromUrl(initial)
+              : null;
           if (urlPayload) {
-            await completeWithPayload(urlPayload);
+            await completeWithPayload(urlPayload, initial);
             return;
           }
           const { data: sessData } = await supabase.auth.getSession().catch(() => ({ data: null }));
           if (sessData?.session?.user && !settled) {
             settled = true;
             cleanup();
-            await applyProfileFromSession(sessData.session);
+            try {
+              await applyProfileFromSession(sessData.session);
+            } finally {
+              finishOauthLoadingSoon(200);
+            }
             resolve({ success: true });
+            return;
           }
+          // Keep loader briefly in case intent URL arrives right after resume;
+          // hide automatically if user backed out/cancelled Google Sign-In.
+          oauthGraceTimerRef.current = setTimeout(() => {
+            oauthGraceTimerRef.current = null;
+            if (!settled) {
+              setOauthLoading(false);
+            }
+          }, 2500);
         }
       });
 
@@ -317,6 +394,8 @@ export const AuthProvider = ({ children }) => {
         if (!settled) {
           settled = true;
           cleanup();
+          clearOauthTimers();
+          setOauthLoading(false);
           resolve({ success: false, cancelled: true });
         }
       }, 120000);
@@ -397,6 +476,7 @@ export const AuthProvider = ({ children }) => {
         user,
         role,
         initializing,
+        oauthLoading,
         needsProfileCompletion,
         silentLogin,
         finalizeLogin,
