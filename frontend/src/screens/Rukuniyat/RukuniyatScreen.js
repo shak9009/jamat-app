@@ -69,6 +69,24 @@ function statusColors(status) {
   return { bg: '#fef3c7', text: '#92400e' };
 }
 
+const PAGE_SIZE = 50;
+const MAX_EXCEL_EXPORT = 5000;
+const MAX_PDF_EXPORT = 1000;
+
+function formatIndianNumber(n) {
+  const num = Number(n) || 0;
+  return num.toLocaleString('en-IN');
+}
+
+function buildSearchFilter(rawQuery) {
+  const clean = String(rawQuery || '')
+    .trim()
+    .replace(/[,()%*\\]/g, '');
+  if (!clean) return null;
+  const p = `%${clean}%`;
+  return `name.ilike.${p},phone.ilike.${p},aadhaar.ilike.${p},door_no.ilike.${p},area.ilike.${p},status.ilike.${p}`;
+}
+
 export default function RukuniyatScreen() {
   const { user, role } = useAuth();
   const isMasterAdmin = role === 'master_admin';
@@ -77,10 +95,14 @@ export default function RukuniyatScreen() {
 
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [tableMissing, setTableMissing] = useState(false);
   const [records, setRecords] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, matching: 0 });
+  const [hasMore, setHasMore] = useState(false);
 
   // Form state (always disabled while config.enabled === false)
   const [name, setName] = useState('');
@@ -104,6 +126,76 @@ export default function RukuniyatScreen() {
     []
   );
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const fetchStats = useCallback(async () => {
+    if (!canViewAll) return;
+    try {
+      const [totalRes, pendingRes, approvedRes] = await Promise.all([
+        supabase.from('rukuniyat_applications').select('id', { count: 'exact', head: true }),
+        supabase
+          .from('rukuniyat_applications')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending'),
+        supabase
+          .from('rukuniyat_applications')
+          .select('id', { count: 'exact', head: true })
+          .in('status', ['approved', 'verified']),
+      ]);
+      setStats((prev) => ({
+        ...prev,
+        total: totalRes.count ?? prev.total,
+        pending: pendingRes.count ?? prev.pending,
+        approved: approvedRes.count ?? prev.approved,
+      }));
+    } catch (_) {}
+  }, [canViewAll]);
+
+  const fetchRecordsPage = useCallback(
+    async ({ offset = 0, append = false, queryText = debouncedQuery } = {}) => {
+      const orFilter = canViewAll ? buildSearchFilter(queryText) : null;
+
+      let query = supabase
+        .from('rukuniyat_applications')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (!canViewAll && user?.id) {
+        query = query.eq('user_id', user.id);
+      }
+      if (orFilter) {
+        query = query.or(orFilter);
+      }
+
+      const { data: rows, error, count } = await query;
+      if (error) {
+        if (isMissingTableError(error)) {
+          setTableMissing(true);
+          setRecords([]);
+          setHasMore(false);
+        } else {
+          setTableMissing(false);
+          console.warn('Rukuniyat load warning:', error.message);
+        }
+        return;
+      }
+
+      setTableMissing(false);
+      const list = Array.isArray(rows) ? rows : [];
+      setRecords((prev) => (append ? [...prev, ...list] : list));
+      const totalMatching = typeof count === 'number' ? count : offset + list.length;
+      setStats((prev) => ({ ...prev, matching: totalMatching }));
+      setHasMore(offset + list.length < totalMatching);
+    },
+    [canViewAll, user?.id, debouncedQuery]
+  );
+
   const loadData = useCallback(async () => {
     try {
       // 1. Load Rukuniyat enabled/disabled config (defaults to Coming Soon / disabled)
@@ -123,40 +215,32 @@ export default function RukuniyatScreen() {
         setConfig(DEFAULT_CONFIG);
       }
 
-      // 2. Load records (ONLY Master Admin sees all; Admin & User only see their own submissions)
-      let query = supabase
-        .from('rukuniyat_applications')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!canViewAll && user?.id) {
-        query = query.eq('user_id', user.id);
-      }
-
-      const { data: rows, error } = await query;
-      if (error) {
-        if (isMissingTableError(error)) {
-          setTableMissing(true);
-          setRecords([]);
-        } else {
-          setTableMissing(false);
-          console.warn('Rukuniyat load warning:', error.message);
-        }
-      } else {
-        setTableMissing(false);
-        setRecords(Array.isArray(rows) ? rows : []);
-      }
+      // 2. Load exact stats + first page (50 rows) so 1,00,000+ records stay instant on mobile
+      await Promise.all([
+        fetchStats(),
+        fetchRecordsPage({ offset: 0, append: false, queryText: debouncedQuery }),
+      ]);
     } catch (err) {
       console.warn('Rukuniyat fetch error:', err?.message || err);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [canViewAll, user?.id]);
+  }, [fetchStats, fetchRecordsPage, debouncedQuery]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      await fetchRecordsPage({ offset: records.length, append: true, queryText: debouncedQuery });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -309,6 +393,7 @@ export default function RukuniyatScreen() {
       setRecords((prev) =>
         prev.map((r) => (r.id === recordId ? { ...r, status: nextStatus } : r))
       );
+      fetchStats();
       Toast.show({
         type: 'success',
         text1: 'Status Updated',
@@ -323,18 +408,9 @@ export default function RukuniyatScreen() {
     }
   };
 
-  const filteredRecords = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return records;
-    return records.filter((rec) => {
-      const haystack = `${rec?.name || ''} ${rec?.phone || ''} ${rec?.aadhaar || ''} ${rec?.door_no || ''} ${rec?.area || ''} ${rec?.status || ''}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [records, searchQuery]);
-
   const handleExport = async (type) => {
     if (!isMasterAdmin) return;
-    if (records.length === 0) {
+    if (stats.matching === 0 && records.length === 0) {
       Toast.show({
         type: 'info',
         text1: 'No Records',
@@ -343,21 +419,49 @@ export default function RukuniyatScreen() {
       return;
     }
 
+    const cap = type === 'excel' ? MAX_EXCEL_EXPORT : MAX_PDF_EXPORT;
     setExportingType(type);
     try {
+      const orFilter = buildSearchFilter(debouncedQuery);
+      const exportRows = [];
+      const chunkSize = 1000;
+      for (let off = 0; off < cap; off += chunkSize) {
+        let q = supabase
+          .from('rukuniyat_applications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(off, Math.min(cap, off + chunkSize) - 1);
+        if (orFilter) q = q.or(orFilter);
+        const { data, error } = await q;
+        if (error) throw error;
+        if (!Array.isArray(data) || data.length === 0) break;
+        exportRows.push(...data);
+        if (data.length < chunkSize) break;
+      }
+
+      if (exportRows.length === 0) {
+        Toast.show({ type: 'info', text1: 'No Records', text2: 'Nothing matched your filter.' });
+        return;
+      }
+
+      const cappedNote =
+        stats.matching > cap
+          ? ` (latest ${formatIndianNumber(exportRows.length)} of ${formatIndianNumber(stats.matching)})`
+          : '';
+
       if (type === 'excel') {
-        await exportRukuniyatExcel(filteredRecords);
+        await exportRukuniyatExcel(exportRows);
         Toast.show({
           type: 'success',
           text1: 'Excel Ready',
-          text2: `${filteredRecords.length} Rukuniyat record(s) exported (.xlsx).`,
+          text2: `${formatIndianNumber(exportRows.length)} record(s) exported${cappedNote}.`,
         });
       } else {
-        await exportRukuniyatPdf(filteredRecords);
+        await exportRukuniyatPdf(exportRows);
         Toast.show({
           type: 'success',
           text1: 'PDF Ready',
-          text2: `${filteredRecords.length} Rukuniyat record(s) exported (.pdf).`,
+          text2: `${formatIndianNumber(exportRows.length)} record(s) exported${cappedNote}.`,
         });
       }
     } catch (err) {
@@ -371,12 +475,8 @@ export default function RukuniyatScreen() {
     }
   };
 
-  const pendingCount = records.filter(
-    (r) => String(r.status || 'pending').toLowerCase() === 'pending'
-  ).length;
-  const approvedCount = records.filter((r) =>
-    ['approved', 'verified'].includes(String(r.status || '').toLowerCase())
-  ).length;
+  const pendingCount = stats.pending;
+  const approvedCount = stats.approved;
 
   const isFormDisabled = !config.enabled;
 
@@ -479,15 +579,19 @@ export default function RukuniyatScreen() {
 
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
-              <Text style={styles.statVal}>{records.length}</Text>
+              <Text style={styles.statVal}>{formatIndianNumber(stats.total)}</Text>
               <Text style={styles.statLbl}>Total Filled</Text>
             </View>
             <View style={styles.statBox}>
-              <Text style={[styles.statVal, { color: '#b45309' }]}>{pendingCount}</Text>
+              <Text style={[styles.statVal, { color: '#b45309' }]}>
+                {formatIndianNumber(pendingCount)}
+              </Text>
               <Text style={styles.statLbl}>Pending</Text>
             </View>
             <View style={styles.statBox}>
-              <Text style={[styles.statVal, { color: '#16a34a' }]}>{approvedCount}</Text>
+              <Text style={[styles.statVal, { color: '#16a34a' }]}>
+                {formatIndianNumber(approvedCount)}
+              </Text>
               <Text style={styles.statLbl}>Approved</Text>
             </View>
           </View>
@@ -674,8 +778,8 @@ export default function RukuniyatScreen() {
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>
               {canViewAll
-                ? `Rukuniyat Records (${filteredRecords.length})`
-                : `My Rukuniyat Submissions (${records.length})`}
+                ? `Rukuniyat Records (${formatIndianNumber(stats.matching)})`
+                : `My Rukuniyat Submissions (${formatIndianNumber(records.length)})`}
             </Text>
             <Ionicons name="people" size={18} color="#0e4d29" />
           </View>
@@ -690,7 +794,7 @@ export default function RukuniyatScreen() {
             </View>
           ) : null}
 
-          {canViewAll && records.length > 0 ? (
+          {canViewAll && (stats.total > 0 || searchQuery.length > 0) ? (
             <View style={styles.searchWrap}>
               <Ionicons name="list" size={16} color="#5c7265" />
               <TextInput
@@ -710,17 +814,29 @@ export default function RukuniyatScreen() {
 
           {loading ? (
             <ActivityIndicator size="small" color="#0e4d29" style={{ marginVertical: 18 }} />
-          ) : filteredRecords.length === 0 ? (
+          ) : records.length === 0 ? (
             <View style={styles.emptyBox}>
               <Ionicons name="file-tray-full" size={30} color="#a4b8ac" />
               <Text style={styles.emptyText}>
-                {records.length === 0
+                {stats.total === 0
                   ? 'No Rukuniyat applications filled yet.'
                   : 'No matching records found.'}
               </Text>
             </View>
           ) : (
-            filteredRecords.map((rec, idx) => {
+            <>
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  color: '#5c7265',
+                  fontWeight: '600',
+                  marginBottom: 8,
+                }}
+              >
+                Showing {formatIndianNumber(records.length)} of{' '}
+                {formatIndianNumber(canViewAll ? stats.matching : records.length)} record(s)
+              </Text>
+              {records.map((rec, idx) => {
               const badge = statusColors(rec.status);
               const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || '']
                 .filter(Boolean)
@@ -782,7 +898,40 @@ export default function RukuniyatScreen() {
                   ) : null}
                 </View>
               );
-            })
+            })}
+              {hasMore ? (
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: '#eaf5ee',
+                    borderWidth: 1,
+                    borderColor: '#86c99d',
+                    borderRadius: 12,
+                    paddingVertical: 12,
+                    alignItems: 'center',
+                    marginTop: 4,
+                    flexDirection: 'row',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                  onPress={handleLoadMore}
+                  disabled={loadingMore}
+                  activeOpacity={0.8}
+                >
+                  {loadingMore ? (
+                    <ActivityIndicator size="small" color="#0e4d29" />
+                  ) : (
+                    <Ionicons name="chevron-down-circle" size={18} color="#0e4d29" />
+                  )}
+                  <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0e4d29' }}>
+                    {loadingMore
+                      ? 'Loading more...'
+                      : `Load More (${formatIndianNumber(
+                          Math.min(PAGE_SIZE, stats.matching - records.length)
+                        )})`}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </>
           )}
         </View>
       ) : null}
