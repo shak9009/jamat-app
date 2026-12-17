@@ -923,11 +923,25 @@ function QuranScreenComponent({ navigation }) {
           <Ionicons name="school-outline" size={15} color="#8f680d" />
         </View>
         <View style={{ flex: 1, marginLeft: 10 }}>
-          <Text style={[styles.lastReadText, { fontSize: 12.5, color: '#6b4e09' }]} numberOfLines={1}>
-            Noorani Qaida & Aasan Tajweed (Salma Kaukab)
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={[styles.lastReadText, { fontSize: 12.5, color: '#6b4e09', flexShrink: 1 }]} numberOfLines={1}>
+              Noorani Qaida & Aasan Tajweed
+            </Text>
+            <View
+              style={{
+                backgroundColor: '#fef3c7',
+                borderColor: '#f59e0b',
+                borderWidth: 1,
+                borderRadius: 6,
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+              }}
+            >
+              <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#92400e' }}>SOON</Text>
+            </View>
+          </View>
           <Text style={[styles.lastReadLabel, { marginTop: 1, color: '#7c6222' }]} numberOfLines={1}>
-            نورانی قاعدہ و آسان تجوید • Offline Lessons & Progress
+            Coming Soon • نورانی قاعدہ جلد آ رہا ہے
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color="#8f680d" />

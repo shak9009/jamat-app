@@ -12,7 +12,9 @@ import {
   ActivityIndicator,
   Modal,
   Linking,
+  Animated,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import styles from '../../styles/ChatScreen.styles';
 import { Ionicons } from '@expo/vector-icons';
@@ -32,7 +34,60 @@ import { encryptMessage, decryptMessage } from '../../config/encryption';
 import { API_URL } from '../../config/apiConfig';
 import { uploadChatAttachmentToSupabase } from '../../services/imageUploadService';
 import { encodeChatPayload, decodeChatPayload } from '../../utils/chatMessageCodec';
+import { setActiveChatThreadId } from '../../utils/activeChatTracker';
 import Toast from 'react-native-toast-message';
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 3500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function TypingIndicatorBubble({ label }) {
+  const dot1 = useRef(new Animated.Value(0)).current;
+  const dot2 = useRef(new Animated.Value(0)).current;
+  const dot3 = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const makeAnim = (val, delay) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(val, { toValue: -5, duration: 260, useNativeDriver: true }),
+          Animated.timing(val, { toValue: 0, duration: 260, useNativeDriver: true }),
+          Animated.delay(Math.max(0, 400 - delay)),
+        ])
+      );
+    const a1 = makeAnim(dot1, 0);
+    const a2 = makeAnim(dot2, 140);
+    const a3 = makeAnim(dot3, 280);
+    a1.start();
+    a2.start();
+    a3.start();
+    return () => {
+      a1.stop();
+      a2.stop();
+      a3.stop();
+    };
+  }, [dot1, dot2, dot3]);
+
+  return (
+    <View style={styles.typingWrapper}>
+      <View style={styles.typingBubble}>
+        <View style={styles.typingDotsRow}>
+          <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot1 }] }]} />
+          <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot2 }] }]} />
+          <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot3 }] }]} />
+        </View>
+        <Text style={styles.typingLabel}>{label}</Text>
+      </View>
+    </View>
+  );
+}
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20 MB
 
@@ -91,22 +146,71 @@ export default function ChatScreen({ route, navigation }) {
   const [viewerImageUrl, setViewerImageUrl] = useState(null);
 
   const [androidKeyboardPadding, setAndroidKeyboardPadding] = useState(0);
+  const [otherUserTyping, setOtherUserTyping] = useState(false);
   const flatListRef = useRef(null);
   const containerRef = useRef(null);
   const textInputRef = useRef(null);
+  const typingChannelRef = useRef(null);
+  const typingStopTimerRef = useRef(null);
+  const lastTypingEmitRef = useRef(0);
+  const otherTypingTimeoutRef = useRef(null);
+
+  const emitTypingStatus = (isTyping) => {
+    const ch = typingChannelRef.current;
+    if (!ch || !user?.id) return;
+    try {
+      ch.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: {
+          userId: String(user.id),
+          role: role || 'user',
+          isTyping: Boolean(isTyping),
+        },
+      });
+    } catch (_) {}
+  };
+
+  const handleTextChange = (value) => {
+    setText(value);
+    if (!activeUserId || !user?.id) return;
+
+    if (!value.trim()) {
+      if (typingStopTimerRef.current) {
+        clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+      lastTypingEmitRef.current = 0;
+      emitTypingStatus(false);
+      return;
+    }
+
+    const nowTs = Date.now();
+    if (nowTs - lastTypingEmitRef.current > 1400) {
+      lastTypingEmitRef.current = nowTs;
+      emitTypingStatus(true);
+    }
+
+    if (typingStopTimerRef.current) clearTimeout(typingStopTimerRef.current);
+    typingStopTimerRef.current = setTimeout(() => {
+      typingStopTimerRef.current = null;
+      lastTypingEmitRef.current = 0;
+      emitTypingStatus(false);
+    }, 2200);
+  };
 
   const stopBubbleAudio = () => {
     if (activePlayerSubRef.current) {
       try {
         activePlayerSubRef.current.remove();
-      } catch (_) {}
+      } catch (_) { }
       activePlayerSubRef.current = null;
     }
     if (activePlayerRef.current) {
       try {
         activePlayerRef.current.pause?.();
         activePlayerRef.current.remove?.();
-      } catch (_) {}
+      } catch (_) { }
       activePlayerRef.current = null;
     }
     setPlayingMessageId(null);
@@ -115,19 +219,99 @@ export default function ChatScreen({ route, navigation }) {
 
   useEffect(() => {
     navigation.setOptions({
-      title: chatUserName,
+      title: otherUserTyping ? `${chatUserName} (typing...)` : chatUserName,
       headerStyle: { backgroundColor: '#1b6b3c' },
       headerTintColor: '#fff',
     });
+  }, [otherUserTyping, chatUserName, navigation]);
 
-    if (activeUserId) {
-      fetchMessages();
-      const interval = setInterval(fetchMessages, 4000); // Polling every 4s for live replies & seen ticks
-      return () => clearInterval(interval);
-    } else {
+  useEffect(() => {
+    if (!activeUserId) {
       setLoading(false);
+      return undefined;
     }
-  }, [activeUserId]);
+
+    const cacheKey = `cache_chat_msgs_${activeUserId}`;
+    setActiveChatThreadId(activeUserId);
+
+    // 1. Hydrate cached messages instantly so Contact Master Admin opens with zero wait
+    AsyncStorage.getItem(cacheKey)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(parsed);
+          setLoading(false);
+        }
+      })
+      .catch(() => {});
+
+    fetchMessages();
+
+    // 2. Real-time message arrival & Seen tick updates
+    const msgChannel = supabase
+      .channel(`chat_msgs_${activeUserId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'support_messages' },
+        (payload) => {
+          const rec = payload?.new || payload?.old;
+          if (!rec) return;
+          if (
+            String(rec.sender_id) === String(activeUserId) ||
+            String(rec.receiver_id) === String(activeUserId)
+          ) {
+            fetchMessages();
+          }
+        }
+      )
+      .subscribe();
+
+    // 3. Real-time typing indicator broadcast channel (• • • bubbles)
+    const typingChannel = supabase
+      .channel(`chat_typing_${activeUserId}`)
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!payload || String(payload.userId) === String(user?.id)) return;
+        if (payload.isTyping) {
+          setOtherUserTyping(true);
+          if (otherTypingTimeoutRef.current) clearTimeout(otherTypingTimeoutRef.current);
+          otherTypingTimeoutRef.current = setTimeout(() => {
+            setOtherUserTyping(false);
+          }, 3500);
+          setTimeout(() => {
+            flatListRef.current?.scrollToEnd({ animated: true });
+          }, 60);
+        } else {
+          if (otherTypingTimeoutRef.current) clearTimeout(otherTypingTimeoutRef.current);
+          setOtherUserTyping(false);
+        }
+      })
+      .subscribe();
+    typingChannelRef.current = typingChannel;
+
+    const focusUnsub = navigation?.addListener?.('focus', () => {
+      setActiveChatThreadId(activeUserId);
+      fetchMessages();
+    });
+    const blurUnsub = navigation?.addListener?.('blur', () => {
+      setActiveChatThreadId(null);
+      emitTypingStatus(false);
+    });
+
+    const interval = setInterval(fetchMessages, 10000); // Lightweight fallback sync
+    return () => {
+      clearInterval(interval);
+      if (typingStopTimerRef.current) clearTimeout(typingStopTimerRef.current);
+      if (otherTypingTimeoutRef.current) clearTimeout(otherTypingTimeoutRef.current);
+      emitTypingStatus(false);
+      typingChannelRef.current = null;
+      setActiveChatThreadId(null);
+      if (typeof focusUnsub === 'function') focusUnsub();
+      if (typeof blurUnsub === 'function') blurUnsub();
+      supabase.removeChannel(msgChannel);
+      supabase.removeChannel(typingChannel);
+    };
+  }, [activeUserId, user?.id]);
 
   useEffect(() => {
     return () => {
@@ -176,69 +360,75 @@ export default function ChatScreen({ route, navigation }) {
   const fetchMessages = async () => {
     if (!activeUserId) return;
     const isFocused = navigation?.isFocused ? navigation.isFocused() : true;
+    const cacheKey = `cache_chat_msgs_${activeUserId}`;
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
+      // 1. Direct Supabase query FIRST (fast ~150ms, skips slow Render cold starts!)
+      let fetchedDirect = false;
+      if (supabase) {
+        try {
+          const { data, error } = await supabase
+            .from('support_messages')
+            .select('*')
+            .or(`sender_id.eq.${activeUserId},receiver_id.eq.${activeUserId}`)
+            .order('created_at', { ascending: true });
 
-      // 1. Try Backend API first (Service Role Key bypasses RLS cleanly)
-      let backendFetched = false;
-      try {
-        const response = await fetch(
+          if (!error && Array.isArray(data)) {
+            const decrypted = data.map((m) => ({
+              ...m,
+              pending: false,
+              text: m.text ? decryptMessage(m.text) : '',
+            }));
+
+            setMessages(decrypted);
+            AsyncStorage.setItem(cacheKey, JSON.stringify(decrypted)).catch(() => {});
+            fetchedDirect = true;
+
+            // Mark incoming unread messages as read non-blockingly
+            if (isFocused && data.length > 0) {
+              const unread = data
+                .filter((m) =>
+                  isMasterAdmin
+                    ? m.sender_id === activeUserId && !m.is_read
+                    : m.receiver_id === activeUserId && m.sender_id !== activeUserId && !m.is_read
+                )
+                .map((m) => m.id);
+
+              if (unread.length > 0) {
+                supabase
+                  .from('support_messages')
+                  .update({ is_read: true })
+                  .in('id', unread)
+                  .then(() => {})
+                  .catch(() => {});
+              }
+            }
+          }
+        } catch (directErr) {
+          console.warn('Direct Supabase QA fetch warning:', directErr?.message);
+        }
+      }
+
+      // 2. Backend API fallback with fast 3.5s timeout (only if direct Supabase failed)
+      if (!fetchedDirect) {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const response = await fetchWithTimeout(
           `${API_URL}/api/qa/messages?userId=${activeUserId}&isAdmin=${isMasterAdmin}&markRead=${isFocused}`,
           {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
-          }
+          },
+          3500
         );
         const data = await response.json();
         if (response.ok && data.success && Array.isArray(data.messages)) {
-          setMessages(
-            data.messages.map((m) => ({
-              ...m,
-              text: m.text ? decryptMessage(m.text) : '',
-              pending: false,
-            }))
-          );
-          backendFetched = true;
-        }
-      } catch (apiErr) {
-        console.warn('Backend fetch QA messages fallback to Supabase:', apiErr.message);
-      }
-
-      // 2. Direct Supabase fallback
-      if (!backendFetched && supabase) {
-        const { data, error } = await supabase
-          .from('support_messages')
-          .select('*')
-          .or(`sender_id.eq.${activeUserId},receiver_id.eq.${activeUserId}`)
-          .order('created_at', { ascending: true });
-
-        if (error) throw error;
-
-        const decrypted = (data || []).map((m) => ({
-          ...m,
-          pending: false,
-          text: m.text ? decryptMessage(m.text) : '',
-        }));
-
-        setMessages(decrypted);
-
-        // Mark incoming unread messages as read when recipient is actively viewing chat
-        if (isFocused && data && data.length > 0) {
-          const unread = data
-            .filter((m) =>
-              isMasterAdmin
-                ? m.sender_id === activeUserId && !m.is_read
-                : m.receiver_id === activeUserId && m.sender_id !== activeUserId && !m.is_read
-            )
-            .map((m) => m.id);
-
-          if (unread.length > 0) {
-            await supabase
-              .from('support_messages')
-              .update({ is_read: true })
-              .in('id', unread);
-          }
+          const normalized = data.messages.map((m) => ({
+            ...m,
+            text: m.text ? decryptMessage(m.text) : '',
+            pending: false,
+          }));
+          setMessages(normalized);
+          AsyncStorage.setItem(cacheKey, JSON.stringify(normalized)).catch(() => {});
         }
       }
     } catch (err) {
@@ -371,13 +561,13 @@ export default function ChatScreen({ route, navigation }) {
     setIsRecording(false);
     try {
       await audioRecorder.stop();
-    } catch (_) {}
+    } catch (_) { }
     try {
       await setAudioModeAsync({
         allowsRecording: false,
         playsInSilentMode: true,
       });
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const cancelVoiceRecording = async () => {
@@ -456,20 +646,43 @@ export default function ChatScreen({ route, navigation }) {
 
     try {
       let updatedOnServer = false;
-      try {
+      // 1. Direct Supabase edit FIRST (fast ~150ms, skips Render cold start)
+      if (supabase) {
+        try {
+          const encryptedPayload = encryptMessage(updatedPlainPayload);
+          const { error } = await supabase
+            .from('support_messages')
+            .update({ text: encryptedPayload })
+            .eq('id', targetItem.id)
+            .eq('sender_id', user.id);
+
+          if (!error) {
+            updatedOnServer = true;
+          }
+        } catch (directEditErr) {
+          console.warn('Direct Supabase edit fallback to backend:', directEditErr?.message);
+        }
+      }
+
+      // 2. Backend API fallback with fast 3.5s timeout
+      if (!updatedOnServer) {
         const { data: { session } } = await supabase.auth.getSession();
         const token = session?.access_token;
         const headers = { 'Content-Type': 'application/json' };
         if (token) headers.Authorization = `Bearer ${token}`;
 
-        const res = await fetch(`${API_URL}/api/qa/messages/${targetItem.id}`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({
-            sender_id: user.id,
-            text: nextText,
-          }),
-        });
+        const res = await fetchWithTimeout(
+          `${API_URL}/api/qa/messages/${targetItem.id}`,
+          {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              sender_id: user.id,
+              text: nextText,
+            }),
+          },
+          3500
+        );
         const data = await res.json();
         if (res.ok && data.success && data.message) {
           setMessages((prev) =>
@@ -477,19 +690,10 @@ export default function ChatScreen({ route, navigation }) {
           );
           updatedOnServer = true;
         }
-      } catch (apiErr) {
-        console.warn('Backend edit message fallback to Supabase:', apiErr?.message);
       }
 
-      if (!updatedOnServer && supabase) {
-        const encryptedPayload = encryptMessage(updatedPlainPayload);
-        const { error } = await supabase
-          .from('support_messages')
-          .update({ text: encryptedPayload })
-          .eq('id', targetItem.id)
-          .eq('sender_id', user.id);
-
-        if (error) throw error;
+      if (!updatedOnServer) {
+        throw new Error('Could not update message.');
       }
 
       fetchMessages();
@@ -533,6 +737,12 @@ export default function ChatScreen({ route, navigation }) {
 
     setUploading(true);
     setShowAttachMenu(false);
+    if (typingStopTimerRef.current) {
+      clearTimeout(typingStopTimerRef.current);
+      typingStopTimerRef.current = null;
+    }
+    lastTypingEmitRef.current = 0;
+    emitTypingStatus(false);
     const messageContent = trimmed;
     setText('');
     if (!directAttachmentOverride) {
@@ -544,13 +754,13 @@ export default function ChatScreen({ route, navigation }) {
       text: messageContent,
       attachment: attachmentToSend
         ? {
-            kind: attachmentToSend.kind,
-            url: attachmentToSend.uri,
-            name: attachmentToSend.name,
-            mimeType: attachmentToSend.mimeType,
-            size: attachmentToSend.size || null,
-            durationSec: attachmentToSend.durationSec || null,
-          }
+          kind: attachmentToSend.kind,
+          url: attachmentToSend.uri,
+          name: attachmentToSend.name,
+          mimeType: attachmentToSend.mimeType,
+          size: attachmentToSend.size || null,
+          durationSec: attachmentToSend.durationSec || null,
+        }
         : null,
     });
 
@@ -606,23 +816,56 @@ export default function ChatScreen({ route, navigation }) {
       const receiverId = isMasterAdmin ? activeUserId : null;
       let deliveredMessage = null;
 
-      try {
+      // 1. Direct Supabase insert FIRST (instant ~150ms, skips Render cold start!)
+      if (supabase) {
+        try {
+          const encryptedText = encryptMessage(finalPayloadText);
+          const { data: insertedRow, error } = await supabase
+            .from('support_messages')
+            .insert({
+              sender_id: user.id,
+              receiver_id: receiverId,
+              text: encryptedText,
+              image_url: uploadedAttachment?.url || null,
+              is_read: false,
+            })
+            .select()
+            .single();
+
+          if (!error && insertedRow) {
+            deliveredMessage = {
+              ...insertedRow,
+              text: finalPayloadText,
+              pending: false,
+            };
+          }
+        } catch (directSendErr) {
+          console.warn('Direct Supabase send fallback to backend:', directSendErr?.message);
+        }
+      }
+
+      // 2. Backend API fallback with fast 5s timeout
+      if (!deliveredMessage) {
         const { data: { session } } = await supabase.auth.getSession();
         const token = session?.access_token;
         const headers = { 'Content-Type': 'application/json' };
         if (token) headers.Authorization = `Bearer ${token}`;
 
-        const response = await fetch(`${API_URL}/api/qa/send`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            sender_id: user.id,
-            receiver_id: receiverId,
-            text: messageContent,
-            image_url: uploadedAttachment?.url || null,
-            attachment: uploadedAttachment,
-          }),
-        });
+        const response = await fetchWithTimeout(
+          `${API_URL}/api/qa/send`,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              sender_id: user.id,
+              receiver_id: receiverId,
+              text: messageContent,
+              image_url: uploadedAttachment?.url || null,
+              attachment: uploadedAttachment,
+            }),
+          },
+          5000
+        );
 
         const data = await response.json();
         if (response.ok && data.success) {
@@ -630,30 +873,6 @@ export default function ChatScreen({ route, navigation }) {
             ? { ...data.message, pending: false }
             : { ...optimisticMessage, text: finalPayloadText, image_url: uploadedAttachment?.url || null, id: `sent-${Date.now()}`, pending: false };
         }
-      } catch (backendErr) {
-        console.warn('Backend send QA message warning:', backendErr.message);
-      }
-
-      if (!deliveredMessage && supabase) {
-        const encryptedText = encryptMessage(finalPayloadText);
-        const { data: insertedRow, error } = await supabase
-          .from('support_messages')
-          .insert({
-            sender_id: user.id,
-            receiver_id: receiverId,
-            text: encryptedText,
-            image_url: uploadedAttachment?.url || null,
-            is_read: false,
-          })
-          .select()
-          .single();
-
-        if (error) throw error;
-        deliveredMessage = {
-          ...insertedRow,
-          text: finalPayloadText,
-          pending: false,
-        };
       }
 
       if (!deliveredMessage) {
@@ -695,7 +914,7 @@ export default function ChatScreen({ route, navigation }) {
           activePlayerRef.current.play();
           setAudioPlaybackState((prev) => ({ ...prev, playing: true }));
         }
-      } catch (_) {}
+      } catch (_) { }
       return;
     }
 
@@ -932,16 +1151,25 @@ export default function ChatScreen({ route, navigation }) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
       >
-        {/* Header Info Banner for Master Admin */}
-        {isMasterAdmin && (
+        {/* Header Info Banner */}
+        {isMasterAdmin ? (
           <View style={styles.adminHeaderBanner}>
             <Ionicons name="person-circle" size={24} color="#1b6b3c" />
             <View style={{ flex: 1 }}>
               <Text style={styles.adminHeaderText} numberOfLines={1}>{chatUserName}</Text>
-              {chatUserEmail ? <Text style={styles.adminSubText} numberOfLines={1}>{chatUserEmail}</Text> : null}
+              <Text style={[styles.adminSubText, otherUserTyping && { color: '#1b6b3c', fontWeight: '700' }]} numberOfLines={1}>
+                {otherUserTyping ? 'typing...' : (chatUserEmail || 'Private Q&A Thread')}
+              </Text>
             </View>
           </View>
-        )}
+        ) : otherUserTyping ? (
+          <View style={styles.adminHeaderBanner}>
+            <Ionicons name="chatbubble-ellipses" size={20} color="#1b6b3c" />
+            <Text style={[styles.adminSubText, { color: '#1b6b3c', fontWeight: '700' }]}>
+              Master Admin is typing...
+            </Text>
+          </View>
+        ) : null}
 
         {/* Messages List */}
         <View style={styles.chatBackground}>
@@ -960,6 +1188,13 @@ export default function ChatScreen({ route, navigation }) {
               keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
               onLayout={() => flatListRef.current?.scrollToEnd({ animated: true })}
+              ListFooterComponent={
+                otherUserTyping ? (
+                  <TypingIndicatorBubble
+                    label={isMasterAdmin ? `${chatUserName} is typing...` : 'Master Admin is typing...'}
+                  />
+                ) : null
+              }
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <Ionicons name="chatbubbles-outline" size={54} color="#b2d8c0" />
@@ -1122,7 +1357,8 @@ export default function ChatScreen({ route, navigation }) {
                 }
                 placeholderTextColor="#999"
                 value={text}
-                onChangeText={setText}
+                onChangeText={handleTextChange}
+                onBlur={() => emitTypingStatus(false)}
                 onFocus={() => {
                   setShowAttachMenu(false);
                   setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 120);

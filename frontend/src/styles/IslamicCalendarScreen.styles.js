@@ -3,23 +3,27 @@ import { StyleSheet } from 'react-native';
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f4f8f5',
+    backgroundColor: '#f3f7f4',
   },
   scrollContent: {
     paddingHorizontal: 14,
     paddingTop: 12,
-    paddingBottom: 34,
-    gap: 12,
+    paddingBottom: 38,
+    gap: 13,
   },
+
+  // Hero Hijri Card
   heroCard: {
-    backgroundColor: '#0e4d29',
-    borderRadius: 18,
+    backgroundColor: '#0c4324',
+    borderRadius: 20,
     padding: 16,
-    shadowColor: '#0a3d1f',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    elevation: 4,
+    borderWidth: 1.5,
+    borderColor: '#d4af37',
+    shadowColor: '#072a16',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 6,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -32,7 +36,7 @@ const styles = StyleSheet.create({
   },
   heroTitle: {
     color: '#ffd76a',
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: '800',
   },
   heroGregorian: {
@@ -43,7 +47,7 @@ const styles = StyleSheet.create({
   },
   heroUrdu: {
     color: '#ffffff',
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: 'normal',
     writingDirection: 'rtl',
     includeFontPadding: true,
@@ -53,10 +57,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,215,106,0.18)',
+    backgroundColor: 'rgba(255,215,106,0.16)',
     borderWidth: 1,
     borderColor: 'rgba(255,215,106,0.45)',
-    borderRadius: 10,
+    borderRadius: 11,
     paddingHorizontal: 10,
     paddingVertical: 7,
     marginTop: 12,
@@ -72,7 +76,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 12,
+    marginTop: 10,
     backgroundColor: 'rgba(255,255,255,0.12)',
     borderRadius: 11,
     paddingHorizontal: 10,
@@ -90,9 +94,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   moonBtn: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(255,255,255,0.22)',
     borderRadius: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 4,
   },
   moonBtnText: {
@@ -104,16 +108,30 @@ const styles = StyleSheet.create({
     color: '#ffd76a',
     fontSize: 12,
     fontWeight: '800',
-    minWidth: 38,
+    minWidth: 36,
     textAlign: 'center',
   },
+
+  // Advanced Ramadan Timetable Showcase
   ramadanCard: {
-    backgroundColor: '#fef9ec',
-    borderRadius: 16,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    overflow: 'hidden',
     borderWidth: 1.5,
     borderColor: '#d4af37',
-    padding: 14,
-    gap: 10,
+    shadowColor: '#0c4324',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  ramadanTopBanner: {
+    backgroundColor: '#0c4324',
+    paddingHorizontal: 15,
+    paddingTop: 14,
+    paddingBottom: 14,
+    borderBottomWidth: 3,
+    borderBottomColor: '#d4af37',
   },
   ramadanHeader: {
     flexDirection: 'row',
@@ -121,55 +139,414 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  ramadanTitle: {
-    fontSize: 15,
+  ramadanPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ffd76a',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  ramadanPillText: {
+    fontSize: 10.5,
     fontWeight: '800',
-    color: '#0e4d29',
+    color: '#0c4324',
+    letterSpacing: 0.35,
   },
   ramadanUrdu: {
-    fontSize: 16,
-    color: '#8f680d',
+    fontSize: 19,
+    color: '#ffd76a',
     fontWeight: 'normal',
     writingDirection: 'rtl',
     includeFontPadding: true,
   },
-  ramadanTimesRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  ramadanTimeBox: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#ebd79f',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-  },
-  ramadanTimeLabel: {
-    fontSize: 10.5,
+  ramadanHeadline: {
+    color: '#ffffff',
+    fontSize: 18,
     fontWeight: '800',
-    color: '#6e500a',
-    letterSpacing: 0.4,
+    marginTop: 8,
   },
-  ramadanTimeVal: {
-    fontSize: 19,
-    fontWeight: '800',
-    color: '#0e4d29',
+  ramadanSubMeta: {
+    color: '#cce9d6',
+    fontSize: 12,
+    fontWeight: '600',
     marginTop: 2,
   },
-  ramadanCityNote: {
-    fontSize: 11.5,
-    color: '#6c5823',
-    fontWeight: '600',
+
+  // Countdown + Progress bar
+  countdownStrip: {
+    marginTop: 11,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
+  countdownStripTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  countdownStripLabel: {
+    color: '#e5f5eb',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  countdownStripValue: {
+    color: '#ffd76a',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  progressTrack: {
+    height: 6,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginTop: 7,
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#ffd76a',
+    borderRadius: 4,
+  },
+
+  // Featured Sehri / Iftar Hero Split
+  heroSplitRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  heroSplitBox: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+  },
+  heroSplitBoxIftar: {
+    backgroundColor: '#fef9e7',
+    borderWidth: 1.5,
+    borderColor: '#d4af37',
+  },
+  heroSplitIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  heroSplitLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#4e6958',
+    letterSpacing: 0.4,
+  },
+  heroSplitTime: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0c4324',
+    marginTop: 3,
+  },
+  heroSplitUrdu: {
+    fontSize: 13,
+    color: '#8f680d',
+    fontWeight: 'normal',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+    marginTop: 1,
+  },
+
+  // Body inside Ramadan card
+  ramadanBody: {
+    padding: 13,
+    gap: 11,
+  },
+
+  // City selector chips + GPS button
+  cityBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cityLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+  },
+  cityLabelText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#173824',
+  },
+  gpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eaf5ee',
+    borderWidth: 1,
+    borderColor: '#b7dec3',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  gpsBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0e4d29',
+  },
+  cityChipsScroll: {
+    gap: 7,
+    paddingVertical: 2,
+  },
+  cityChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#f2f7f4',
+    borderWidth: 1,
+    borderColor: '#d7e6dc',
+  },
+  cityChipActive: {
+    backgroundColor: '#0e4d29',
+    borderColor: '#0e4d29',
+  },
+  cityChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#345240',
+  },
+  cityChipTextActive: {
+    color: '#ffd76a',
+  },
+
+  // 6-Prayer Daily Timings Grid
+  prayerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  prayerTile: {
+    width: '31.5%',
+    flexGrow: 1,
+    backgroundColor: '#f7fbf8',
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#dfece3',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+  },
+  prayerTileHighlight: {
+    backgroundColor: '#fef9e7',
+    borderColor: '#e6cb73',
+  },
+  prayerTileLabel: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#5a7464',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  prayerTileVal: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#103b22',
+    marginTop: 2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f4f9f5',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 8,
+  },
+  metaPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1b5533',
+  },
+
+  // Timetable header & Ashra Tabs
+  timetableToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#1b6b3c',
+    borderRadius: 11,
+    paddingVertical: 10,
+  },
+  timetableToggleText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  ashraTabRow: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#edf4ef',
+    borderRadius: 11,
+    padding: 4,
+  },
+  ashraTab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  ashraTabActive: {
+    backgroundColor: '#0e4d29',
+  },
+  ashraTabText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#3a5946',
+  },
+  ashraTabTextActive: {
+    color: '#ffd76a',
+  },
+  ashraBannerNote: {
+    backgroundColor: '#fef9ec',
+    borderWidth: 1,
+    borderColor: '#edd79a',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  ashraBannerText: {
+    fontSize: 11.5,
+    color: '#735714',
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+
+  // Upgraded Timetable Rows
+  tableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0c4324',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 7,
+  },
+  tableHeaderCell: {
+    color: '#ffd76a',
+    fontSize: 10.5,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: '#edf3ef',
+  },
+  tableRowAlt: {
+    backgroundColor: '#f8fbf9',
+  },
+  tableRowOddNight: {
+    backgroundColor: '#fffbeb',
+    borderBottomColor: '#f3e3aa',
+  },
+  tableRowToday: {
+    backgroundColor: '#dcfce7',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#16a34a',
+    borderBottomColor: '#16a34a',
+    marginVertical: 2,
+  },
+  rozaBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#eaf5ee',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rozaBadgeOdd: {
+    backgroundColor: '#fde68a',
+    borderWidth: 1,
+    borderColor: '#d97706',
+  },
+  rozaBadgeToday: {
+    backgroundColor: '#0c4324',
+  },
+  rozaBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#0e4d29',
+  },
+  tableDateMain: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#173824',
+  },
+  tableDateSub: {
+    fontSize: 9.5,
+    fontWeight: '600',
+    color: '#627a6b',
+  },
+  tableTimeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1d3b29',
+    textAlign: 'center',
+  },
+  tableTimeMuted: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#687f71',
+    textAlign: 'center',
+  },
+  tableIftarPill: {
+    backgroundColor: '#eaf5ee',
+    borderRadius: 7,
+    paddingVertical: 3,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+  },
+  tableIftarText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#0c4324',
+  },
+  tableDurText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#735714',
+    textAlign: 'center',
+    marginTop: 1,
+  },
+  oddLegendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingTop: 6,
+    flexWrap: 'wrap',
+  },
+  oddLegendText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#5f7467',
+  },
+
+  // Calendar Month Grid Card
   calendarCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#dce8df',
-    padding: 12,
+    padding: 13,
   },
   monthNavRow: {
     flexDirection: 'row',
@@ -284,9 +661,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#4f6858',
   },
+
+  // Events & Sunnah sections
   sectionCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#dce8df',
     padding: 14,
@@ -370,48 +749,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#8f680d',
   },
-  toggleTimetableBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#1b6b3c',
-    borderRadius: 10,
-    paddingVertical: 10,
-  },
-  toggleTimetableText: {
-    color: '#ffffff',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  tableHeader: {
-    flexDirection: 'row',
-    backgroundColor: '#0e4d29',
-    borderRadius: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-  },
-  tableHeaderCell: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  tableRow: {
-    flexDirection: 'row',
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#edf3ef',
-  },
-  tableRowToday: {
-    backgroundColor: '#e7f6ec',
-    borderRadius: 6,
-  },
-  tableCell: {
-    fontSize: 12,
-    color: '#1d3b29',
-    fontWeight: '600',
-  },
+
   disclaimerBox: {
     backgroundColor: '#fef9ec',
     borderWidth: 1,

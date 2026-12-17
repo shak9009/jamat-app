@@ -696,11 +696,12 @@ CREATE INDEX IF NOT EXISTS idx_rukuniyat_user_id
 ALTER TABLE public.rukuniyat_applications ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users read own rukuniyat, admins read all" ON public.rukuniyat_applications;
+DROP POLICY IF EXISTS "Users read own rukuniyat, master admin reads all" ON public.rukuniyat_applications;
 DROP POLICY IF EXISTS "Users insert rukuniyat when enabled" ON public.rukuniyat_applications;
 DROP POLICY IF EXISTS "Master admin updates rukuniyat" ON public.rukuniyat_applications;
 DROP POLICY IF EXISTS "Master admin deletes rukuniyat" ON public.rukuniyat_applications;
 
-CREATE POLICY "Users read own rukuniyat, admins read all"
+CREATE POLICY "Users read own rukuniyat, master admin reads all"
   ON public.rukuniyat_applications
   FOR SELECT
   USING (
@@ -708,7 +709,7 @@ CREATE POLICY "Users read own rukuniyat, admins read all"
     OR EXISTS (
       SELECT 1 FROM public.users
       WHERE id::text = auth.uid()::text
-        AND role IN ('admin', 'master_admin')
+        AND role = 'master_admin'
     )
   );
 

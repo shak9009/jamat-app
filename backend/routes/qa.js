@@ -103,23 +103,31 @@ module.exports = function() {
       if (error) throw error;
 
       const chatsMap = new Map();
+      const targetUserIds = Array.from(
+        new Set(
+          (messages || [])
+            .map((m) => (m.receiver_id ? m.receiver_id : m.sender_id))
+            .filter(Boolean)
+        )
+      );
+
+      // Batch fetch all participant profiles in ONE query (eliminates slow N+1 round-trips)
       const userCache = {};
+      if (targetUserIds.length > 0) {
+        const { data: uRows } = await supabase
+          .from('users')
+          .select('id, name, email, phone, role, image_url')
+          .in('id', targetUserIds);
+        (uRows || []).forEach((u) => {
+          userCache[u.id] = u;
+        });
+      }
 
       for (const msg of (messages || [])) {
         const targetUserId = msg.receiver_id ? msg.receiver_id : msg.sender_id;
         if (!targetUserId) continue;
 
-        if (!userCache[targetUserId]) {
-          const { data: uData } = await supabase
-            .from('users')
-            .select('id, name, email, phone, role, image_url')
-            .eq('id', targetUserId)
-            .single();
-
-          userCache[targetUserId] = uData || { id: targetUserId, name: 'User' };
-        }
-
-        const targetUser = userCache[targetUserId];
+        const targetUser = userCache[targetUserId] || { id: targetUserId, name: 'User' };
         if (targetUser.role === 'master_admin') continue;
         const decryptedRaw = msg.text ? decryptText(msg.text) : '';
 

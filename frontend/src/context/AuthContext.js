@@ -268,7 +268,19 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Could not start Google Sign-In URL.');
     }
 
-    await Linking.openURL(data.url);
+    // Show opaque full-screen loader immediately BEFORE launching Chrome so returning
+    // from Google OAuth never flashes the Login screen underneath.
+    clearOauthTimers();
+    setOauthLoading(true);
+
+    try {
+      await Linking.openURL(data.url);
+    } catch (openErr) {
+      pendingOAuthStateRef.current = null;
+      clearOauthTimers();
+      setOauthLoading(false);
+      throw openErr;
+    }
 
     // Wait for Android Intent / deep-link redirect OR backend HTTPS relay status OR active session
     return new Promise((resolve) => {
@@ -320,7 +332,7 @@ export const AuthProvider = ({ children }) => {
             }
           }
           await refreshUserProfile();
-          finishOauthLoadingSoon(200);
+          finishOauthLoadingSoon(380);
           resolve({ success: true });
         } catch (err) {
           finishOauthLoadingSoon(0);
@@ -345,7 +357,7 @@ export const AuthProvider = ({ children }) => {
           try {
             await applyProfileFromSession(sess);
           } finally {
-            finishOauthLoadingSoon(200);
+            finishOauthLoadingSoon(380);
           }
           resolve({ success: true });
         }
@@ -374,7 +386,7 @@ export const AuthProvider = ({ children }) => {
             try {
               await applyProfileFromSession(sessData.session);
             } finally {
-              finishOauthLoadingSoon(200);
+              finishOauthLoadingSoon(380);
             }
             resolve({ success: true });
             return;
@@ -386,7 +398,7 @@ export const AuthProvider = ({ children }) => {
             if (!settled) {
               setOauthLoading(false);
             }
-          }, 2500);
+          }, 2200);
         }
       });
 

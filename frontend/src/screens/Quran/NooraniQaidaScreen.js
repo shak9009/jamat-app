@@ -24,6 +24,8 @@ import {
 } from '../../data/nooraniQaidaData';
 
 const TILE_COLUMNS = 3;
+// Keep lesson data preserved; flip to false when ready to re-enable Noorani Qaida.
+const NOORANI_QAIDA_COMING_SOON = true;
 
 const SHORT_FONT_LABELS = {
   'IndoPak-Nastaleeq': 'IndoPak',
@@ -32,6 +34,125 @@ const SHORT_FONT_LABELS = {
 };
 
 export default function NooraniQaidaScreen() {
+  if (NOORANI_QAIDA_COMING_SOON) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: '#f4f8f5',
+          justifyContent: 'center',
+          alignItems: 'center',
+          paddingHorizontal: 22,
+        }}
+      >
+        <View
+          style={{
+            width: '100%',
+            maxWidth: 380,
+            backgroundColor: '#ffffff',
+            borderRadius: 22,
+            paddingVertical: 30,
+            paddingHorizontal: 22,
+            alignItems: 'center',
+            borderWidth: 1.5,
+            borderColor: '#edd79a',
+            shadowColor: '#0a3d1f',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.1,
+            shadowRadius: 12,
+            elevation: 4,
+          }}
+        >
+          <View
+            style={{
+              width: 72,
+              height: 72,
+              borderRadius: 36,
+              backgroundColor: '#fef3c7',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 14,
+              borderWidth: 1.5,
+              borderColor: '#f59e0b',
+            }}
+          >
+            <Ionicons name="lock-closed" size={32} color="#b45309" />
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              backgroundColor: '#fef3c7',
+              borderColor: '#f59e0b',
+              borderWidth: 1,
+              borderRadius: 999,
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+              marginBottom: 12,
+            }}
+          >
+            <Ionicons name="time-outline" size={14} color="#92400e" />
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400e', letterSpacing: 0.5 }}>
+              COMING SOON
+            </Text>
+          </View>
+
+          <Text style={{ fontSize: 22, fontWeight: '800', color: '#0e4d29', textAlign: 'center' }}>
+            Noorani Qaida
+          </Text>
+          <Text
+            style={{
+              fontFamily: URDU_FONT_FAMILY,
+              fontSize: 22,
+              color: '#8f680d',
+              fontWeight: 'normal',
+              writingDirection: 'rtl',
+              includeFontPadding: true,
+              marginTop: 4,
+              textAlign: 'center',
+            }}
+            allowFontScaling={false}
+          >
+            نورانی قاعدہ — جلد آ رہا ہے
+          </Text>
+          <Text
+            style={{
+              fontSize: 13.5,
+              color: '#4f6858',
+              textAlign: 'center',
+              lineHeight: 20,
+              marginTop: 10,
+            }}
+          >
+            Noorani Qaida & Aasan Tajweed is currently disabled while we prepare an improved
+            edition. It will be available soon, In Sha Allah.
+          </Text>
+          <Text
+            style={{
+              fontFamily: URDU_FONT_FAMILY,
+              fontSize: 15,
+              color: '#1b6b3c',
+              fontWeight: 'normal',
+              writingDirection: 'rtl',
+              includeFontPadding: true,
+              marginTop: 8,
+              textAlign: 'center',
+            }}
+            allowFontScaling={false}
+          >
+            یہ سہولت فی الحال بند ہے، ان شاء اللہ جلد دستیاب ہوگی۔
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  return <NooraniQaidaContent />;
+}
+
+function NooraniQaidaContent() {
   const [activeTab, setActiveTab] = useState('qaida'); // 'qaida' | 'tajweed'
   const [searchQuery, setSearchQuery] = useState('');
   const [arabicFont, setArabicFont] = useState(DEFAULT_QURAN_FONT);

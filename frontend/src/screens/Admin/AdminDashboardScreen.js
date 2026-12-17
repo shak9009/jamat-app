@@ -25,6 +25,7 @@ export default function AdminDashboardScreen({ navigation }) {
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [showAzanSettings, setShowAzanSettings] = useState(false);
   const [updatingAvatar, setUpdatingAvatar] = useState(false);
+  const [unreadReplies, setUnreadReplies] = useState(0);
 
   const scrollViewRef = React.useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -36,7 +37,7 @@ export default function AdminDashboardScreen({ navigation }) {
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs with Voice' },
     { label: 'Qibla Direction', screen: 'Qibla', icon: 'compass', color: '#0e4d29', description: 'Compass, Bearing & Distance to Kaaba' },
     { label: 'Islamic Calendar', screen: 'IslamicCalendar', icon: 'calendar', color: '#145c33', description: 'Ahle Hadees Hijri, Ramadan & Eid' },
-    { label: 'Buy Rukuniyat (Soon)', screen: 'Rukuniyat', icon: 'card', color: '#b45309', description: 'Coming Soon • Preview Form & Records' },
+    { label: 'Buy Rukuniyat (Soon)', screen: 'Rukuniyat', icon: 'card', color: '#b45309', description: 'Coming Soon • Membership Form' },
     { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated • Offline' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Authentic Duas with Audio & Counter' },
     { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Configure Azan voice & timing' },
@@ -153,14 +154,44 @@ export default function AdminDashboardScreen({ navigation }) {
 
     loadAll();
 
+    const fetchUnreadReplies = async () => {
+      if (!user?.id) return;
+      try {
+        const { count } = await supabase
+          .from('support_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('receiver_id', user.id)
+          .neq('sender_id', user.id)
+          .eq('is_read', false);
+        setUnreadReplies(count || 0);
+      } catch (_) {}
+    };
+
+    fetchUnreadReplies();
+    const focusUnsub = navigation?.addListener?.('focus', fetchUnreadReplies);
+    const chatChannel = user?.id
+      ? supabase
+          .channel(`admin_unread_${user.id}`)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'support_messages' },
+            () => fetchUnreadReplies()
+          )
+          .subscribe()
+      : null;
+
     const interval = setInterval(() => {
       setMasjidsList(prev => {
         if (prev && prev.length > 0) calculateEarliestPrayers(prev);
         return prev;
       });
     }, 60000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearInterval(interval);
+      if (typeof focusUnsub === 'function') focusUnsub();
+      if (chatChannel) supabase.removeChannel(chatChannel);
+    };
+  }, [user?.id, navigation]);
 
   const calculateEarliestPrayers = (allMasjids) => {
     const now = new Date();
@@ -461,6 +492,26 @@ export default function AdminDashboardScreen({ navigation }) {
               <View style={[styles.actionIconWrap, { backgroundColor: `${item.color}15` }]}>
                 <Ionicons name={item.icon} size={28} color={item.color} />
               </View>
+              {item.screen === 'AskQuestions' && unreadReplies > 0 ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 10,
+                    right: 10,
+                    backgroundColor: '#dc2626',
+                    minWidth: 22,
+                    height: 22,
+                    borderRadius: 11,
+                    paddingHorizontal: 6,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
+                    {unreadReplies > 9 ? '9+' : unreadReplies}
+                  </Text>
+                </View>
+              ) : null}
               <Text style={styles.actionTitle}>{item.label}</Text>
               <Text style={styles.actionDesc}>{item.description}</Text>
             </TouchableOpacity>

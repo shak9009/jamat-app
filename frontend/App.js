@@ -11,6 +11,7 @@ import { Amiri_400Regular, Amiri_700Bold } from '@expo-google-fonts/amiri';
 import * as Updates from 'expo-updates';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import GlobalAzanFloatingBanner from './src/components/GlobalAzanFloatingBanner';
+import ChatNotificationWatcher from './src/components/ChatNotificationWatcher';
 import { AzanAlertPopup } from './src/components/AzanAlertModal';
 import {
   initializeNotifications,
@@ -36,6 +37,7 @@ function AppContent() {
     <ErrorBoundary title="App Navigation Error">
       <AuthProvider key={`auth-${refreshKey}`}>
         <SettingsProvider key={`settings-${refreshKey}`}>
+          <ChatNotificationWatcher />
           <RootNavigator key={`nav-${refreshKey}`} />
         </SettingsProvider>
       </AuthProvider>

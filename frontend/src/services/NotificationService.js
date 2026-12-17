@@ -17,6 +17,7 @@ const LEGACY_CHANNEL_IDS = [
   'azan_alerts_v5',
 ];
 const CHANNEL_ID = 'azan_alerts_v6';
+const CHAT_CHANNEL_ID = 'chat_messages_v1';
 const AZAN_SOUND_FILE = 'azan.mp3';
 const CACHED_MASJIDS_KEY = 'cache_masjids_v1';
 const STALE_RESPONSE_WINDOW_MS = 15 * 60 * 1000;
@@ -168,8 +169,65 @@ export const setupNotificationChannel = async () => {
   }
 };
 
+export const setupChatNotificationChannel = async () => {
+  if (Platform.OS === 'android') {
+    try {
+      const notif = await getNotifications();
+      if (!notif || !notif.setNotificationChannelAsync) return;
+      await notif.setNotificationChannelAsync(CHAT_CHANNEL_ID, {
+        name: 'Chat & Master Admin Replies',
+        description: 'Instant alerts when Master Admin or users send a message.',
+        importance: notif.AndroidImportance?.HIGH ?? 6,
+        vibrationPattern: [0, 250, 150, 250],
+        lightColor: '#1b6b3c',
+        sound: 'default',
+        enableVibrate: true,
+        showBadge: true,
+        lockscreenVisibility: notif.AndroidNotificationVisibility?.PUBLIC ?? 1,
+      });
+    } catch (err) {
+      console.warn('[NotificationService] chat channel error:', err?.message);
+    }
+  }
+};
+
+export const showChatMessageNotification = async ({ title, body, data = {} }) => {
+  try {
+    const notif = await getNotifications();
+    if (!notif || typeof notif.scheduleNotificationAsync !== 'function') return false;
+    await setupChatNotificationChannel();
+    const { status } = await notif.getPermissionsAsync();
+    if (status !== 'granted') return false;
+
+    await notif.scheduleNotificationAsync({
+      identifier: `chat_${data?.messageId || Date.now()}`,
+      content: {
+        title: title || 'New Message',
+        body: body || 'You have a new chat message.',
+        sound: 'default',
+        priority: notif.AndroidNotificationPriority?.HIGH || 'high',
+        autoDismiss: true,
+        vibrate: [0, 250, 150, 250],
+        data: {
+          ...data,
+          type: 'chat_message',
+        },
+      },
+      trigger:
+        Platform.OS === 'android'
+          ? { channelId: CHAT_CHANNEL_ID }
+          : null,
+    });
+    return true;
+  } catch (err) {
+    console.warn('[NotificationService] showChatMessageNotification error:', err?.message);
+    return false;
+  }
+};
+
 export const initializeNotifications = async () => {
   await setupNotificationChannel();
+  await setupChatNotificationChannel();
   await requestPermissions();
 };
 

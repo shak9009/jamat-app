@@ -72,8 +72,8 @@ function statusColors(status) {
 export default function RukuniyatScreen() {
   const { user, role } = useAuth();
   const isMasterAdmin = role === 'master_admin';
-  const isAdmin = role === 'admin';
-  const canViewAll = isMasterAdmin || isAdmin;
+  // ONLY Master Admin can view all Rukuniyat records, counts, pending/approved stats & exports.
+  const canViewAll = isMasterAdmin;
 
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -123,7 +123,7 @@ export default function RukuniyatScreen() {
         setConfig(DEFAULT_CONFIG);
       }
 
-      // 2. Load records (Master Admin & Admin see all; User sees own)
+      // 2. Load records (ONLY Master Admin sees all; Admin & User only see their own submissions)
       let query = supabase
         .from('rukuniyat_applications')
         .select('*')
@@ -266,8 +266,10 @@ export default function RukuniyatScreen() {
       if (error) {
         if (isMissingTableError(error)) {
           Alert.alert(
-            'Database Setup Pending',
-            'Please run backend/supabase/rukuniyat_migration.sql in Supabase SQL Editor first.'
+            'Setup Required',
+            isMasterAdmin
+              ? 'Run backend/supabase/rukuniyat_migration.sql in your Supabase SQL Editor once to save Rukuniyat applications.'
+              : 'Buy Rukuniyat is not open yet. Please check back soon.'
           );
           return;
         }
@@ -666,7 +668,7 @@ export default function RukuniyatScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Records List (All for Master Admin / Admin; Own for User) */}
+      {/* Records List (All for Master Admin ONLY; Own for User/Admin if submitted) */}
       {(canViewAll || records.length > 0) ? (
         <View style={styles.card}>
           <View style={styles.sectionHeaderRow}>
@@ -678,13 +680,12 @@ export default function RukuniyatScreen() {
             <Ionicons name="people" size={18} color="#0e4d29" />
           </View>
 
-          {tableMissing && canViewAll ? (
+          {tableMissing && isMasterAdmin ? (
             <View style={styles.setupNotice}>
               <Ionicons name="alert-circle" size={18} color="#1d4ed8" />
               <Text style={styles.setupNoticeText}>
-                Supabase table is not created yet. Run{' '}
-                backend/supabase/rukuniyat_migration.sql in your Supabase SQL Editor to enable
-                saving, viewing, Excel and PDF exports.
+                One-time step: Run backend/supabase/rukuniyat_migration.sql in Supabase SQL Editor
+                to create the Rukuniyat table and enable saving, viewing, Excel and PDF exports.
               </Text>
             </View>
           ) : null}

@@ -1,7 +1,9 @@
 import React from 'react';
-import { ActivityIndicator, View, Text, Image, StyleSheet } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { ActivityIndicator, View, Text, Image, StyleSheet, Modal, StatusBar } from 'react-native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+
+export const navigationRef = createNavigationContainerRef();
 
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
@@ -158,35 +160,40 @@ const SkeletonScreen = () => (
   </View>
 );
 
-const AuthRedirectLoader = ({ logoUrl }) => (
-  <View style={overlayStyles.backdrop} pointerEvents="auto">
-    <View style={overlayStyles.card}>
-      <Image
-        source={logoUrl ? { uri: logoUrl } : require('../../assets/JamatLogo.png')}
-        style={overlayStyles.logo}
-        resizeMode="contain"
-      />
-      <ActivityIndicator size="large" color="#0e4d29" style={overlayStyles.spinner} />
-      <Text style={overlayStyles.title}>Signing in with Google...</Text>
-      <Text style={overlayStyles.subtitle}>
-        Verifying your account and opening your dashboard...
-      </Text>
-      <Text style={overlayStyles.urdu} allowFontScaling={false}>
-        براہ کرم انتظار کریں — آپ کا صفحہ لوڈ ہو رہا ہے
-      </Text>
+const AuthRedirectLoader = ({ visible, logoUrl, title = 'Signing in with Google...', subtitle = 'Verifying your account and opening your dashboard...', urdu = 'براہ کرم انتظار کریں — آپ کا صفحہ لوڈ ہو رہا ہے' }) => (
+  <Modal
+    visible={Boolean(visible)}
+    transparent={false}
+    animationType="none"
+    statusBarTranslucent
+    onRequestClose={() => {}}
+  >
+    <StatusBar barStyle="dark-content" backgroundColor="#f4f9f5" />
+    <View style={overlayStyles.backdrop}>
+      <View style={overlayStyles.card}>
+        <Image
+          source={logoUrl ? { uri: logoUrl } : require('../../assets/JamatLogo.png')}
+          style={overlayStyles.logo}
+          resizeMode="contain"
+        />
+        <ActivityIndicator size="large" color="#0e4d29" style={overlayStyles.spinner} />
+        <Text style={overlayStyles.title}>{title}</Text>
+        <Text style={overlayStyles.subtitle}>{subtitle}</Text>
+        <Text style={overlayStyles.urdu} allowFontScaling={false}>
+          {urdu}
+        </Text>
+      </View>
     </View>
-  </View>
+  </Modal>
 );
 
 const overlayStyles = StyleSheet.create({
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(244, 249, 245, 0.96)',
+    flex: 1,
+    backgroundColor: '#f4f9f5',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 28,
-    zIndex: 9999,
-    elevation: 9999,
   },
   card: {
     width: '100%',
@@ -257,11 +264,13 @@ export default function RootNavigator() {
     );
   }
 
+  const showAuthLoader = oauthLoading || (Boolean(user) && !role);
+
   return (
     <View style={{ flex: 1 }}>
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         {!user ? <AuthFlow /> :
-         !role ? <SkeletonScreen /> :
+         !role ? <View style={{ flex: 1, backgroundColor: '#f4f9f5' }} /> :
          needsProfileCompletion ? (
            <Stack.Navigator screenOptions={{ headerShown: false }}>
              <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />
@@ -271,7 +280,7 @@ export default function RootNavigator() {
          role === 'admin' ? <AdminFlow /> :
          <UserFlow />}
       </NavigationContainer>
-      {oauthLoading ? <AuthRedirectLoader logoUrl={globalSettings?.logo_url} /> : null}
+      <AuthRedirectLoader visible={showAuthLoader} logoUrl={globalSettings?.logo_url} />
     </View>
   );
 }

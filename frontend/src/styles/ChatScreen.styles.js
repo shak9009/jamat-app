@@ -269,6 +269,47 @@ const styles = StyleSheet.create({
     height: '80%',
     resizeMode: 'contain',
   },
+
+  // Typing Indicator Bubble (3 animated bouncing dots)
+  typingWrapper: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    marginTop: 2,
+    marginBottom: 8,
+  },
+  typingBubble: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderBottomLeftRadius: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+  },
+  typingDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 16,
+  },
+  typingDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#1b6b3c',
+  },
+  typingLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#4b6355',
+    fontStyle: 'italic',
+  },
 });
 
 export default styles;

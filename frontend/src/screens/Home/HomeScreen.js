@@ -38,6 +38,7 @@ export default function HomeScreen({ navigation }) {
   const [myRequests, setMyRequests] = useState([]);
   const [isLoadingRequests, setIsLoadingRequests] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [unreadReplies, setUnreadReplies] = useState(0);
 
   const scrollViewRef = React.useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -220,6 +221,32 @@ export default function HomeScreen({ navigation }) {
 
     loadAll();
 
+    const fetchUnreadReplies = async () => {
+      if (!user?.id) return;
+      try {
+        const { count } = await supabase
+          .from('support_messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('receiver_id', user.id)
+          .neq('sender_id', user.id)
+          .eq('is_read', false);
+        setUnreadReplies(count || 0);
+      } catch (_) {}
+    };
+
+    fetchUnreadReplies();
+    const focusUnsub = navigation?.addListener?.('focus', fetchUnreadReplies);
+    const chatChannel = user?.id
+      ? supabase
+          .channel(`home_unread_${user.id}`)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'support_messages' },
+            () => fetchUnreadReplies()
+          )
+          .subscribe()
+      : null;
+
     const interval = setInterval(() => {
       setMasjidsList(prev => {
         if (prev && prev.length > 0) {
@@ -228,8 +255,12 @@ export default function HomeScreen({ navigation }) {
         return prev;
       });
     }, 60000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearInterval(interval);
+      if (typeof focusUnsub === 'function') focusUnsub();
+      if (chatChannel) supabase.removeChannel(chatChannel);
+    };
+  }, [user?.id, navigation]);
 
   const calculateEarliestPrayers = (allMasjids) => {
     const now = new Date();
@@ -568,6 +599,22 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('NooraniQaida')} activeOpacity={0.8}>
+            <View
+              style={{
+                position: 'absolute',
+                top: 6,
+                right: 6,
+                backgroundColor: '#fef3c7',
+                borderColor: '#f59e0b',
+                borderWidth: 1,
+                borderRadius: 6,
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                zIndex: 2,
+              }}
+            >
+              <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#92400e' }}>SOON</Text>
+            </View>
             <View style={[styles.cardIconWrapper, { backgroundColor: '#fef9ec' }]}>
               <Ionicons name="school" size={32} color="#8f680d" />
             </View>
@@ -633,6 +680,27 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('AskQuestions')} activeOpacity={0.8}>
+            {unreadReplies > 0 ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 6,
+                  right: 6,
+                  backgroundColor: '#dc2626',
+                  minWidth: 20,
+                  height: 20,
+                  borderRadius: 10,
+                  paddingHorizontal: 5,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  zIndex: 2,
+                }}
+              >
+                <Text style={{ color: '#fff', fontSize: 10, fontWeight: '800' }}>
+                  {unreadReplies > 9 ? '9+' : unreadReplies}
+                </Text>
+              </View>
+            ) : null}
             <View style={[styles.cardIconWrapper, { backgroundColor: '#eef6f9' }]}>
               <Ionicons name="chatbubbles" size={32} color="#3498db" />
             </View>
