@@ -89,13 +89,13 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
           />
         </View>
         <View style={styles.headerTextCol}>
-          <Text style={styles.orgTitle} numberOfLines={1}>
+          <Text style={styles.orgTitle}>
             SHAHAR JAMAAT-E-AHLE HADEES
           </Text>
-          <Text style={styles.orgSub} numberOfLines={1}>
+          <Text style={styles.orgSub}>
             KURNOOL • RUKUNIYAT IDENTITY CARD
           </Text>
-          <Text style={[styles.orgUrdu, urduStyle]} allowFontScaling={false} numberOfLines={1}>
+          <Text style={[styles.orgUrdu, urduStyle]} allowFontScaling={false}>
             شہر جمعیت اہل حدیث کرنول — رکنیت کارڈ
           </Text>
         </View>
@@ -113,13 +113,13 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
               <Image source={{ uri: photoSrc }} style={styles.photo} resizeMode="cover" />
             ) : (
               <View style={styles.photoPlaceholder}>
-                <Ionicons name="person" size={34} color="#7c9686" />
+                <Ionicons name="person" size={40} color="#7c9686" />
                 <Text style={styles.noPhotoText}>NO PHOTO</Text>
               </View>
             )}
           </View>
           <View style={styles.qrBox}>
-            <QRCode value={qrPayload} size={52} backgroundColor="#ffffff" color="#0c4324" />
+            <QRCode value={qrPayload} size={62} backgroundColor="#ffffff" color="#0c4324" />
           </View>
         </View>
 
@@ -139,27 +139,27 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
             </View>
           </View>
 
-          <Text style={styles.memberName} numberOfLines={2}>
+          <Text style={styles.memberName}>
             {record.name || 'Member'}
           </Text>
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLbl}>Phone:</Text>
-            <Text style={styles.detailVal} numberOfLines={1}>
+            <Text style={styles.detailVal}>
               {record.phone || '-'}
             </Text>
           </View>
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLbl}>Aadhaar:</Text>
-            <Text style={styles.detailVal} numberOfLines={1}>
+            <Text style={styles.detailVal}>
               {formatAadhaarGrouped(record.aadhaar)}
             </Text>
           </View>
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLbl}>Address:</Text>
-            <Text style={styles.detailVal} numberOfLines={2}>
+            <Text style={styles.detailVal}>
               {combinedAddr || '-'}
             </Text>
           </View>
@@ -175,7 +175,6 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
                   fontWeight: '800',
                 },
               ]}
-              numberOfLines={1}
             >
               {payAmount > 0 ? `${payStatus} (₹${payAmount})` : payStatus}
               {record.payment_ref ? ` • ${record.payment_ref}` : ''}
@@ -183,8 +182,8 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
           </View>
 
           <View style={styles.dateBox}>
-            <Ionicons name="calendar" size={11} color="#0c4324" />
-            <Text style={styles.dateText} numberOfLines={1}>
+            <Ionicons name="calendar" size={13} color="#0c4324" />
+            <Text style={styles.dateText}>
               Registered: {formatDateTime(record.created_at)}
             </Text>
           </View>
@@ -245,26 +244,27 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     paddingVertical: 24,
   },
   modalCardWrap: {
     alignItems: 'center',
     width: '100%',
-    maxWidth: 356,
+    maxWidth: 420,
   },
   modalHeading: {
-    fontSize: 15,
+    fontSize: 16.5,
     fontWeight: '800',
     color: '#ffd76a',
-    marginBottom: 10,
+    marginBottom: 12,
     letterSpacing: 0.4,
   },
   card: {
     width: '100%',
-    maxWidth: 344, // Compact palm-sized ID card (~"ek baalish")
+    maxWidth: 404,
+    minHeight: 286,
     backgroundColor: '#f9fcf9',
-    borderRadius: 16,
+    borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: '#d4af37',
@@ -278,66 +278,68 @@ const styles = StyleSheet.create({
     backgroundColor: '#0c4324',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 11,
   },
   logoFrame: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: '#ffffff',
-    padding: 3,
+    padding: 4,
     borderWidth: 1.5,
     borderColor: '#ffd76a',
     justifyContent: 'center',
     alignItems: 'center',
   },
   logo: {
-    width: 36,
-    height: 36,
+    width: 46,
+    height: 46,
   },
   headerTextCol: {
     flex: 1,
   },
   orgTitle: {
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontWeight: '900',
     color: '#ffd76a',
-    letterSpacing: 0.3,
+    letterSpacing: 0.35,
+    lineHeight: 18,
   },
   orgSub: {
-    fontSize: 9,
+    fontSize: 10.2,
     fontWeight: '800',
     color: '#e5f5eb',
     letterSpacing: 0.4,
-    marginTop: 1,
+    marginTop: 2,
   },
   orgUrdu: {
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: '#ffffff',
     textAlign: 'left',
-    marginTop: 1,
+    marginTop: 2,
   },
   goldStripe: {
-    height: 3,
+    height: 3.5,
     backgroundColor: '#d4af37',
   },
   body: {
     flexDirection: 'row',
-    padding: 10,
-    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 16,
+    gap: 14,
     backgroundColor: '#ffffff',
   },
   leftCol: {
-    width: 82,
+    width: 98,
     alignItems: 'center',
-    gap: 7,
+    gap: 10,
   },
   photoFrame: {
-    width: 78,
-    height: 92,
-    borderRadius: 10,
+    width: 94,
+    height: 116,
+    borderRadius: 11,
     borderWidth: 1.5,
     borderColor: '#d4af37',
     overflow: 'hidden',
@@ -353,94 +355,99 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   noPhotoText: {
-    fontSize: 7.5,
+    fontSize: 8.5,
     fontWeight: '800',
     color: '#7c9686',
-    marginTop: 2,
+    marginTop: 3,
   },
   qrBox: {
-    padding: 4,
+    padding: 5,
     backgroundColor: '#ffffff',
-    borderRadius: 6,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: '#d4e4da',
   },
   rightCol: {
     flex: 1,
-    gap: 3,
+    gap: 6,
+    justifyContent: 'center',
   },
   idTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 4,
+    flexWrap: 'wrap',
+    gap: 5,
   },
   memberIdText: {
-    fontSize: 10,
+    fontSize: 11.2,
     fontWeight: '800',
     color: '#0c4324',
     letterSpacing: 0.3,
   },
   statusBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: 999,
     borderWidth: 1,
   },
   statusBadgeText: {
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   memberName: {
-    fontSize: 13.5,
+    fontSize: 16.5,
     fontWeight: '900',
     color: '#102a1b',
-    marginTop: 1,
-    marginBottom: 2,
+    lineHeight: 22,
+    marginTop: 2,
+    marginBottom: 3,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 4,
+    gap: 5,
   },
   detailLbl: {
-    fontSize: 9.5,
+    fontSize: 10.8,
     fontWeight: '800',
     color: '#5a7464',
-    width: 48,
+    width: 56,
+    lineHeight: 16,
   },
   detailVal: {
     flex: 1,
-    fontSize: 9.8,
+    fontSize: 11.4,
     fontWeight: '700',
     color: '#1c2d23',
-    lineHeight: 13,
+    lineHeight: 16,
   },
   dateBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: '#eef6f0',
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    marginTop: 4,
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    marginTop: 5,
   },
   dateText: {
     flex: 1,
-    fontSize: 8.8,
+    fontSize: 10,
     fontWeight: '800',
     color: '#0c4324',
+    lineHeight: 14,
   },
   footer: {
     backgroundColor: '#0c4324',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     alignItems: 'center',
   },
   footerText: {
-    fontSize: 8.5,
+    fontSize: 10,
     fontWeight: '700',
     color: '#ffd76a',
     letterSpacing: 0.3,
