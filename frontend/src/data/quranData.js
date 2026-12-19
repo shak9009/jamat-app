@@ -1,4 +1,4 @@
-import { getFileCacheItem, setFileCacheItem } from '../services/fileCacheService';
+import { getFileCacheItem, setFileCacheItem, setOfflineDataItem } from '../services/fileCacheService';
 import {
   DEFAULT_RECITER_ID,
   getSurahAudioUrlForReciter,
@@ -332,7 +332,7 @@ export async function fetchSurahTranslations(surahNumber, editionIds = DEFAULT_T
         const texts = edObj.ayahs.map((a) => a.text || '');
         result[edId] = texts;
         try {
-          await setFileCacheItem(`quran_surah_${surahNumber}_ed_${edId}_v1`, JSON.stringify(texts));
+          await setOfflineDataItem(`quran_surah_${surahNumber}_ed_${edId}_v1`, JSON.stringify(texts));
         } catch (_) {}
       }
     } catch (err) {
@@ -496,7 +496,7 @@ export async function fetchSurahDetails(surahNumber, translationIds = DEFAULT_TR
 
       try {
         baseSurah = await raceFirstFulfilled([fetchPrimary(), fetchFallback()]);
-        setFileCacheItem(cacheKey, JSON.stringify(baseSurah)).catch(() => {});
+        setOfflineDataItem(cacheKey, JSON.stringify(baseSurah)).catch(() => {});
       } catch (err) {
         // Emergency offline fallback from cached Mushaf word pack if available
         try {

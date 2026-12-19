@@ -991,13 +991,16 @@ export default function RukuniyatScreen({ navigation }) {
           },
         };
         setMetaMap(nextMeta);
-        supabase
-          .from('app_settings')
-          .upsert(
-            { id: 'rukuniyat_meta_map', value: nextMeta, updated_at: nowIso },
-            { onConflict: 'id' }
-          )
-          .catch(() => {});
+        (async () => {
+          try {
+            await supabase
+              .from('app_settings')
+              .upsert(
+                { id: 'rukuniyat_meta_map', value: nextMeta, updated_at: nowIso },
+                { onConflict: 'id' }
+              );
+          } catch (_) {}
+        })();
       }
 
       if (insertedRow?.id) {
@@ -1115,13 +1118,16 @@ export default function RukuniyatScreen({ navigation }) {
               };
               setMetaMap(nextMeta);
               if (!doneViaApi) {
-                supabase
-                  .from('app_settings')
-                  .upsert(
-                    { id: 'rukuniyat_meta_map', value: nextMeta, updated_at: nowIso },
-                    { onConflict: 'id' }
-                  )
-                  .catch(() => {});
+                (async () => {
+                  try {
+                    await supabase
+                      .from('app_settings')
+                      .upsert(
+                        { id: 'rukuniyat_meta_map', value: nextMeta, updated_at: nowIso },
+                        { onConflict: 'id' }
+                      );
+                  } catch (_) {}
+                })();
               }
 
               const patchPaid = (r) =>

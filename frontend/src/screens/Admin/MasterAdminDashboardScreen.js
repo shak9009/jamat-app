@@ -16,6 +16,18 @@ import { parseRequestDetails } from '../../utils/requestFormatters';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
 import RamadanTimingsBanner from '../../components/RamadanTimingsBanner';
 import { pickAndUpdateProfileAvatar } from '../../utils/profileImageHelper';
+import { DONATE_COMING_SOON } from '../Donation/DonationScreen';
+
+function isRukuniyatWindowOpen(cfg) {
+  if (!cfg?.enabled) return false;
+  if (!cfg.schedule_enabled) return true;
+  const nowMs = Date.now();
+  const startMs = cfg.start_at ? new Date(cfg.start_at).getTime() : null;
+  const endMs = cfg.end_at ? new Date(cfg.end_at).getTime() : null;
+  if (startMs && nowMs < startMs) return false;
+  if (endMs && nowMs > endMs) return false;
+  return true;
+}
 
 export default function MasterAdminDashboardScreen({ navigation }) {
   const { logout, user, refreshUserProfile } = useAuth();
@@ -42,8 +54,32 @@ export default function MasterAdminDashboardScreen({ navigation }) {
     monthly: [],
     loading: true,
   });
+  const [rukuniyatLive, setRukuniyatLive] = useState(false);
+
+  const fetchRukuniyatLiveFlag = async () => {
+    try {
+      const { data } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_config')
+        .maybeSingle();
+      if (data?.value && typeof data.value === 'object') {
+        setRukuniyatLive(isRukuniyatWindowOpen(data.value));
+        AsyncStorage.setItem('cache_rk_config_badge_v1', JSON.stringify(data.value)).catch(() => {});
+      }
+    } catch (_) {}
+  };
 
   useEffect(() => {
+    AsyncStorage.getItem('cache_rk_config_badge_v1')
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setRukuniyatLive(isRukuniyatWindowOpen(parsed));
+        }
+      })
+      .catch(() => {});
     AsyncStorage.getItem('cache_master_rk_overview_v1')
       .then((raw) => {
         if (!raw) return;
@@ -54,7 +90,25 @@ export default function MasterAdminDashboardScreen({ navigation }) {
       })
       .catch(() => {});
     fetchDashboardData();
-  }, []);
+    fetchRukuniyatLiveFlag();
+
+    const focusUnsub = navigation?.addListener?.('focus', () => {
+      fetchRukuniyatLiveFlag();
+    });
+    const cfgChannel = supabase
+      .channel('master_rk_config_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'app_settings', filter: 'id=eq.rukuniyat_config' },
+        () => fetchRukuniyatLiveFlag()
+      )
+      .subscribe();
+
+    return () => {
+      if (typeof focusUnsub === 'function') focusUnsub();
+      supabase.removeChannel(cfgChannel);
+    };
+  }, [navigation]);
 
   const fetchDashboardData = async () => {
     try {
@@ -361,7 +415,18 @@ export default function MasterAdminDashboardScreen({ navigation }) {
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs' },
     { label: 'Qibla Direction', screen: 'Qibla', icon: 'compass', color: '#0e4d29', description: 'Compass & Bearing to Kaaba' },
     { label: 'Islamic Calendar', screen: 'IslamicCalendar', icon: 'calendar', color: '#145c33', description: 'Ahle Hadees Hijri, Ramadan & Eid' },
-    { label: 'Rukuniyat (Exports)', screen: 'Rukuniyat', icon: 'card', color: '#b45309', description: 'Coming Soon • Excel & PDF Download' },
+    {
+      label: 'Rukuniyat (Exports)',
+      screen: 'Rukuniyat',
+      icon: 'card',
+      color: rukuniyatLive ? '#0e4d29' : '#b45309',
+      description: rukuniyatLive
+        ? 'OPEN • Excel & PDF Download'
+        : 'Coming Soon • Excel & PDF Download',
+      badgeText: rukuniyatLive ? 'LIVE' : 'SOON',
+      badgeBg: rukuniyatLive ? '#dcfce7' : '#fef3c7',
+      badgeColor: rukuniyatLive ? '#166534' : '#92400e',
+    },
     { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Duas with Voice & Tasbih' },
     { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Azan voice & timing alerts' },
@@ -369,7 +434,16 @@ export default function MasterAdminDashboardScreen({ navigation }) {
     { label: 'Manage Events', screen: 'Events', icon: 'calendar', color: '#e67e22', description: 'Add or edit events' },
     { label: 'Manage Ulamas', screen: 'ManageUlamas', icon: 'people', color: '#27ae60', description: 'Add Ulamas & Bayans' },
     { label: 'Manage Q&A', screen: 'AskQuestions', icon: 'chatbubbles', color: '#3498db', description: 'Answer user queries' },
-    { label: 'Manage Donations', screen: 'Donation', icon: 'wallet', color: '#27ae60', description: 'Track & add donations' },
+    {
+      label: 'Manage Donations',
+      screen: 'Donation',
+      icon: 'wallet',
+      color: DONATE_COMING_SOON ? '#b45309' : '#27ae60',
+      description: DONATE_COMING_SOON ? 'Coming Soon (In Future)' : 'Track & add donations',
+      badgeText: DONATE_COMING_SOON ? 'SOON' : null,
+      badgeBg: '#fef3c7',
+      badgeColor: '#92400e',
+    },
     { label: 'Manage Masjids', screen: 'ManageMasjid', icon: 'moon', color: '#1b6b3c', description: 'Add/Edit Masjids' },
     { label: 'Manage Users', screen: 'ManageUsers', icon: 'people-circle', color: '#3498db', description: 'View registered users' },
     { label: 'App Settings', screen: 'Settings', icon: 'settings', color: '#7f8c8d', description: 'Change Logo & Name' },
@@ -562,6 +636,26 @@ export default function MasterAdminDashboardScreen({ navigation }) {
                 <Text style={styles.badgeText}>{stats.unansweredQuestions}</Text>
               </View>
             )}
+            {item.badgeText ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  right: 8,
+                  backgroundColor: item.badgeBg || '#fef3c7',
+                  borderColor: item.badgeColor || '#92400e',
+                  borderWidth: 1,
+                  borderRadius: 6,
+                  paddingHorizontal: 5,
+                  paddingVertical: 1,
+                  zIndex: 2,
+                }}
+              >
+                <Text style={{ fontSize: 8.5, fontWeight: '800', color: item.badgeColor || '#92400e' }}>
+                  {item.badgeText}
+                </Text>
+              </View>
+            ) : null}
             <View style={[styles.actionIconWrap, { backgroundColor: item.color + '20' }]}>
               <Ionicons name={item.icon} size={24} color={item.color} />
             </View>

@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
@@ -14,6 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import styles from '../../styles/HadithBooksScreen.styles';
 import { HADITH_BOOKS } from '../../data/hadithBooks';
+import { HADITH_TOPICS, HADITH_TOPIC_CATEGORIES } from '../../data/hadithTopics';
+import { URDU_FONT_FAMILY } from '../../constants/fonts';
 import HadithBookCover from '../../components/HadithBookCover';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
 import {
@@ -23,7 +26,8 @@ import {
 } from '../../services/hadithService';
 
 export default function HadithBooksScreen({ navigation }) {
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'zaeef' | 'offline'
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'topics' | 'zaeef' | 'offline'
+  const [topicCategory, setTopicCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [offlineManifest, setOfflineManifest] = useState({});
   const [downloadingMap, setDownloadingMap] = useState({}); // { [bookId]: pct }
@@ -105,6 +109,75 @@ export default function HadithBooksScreen({ navigation }) {
       );
     });
   }, [activeTab, searchQuery, offlineManifest]);
+
+  const filteredTopics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const rawQ = searchQuery.trim();
+    return HADITH_TOPICS.filter((t) => {
+      if (topicCategory !== 'all') {
+        const matchesCat = t.category === topicCategory;
+        const matchesUseFor = (t.useFor || []).some((u) => u.toLowerCase() === topicCategory);
+        if (!matchesCat && !matchesUseFor) return false;
+      }
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.urduTitle.includes(rawQ) ||
+        t.unwanHint.toLowerCase().includes(q) ||
+        (t.keywords || []).some((kw) => kw.toLowerCase().includes(q)) ||
+        (t.references || []).some((r) => r.label.toLowerCase().includes(q))
+      );
+    });
+  }, [topicCategory, searchQuery]);
+
+  const renderTopicCard = ({ item }) => (
+    <View style={styles.topicCard}>
+      <View style={styles.topicHeaderRow}>
+        <View style={styles.topicIconWrap}>
+          <Ionicons name={item.icon || 'bookmark-outline'} size={20} color="#0a3d1f" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.topicTitle}>{item.title}</Text>
+          <Text style={styles.topicUrduTitle}>{item.urduTitle}</Text>
+        </View>
+      </View>
+
+      <View style={styles.topicTagRow}>
+        {(item.useFor || []).map((tag) => (
+          <View key={tag} style={styles.topicUseTag}>
+            <Text style={styles.topicUseTagText}>{tag}</Text>
+          </View>
+        ))}
+      </View>
+
+      <Text style={styles.topicUnwanHint}>{item.unwanHint}</Text>
+
+      <View style={styles.topicRefWrap}>
+        {(item.references || []).map((ref, idx) => (
+          <TouchableOpacity
+            key={`${item.id}-${ref.bookId}-${ref.sectionNumber}-${idx}`}
+            style={styles.topicRefChip}
+            activeOpacity={0.78}
+            onPress={() =>
+              navigation.navigate('HadithDetail', {
+                bookId: ref.bookId,
+                initialMode: 'chapters',
+                initialSectionNumber: ref.sectionNumber,
+                initialSearch: ref.search || '',
+                topicTitle: item.title,
+              })
+            }
+          >
+            <Ionicons name="book-outline" size={12} color="#1b6b3c" />
+            <Text style={styles.topicRefChipText} numberOfLines={1}>
+              {ref.label}
+            </Text>
+            <Ionicons name="arrow-forward" size={12} color="#1b6b3c" />
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
 
   const formatBytes = (bytes) => {
     const mb = (Number(bytes) || 0) / (1024 * 1024);
@@ -234,7 +307,11 @@ export default function HadithBooksScreen({ navigation }) {
           <Ionicons name="search" size={18} color="#6b7280" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search book (Bukhari, Muslim, Tirmidhi...)"
+            placeholder={
+              activeTab === 'topics'
+                ? 'Search Khutbah / Dars topic (Namaz, Tawheed, Parents...)'
+                : 'Search book (Bukhari, Muslim, Tirmidhi...)'
+            }
             placeholderTextColor="#9ca3af"
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -253,7 +330,17 @@ export default function HadithBooksScreen({ navigation }) {
             activeOpacity={0.8}
           >
             <Text style={[styles.tabChipText, activeTab === 'all' && styles.tabChipTextActive]}>
-              All Books ({HADITH_BOOKS.length})
+              All ({HADITH_BOOKS.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.tabChip, activeTab === 'topics' && styles.tabChipActive]}
+            onPress={() => setActiveTab('topics')}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.tabChipText, activeTab === 'topics' && styles.tabChipTextActive]}>
+              Topics ({HADITH_TOPICS.length})
             </Text>
           </TouchableOpacity>
 
@@ -263,7 +350,7 @@ export default function HadithBooksScreen({ navigation }) {
             activeOpacity={0.8}
           >
             <Text style={[styles.tabChipText, activeTab === 'zaeef' && styles.tabChipTextActive]}>
-              Zaeef Separated
+              Zaeef
             </Text>
           </TouchableOpacity>
 
@@ -278,6 +365,49 @@ export default function HadithBooksScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
+        {activeTab === 'topics' && (
+          <View>
+            <View style={styles.topicInfoBanner}>
+              <Ionicons name="megaphone-outline" size={19} color="#0a3d1f" />
+              <Text style={styles.topicInfoText}>
+                Khutbah, Dars & Program Unwan — Select a topic and tap any authentic Hadith reference to open it directly.
+              </Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.topicCategoryRow}
+            >
+              {HADITH_TOPIC_CATEGORIES.map((cat) => {
+                const active = topicCategory === cat.id;
+                return (
+                  <TouchableOpacity
+                    key={cat.id}
+                    style={[styles.topicCatChip, active && styles.topicCatChipActive]}
+                    onPress={() => setTopicCategory(cat.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.topicCatChipText, active && styles.topicCatChipTextActive]}>
+                      {cat.label}
+                    </Text>
+                    <Text
+                      style={{
+                        fontFamily: URDU_FONT_FAMILY,
+                        fontSize: 11,
+                        color: active ? '#fef08a' : '#1b6b3c',
+                        writingDirection: 'rtl',
+                        marginLeft: 4,
+                      }}
+                    >
+                      {cat.urdu}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
         {activeTab === 'zaeef' && (
           <View style={styles.zaeefNoticeBanner}>
             <Ionicons name="warning" size={20} color="#b45309" />
@@ -287,23 +417,41 @@ export default function HadithBooksScreen({ navigation }) {
           </View>
         )}
 
-        <FlatList
-          data={filteredBooks}
-          keyExtractor={(item) => item.id}
-          renderItem={renderBookCard}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Ionicons name="book-outline" size={44} color="#9ca3af" />
-              <Text style={styles.emptyText}>
-                {activeTab === 'offline'
-                  ? 'No books downloaded yet. Tap "Download Offline" on any book.'
-                  : 'No Hadith books matched your search.'}
-              </Text>
-            </View>
-          }
-        />
+        {activeTab === 'topics' ? (
+          <FlatList
+            data={filteredTopics}
+            keyExtractor={(item) => item.id}
+            renderItem={renderTopicCard}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Ionicons name="search-outline" size={44} color="#9ca3af" />
+                <Text style={styles.emptyText}>
+                  No Khutbah or Dars topics matched your search.
+                </Text>
+              </View>
+            }
+          />
+        ) : (
+          <FlatList
+            data={filteredBooks}
+            keyExtractor={(item) => item.id}
+            renderItem={renderBookCard}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Ionicons name="book-outline" size={44} color="#9ca3af" />
+                <Text style={styles.emptyText}>
+                  {activeTab === 'offline'
+                    ? 'No books downloaded yet. Tap "Download Offline" on any book.'
+                    : 'No Hadith books matched your search.'}
+                </Text>
+              </View>
+            }
+          />
+        )}
       </View>
 
       <Modal

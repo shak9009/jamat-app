@@ -14,6 +14,18 @@ import RamadanTimingsBanner from '../../components/RamadanTimingsBanner';
 import { getAzanAlertEnabled, getAzanAlertOffset } from '../../services/AzanAlertService';
 import { scheduleAzanNotifications } from '../../services/NotificationService';
 import { openMasjidLocation } from '../../utils/mapLinking';
+import { DONATE_COMING_SOON } from '../Donation/DonationScreen';
+
+function isRukuniyatWindowOpen(cfg) {
+  if (!cfg?.enabled) return false;
+  if (!cfg.schedule_enabled) return true;
+  const nowMs = Date.now();
+  const startMs = cfg.start_at ? new Date(cfg.start_at).getTime() : null;
+  const endMs = cfg.end_at ? new Date(cfg.end_at).getTime() : null;
+  if (startMs && nowMs < startMs) return false;
+  if (endMs && nowMs > endMs) return false;
+  return true;
+}
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -39,6 +51,7 @@ export default function HomeScreen({ navigation }) {
   const [isLoadingRequests, setIsLoadingRequests] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [unreadReplies, setUnreadReplies] = useState(0);
+  const [rukuniyatLive, setRukuniyatLive] = useState(false);
 
   const scrollViewRef = React.useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -234,8 +247,44 @@ export default function HomeScreen({ navigation }) {
       } catch (_) {}
     };
 
+    const fetchRukuniyatLiveFlag = async () => {
+      try {
+        const { data } = await supabase
+          .from('app_settings')
+          .select('value')
+          .eq('id', 'rukuniyat_config')
+          .maybeSingle();
+        if (data?.value && typeof data.value === 'object') {
+          setRukuniyatLive(isRukuniyatWindowOpen(data.value));
+          AsyncStorage.setItem('cache_rk_config_badge_v1', JSON.stringify(data.value)).catch(() => {});
+        }
+      } catch (_) {}
+    };
+
+    AsyncStorage.getItem('cache_rk_config_badge_v1')
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setRukuniyatLive(isRukuniyatWindowOpen(parsed));
+        }
+      })
+      .catch(() => {});
+
     fetchUnreadReplies();
-    const focusUnsub = navigation?.addListener?.('focus', fetchUnreadReplies);
+    fetchRukuniyatLiveFlag();
+    const focusUnsub = navigation?.addListener?.('focus', () => {
+      fetchUnreadReplies();
+      fetchRukuniyatLiveFlag();
+    });
+    const cfgChannel = supabase
+      .channel('home_rk_config_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'app_settings', filter: 'id=eq.rukuniyat_config' },
+        () => fetchRukuniyatLiveFlag()
+      )
+      .subscribe();
     const chatChannel = user?.id
       ? supabase
           .channel(`home_unread_${user.id}`)
@@ -259,6 +308,7 @@ export default function HomeScreen({ navigation }) {
       clearInterval(interval);
       if (typeof focusUnsub === 'function') focusUnsub();
       if (chatChannel) supabase.removeChannel(chatChannel);
+      supabase.removeChannel(cfgChannel);
     };
   }, [user?.id, navigation]);
 
@@ -641,8 +691,8 @@ export default function HomeScreen({ navigation }) {
                 position: 'absolute',
                 top: 6,
                 right: 6,
-                backgroundColor: '#fef3c7',
-                borderColor: '#f59e0b',
+                backgroundColor: rukuniyatLive ? '#dcfce7' : '#fef3c7',
+                borderColor: rukuniyatLive ? '#16a34a' : '#f59e0b',
                 borderWidth: 1,
                 borderRadius: 6,
                 paddingHorizontal: 5,
@@ -650,10 +700,12 @@ export default function HomeScreen({ navigation }) {
                 zIndex: 2,
               }}
             >
-              <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#92400e' }}>SOON</Text>
+              <Text style={{ fontSize: 8.5, fontWeight: '800', color: rukuniyatLive ? '#166534' : '#92400e' }}>
+                {rukuniyatLive ? 'OPEN' : 'SOON'}
+              </Text>
             </View>
-            <View style={[styles.cardIconWrapper, { backgroundColor: '#fffbeb' }]}>
-              <Ionicons name="card" size={32} color="#b45309" />
+            <View style={[styles.cardIconWrapper, { backgroundColor: rukuniyatLive ? '#eef6f0' : '#fffbeb' }]}>
+              <Ionicons name="card" size={32} color={rukuniyatLive ? '#0c4324' : '#b45309'} />
             </View>
             <Text style={styles.cardText}>Rukuniyat</Text>
           </TouchableOpacity>
@@ -708,8 +760,26 @@ export default function HomeScreen({ navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('Donation')} activeOpacity={0.8}>
-            <View style={[styles.cardIconWrapper, { backgroundColor: '#fbeef2' }]}>
-              <Ionicons name="wallet" size={32} color="#e74c3c" />
+            {DONATE_COMING_SOON ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 6,
+                  right: 6,
+                  backgroundColor: '#fef3c7',
+                  borderColor: '#f59e0b',
+                  borderWidth: 1,
+                  borderRadius: 6,
+                  paddingHorizontal: 5,
+                  paddingVertical: 1,
+                  zIndex: 2,
+                }}
+              >
+                <Text style={{ fontSize: 8.5, fontWeight: '800', color: '#92400e' }}>SOON</Text>
+              </View>
+            ) : null}
+            <View style={[styles.cardIconWrapper, { backgroundColor: DONATE_COMING_SOON ? '#fffbeb' : '#fbeef2' }]}>
+              <Ionicons name="wallet" size={32} color={DONATE_COMING_SOON ? '#b45309' : '#e74c3c'} />
             </View>
             <Text style={styles.cardText}>Donate</Text>
           </TouchableOpacity>

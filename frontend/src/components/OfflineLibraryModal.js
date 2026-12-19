@@ -261,7 +261,7 @@ export default function OfflineLibraryModal({
                 Offline Data Library (Quran • Hadees • Dua)
               </Text>
               <Text style={{ color: '#ccebd7', fontSize: 11.5, marginTop: 2 }}>
-                Download complete data once & use permanently without internet
+                Download once — shared permanently offline across all accounts on this device
               </Text>
             </View>
             <TouchableOpacity

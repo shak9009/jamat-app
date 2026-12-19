@@ -43,6 +43,9 @@ const DEFAULT_LANGS = {
 export default function HadithDetailScreen({ route }) {
   const bookId = route?.params?.bookId || 'bukhari';
   const initialMode = route?.params?.initialMode || 'chapters';
+  const initialSectionNumber = route?.params?.initialSectionNumber;
+  const initialSearch = route?.params?.initialSearch || '';
+  const topicTitle = route?.params?.topicTitle || '';
   const bookMeta = getHadithBookById(bookId);
 
   const [viewMode, setViewMode] = useState(
@@ -74,7 +77,7 @@ export default function HadithDetailScreen({ route }) {
     } else {
       loadBookChapters();
     }
-  }, [bookId, initialMode]);
+  }, [bookId, initialMode, initialSectionNumber, initialSearch]);
 
   const loadPreferences = async () => {
     try {
@@ -116,9 +119,16 @@ export default function HadithDetailScreen({ route }) {
     try {
       const list = await fetchHadithBookSections(bookId);
       setSections(list);
+      if (initialSectionNumber !== undefined && initialSectionNumber !== null && initialSectionNumber !== '') {
+        const matched = list.find((s) => String(s.sectionNumber) === String(initialSectionNumber));
+        if (matched) {
+          await openSection(matched, 'all', initialSearch || '');
+          return;
+        }
+      }
       // If book only has 1 section (like 40 Nawawi / Qudsi / Dehlawi), open directly
       if (list.length === 1 && initialMode !== 'zaeef_only') {
-        await openSection(list[0], 'all');
+        await openSection(list[0], 'all', initialSearch || '');
         return;
       }
     } catch (_) {
@@ -560,6 +570,29 @@ export default function HadithDetailScreen({ route }) {
             </View>
           </View>
         </View>
+
+        {!!topicTitle && viewMode !== 'chapters' && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              marginHorizontal: 16,
+              marginTop: 8,
+              backgroundColor: '#fef9ec',
+              borderColor: '#edd79a',
+              borderWidth: 1,
+              borderRadius: 10,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+            }}
+          >
+            <Ionicons name="megaphone-outline" size={14} color="#8f680d" />
+            <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: '#6b4e09' }} numberOfLines={1}>
+              Topic / Unwan: {topicTitle}
+            </Text>
+          </View>
+        )}
 
         {/* Search / Jump by Hadith Number Reference */}
         <View style={styles.searchWrap}>

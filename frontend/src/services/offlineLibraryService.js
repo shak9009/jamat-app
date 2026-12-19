@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { cleanAyahText, SURAHS_LIST } from '../data/quranData';
 import { DUAS_LIST } from '../data/duaData';
@@ -15,6 +16,9 @@ const OFFLINE_LIB_ROOT = FileSystem?.documentDirectory
   ? `${FileSystem.documentDirectory}jamat_offline/`
   : null;
 const MANIFEST_PATH = OFFLINE_LIB_ROOT ? `${OFFLINE_LIB_ROOT}library_manifest.json` : null;
+// Shared device-wide AsyncStorage mirror so ALL accounts logged in on this phone see offline packs immediately.
+// Intentionally NOT prefixed with quran_* heavy cache prefixes and NEVER removed on logout.
+const SHARED_MANIFEST_STORAGE_KEY = 'shared_offline_library_manifest_v1';
 const DUA_AUDIO_DIR = OFFLINE_LIB_ROOT ? `${OFFLINE_LIB_ROOT}dua_audio/` : null;
 
 async function ensureDir(dirUri) {
@@ -60,23 +64,66 @@ export async function resolveDuaAudioUri(audioUrl) {
 }
 
 export async function getOfflineLibraryManifest() {
-  if (!MANIFEST_PATH) return {};
-  try {
-    const info = await FileSystem.getInfoAsync(MANIFEST_PATH);
-    if (!info.exists) return {};
-    const raw = await FileSystem.readAsStringAsync(MANIFEST_PATH);
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (_) {
-    return {};
+  let diskManifest = {};
+  let sharedManifest = {};
+
+  if (MANIFEST_PATH) {
+    try {
+      const info = await FileSystem.getInfoAsync(MANIFEST_PATH);
+      if (info.exists) {
+        const raw = await FileSystem.readAsStringAsync(MANIFEST_PATH);
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') diskManifest = parsed;
+      }
+    } catch (_) {}
   }
+
+  try {
+    const rawShared = await AsyncStorage.getItem(SHARED_MANIFEST_STORAGE_KEY);
+    if (rawShared) {
+      const parsed = JSON.parse(rawShared);
+      if (parsed && typeof parsed === 'object') sharedManifest = parsed;
+    }
+  } catch (_) {}
+
+  const merged = { ...sharedManifest, ...diskManifest };
+
+  // Self-heal: if permanent Quran files exist on disk (downloaded under another account on this phone),
+  // restore quranText downloaded flag automatically so no account ever needs to re-download.
+  if (!merged.quranText?.downloaded && OFFLINE_LIB_ROOT) {
+    try {
+      const [s1, s114] = await Promise.all([
+        FileSystem.getInfoAsync(`${OFFLINE_LIB_ROOT}quran_surah_1_v3.txt`),
+        FileSystem.getInfoAsync(`${OFFLINE_LIB_ROOT}quran_surah_114_v3.txt`),
+      ]);
+      if (s1.exists && s114.exists) {
+        merged.quranText = {
+          downloaded: true,
+          surahsCount: 114,
+          editionsCount: 5,
+          sizeBytes: merged.quranText?.sizeBytes || 0,
+          downloadedAt: new Date().toISOString(),
+        };
+        saveOfflineLibraryManifest(merged).catch(() => {});
+      }
+    } catch (_) {}
+  } else if (merged.quranText?.downloaded && !diskManifest.quranText?.downloaded) {
+    // Sync recovered AsyncStorage mirror back to disk manifest
+    saveOfflineLibraryManifest(merged).catch(() => {});
+  }
+
+  return merged;
 }
 
 async function saveOfflineLibraryManifest(manifest) {
+  const safe = manifest || {};
+  try {
+    await AsyncStorage.setItem(SHARED_MANIFEST_STORAGE_KEY, JSON.stringify(safe));
+  } catch (_) {}
   if (!MANIFEST_PATH) return;
   try {
     await ensureDir(OFFLINE_LIB_ROOT);
-    await FileSystem.writeAsStringAsync(MANIFEST_PATH, JSON.stringify(manifest || {}));
+    await FileSystem.writeAsStringAsync(MANIFEST_PATH, JSON.stringify(safe));
   } catch (_) {}
 }
 

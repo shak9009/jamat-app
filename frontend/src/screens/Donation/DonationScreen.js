@@ -6,8 +6,115 @@ import { useAuth } from '../../context/AuthContext';
 import QRCode from 'react-native-qrcode-svg';
 import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
+import { Ionicons } from '@expo/vector-icons';
+import { URDU_FONT_FAMILY } from '../../constants/fonts';
+
+// Keep Donate implementation preserved; flip to false when ready to re-enable.
+export const DONATE_COMING_SOON = true;
 
 export default function DonationScreen() {
+  if (DONATE_COMING_SOON) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: '#f4f8f5',
+          justifyContent: 'center',
+          alignItems: 'center',
+          paddingHorizontal: 22,
+        }}
+      >
+        <View
+          style={{
+            width: '100%',
+            maxWidth: 380,
+            backgroundColor: '#ffffff',
+            borderRadius: 22,
+            paddingVertical: 30,
+            paddingHorizontal: 22,
+            alignItems: 'center',
+            borderWidth: 1.5,
+            borderColor: '#edd79a',
+            shadowColor: '#0a3d1f',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.1,
+            shadowRadius: 12,
+            elevation: 4,
+          }}
+        >
+          <View
+            style={{
+              width: 72,
+              height: 72,
+              borderRadius: 36,
+              backgroundColor: '#fef3c7',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 14,
+              borderWidth: 1.5,
+              borderColor: '#f59e0b',
+            }}
+          >
+            <Ionicons name="wallet-outline" size={32} color="#b45309" />
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              backgroundColor: '#fef3c7',
+              borderColor: '#f59e0b',
+              borderWidth: 1,
+              borderRadius: 999,
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+              marginBottom: 12,
+            }}
+          >
+            <Ionicons name="time-outline" size={14} color="#92400e" />
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400e', letterSpacing: 0.5 }}>
+              COMING SOON • IN FUTURE
+            </Text>
+          </View>
+
+          <Text style={{ fontSize: 22, fontWeight: '800', color: '#0e4d29', textAlign: 'center' }}>
+            Donate
+          </Text>
+          <Text
+            style={{
+              fontFamily: URDU_FONT_FAMILY,
+              fontSize: 21,
+              color: '#8f680d',
+              fontWeight: 'normal',
+              writingDirection: 'rtl',
+              includeFontPadding: true,
+              marginTop: 4,
+              textAlign: 'center',
+            }}
+            allowFontScaling={false}
+          >
+            عطیات کی سہولت مستقبل میں جلد آرہی ہے
+          </Text>
+          <Text
+            style={{
+              fontSize: 13.5,
+              color: '#475569',
+              textAlign: 'center',
+              marginTop: 12,
+              lineHeight: 20,
+            }}
+          >
+            Online donations are currently disabled and will be enabled in a future update, InshaAllah.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+  return <DonationScreenActive />;
+}
+
+function DonationScreenActive() {
   const { user, role } = useAuth();
   const isAdmin = role === 'master_admin';
   

@@ -58,6 +58,7 @@ import {
 import QuranSettingsModal from '../../components/QuranSettingsModal';
 import HifzMistakesModal from '../../components/HifzMistakesModal';
 import OfflineLibraryModal from '../../components/OfflineLibraryModal';
+import { getOfflineLibraryStatus } from '../../services/offlineLibraryService';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import CustomSlider from '../../components/CustomSlider';
 
@@ -303,6 +304,22 @@ function QuranScreenComponent({ navigation }) {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
+  const [quranOfflineReady, setQuranOfflineReady] = useState(false);
+
+  const refreshOfflineReady = useCallback(async () => {
+    try {
+      const st = await getOfflineLibraryStatus();
+      setQuranOfflineReady(Boolean(st?.quranText?.downloaded));
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    refreshOfflineReady();
+    const unsub = navigation?.addListener?.('focus', refreshOfflineReady);
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [navigation, refreshOfflineReady]);
 
   // Slider State (Daily rotating Ayahs + Meanings)
   const [slides, setSlides] = useState(() => getDailyQuranSlides());
@@ -883,26 +900,36 @@ function QuranScreenComponent({ navigation }) {
           {
             marginTop: 8,
             paddingVertical: 9,
-            backgroundColor: '#f7fbf8',
-            borderColor: '#c9e2d2',
+            backgroundColor: quranOfflineReady ? '#eefaf1' : '#f7fbf8',
+            borderColor: quranOfflineReady ? '#86efac' : '#c9e2d2',
           },
         ]}
         onPress={() => setShowOfflineModal(true)}
         activeOpacity={0.8}
       >
-        <View style={styles.lastReadIconCircle}>
-          <Ionicons name="cloud-download-outline" size={15} color="#1b6b3c" />
+        <View style={[styles.lastReadIconCircle, quranOfflineReady && { backgroundColor: '#dcfce7' }]}>
+          <Ionicons
+            name={quranOfflineReady ? 'checkmark-circle' : 'cloud-download-outline'}
+            size={15}
+            color={quranOfflineReady ? '#166534' : '#1b6b3c'}
+          />
         </View>
         <View style={{ flex: 1, marginLeft: 10 }}>
-          <Text style={[styles.lastReadText, { fontSize: 12.5 }]} numberOfLines={1}>
-            Download Offline Full Data (Quran • Hadees • Dua)
+          <Text
+            style={[styles.lastReadText, { fontSize: 12.5, color: quranOfflineReady ? '#166534' : '#0a3d1f' }]}
+            numberOfLines={1}
+          >
+            {quranOfflineReady
+              ? 'Quran Offline Ready (Shared on Device)'
+              : 'Download Offline Full Data (Quran • Hadees • Dua)'}
           </Text>
           <Text style={[styles.lastReadLabel, { marginTop: 1 }]} numberOfLines={1}>
-            {/* Original: 114 Surahs • 604 Mushaf Pages • 10 Hadith Kutub • Dua Audio */}
-            114 Surahs • 10 Hadith Kutub • Dua Audio
+            {quranOfflineReady
+              ? '114 Surahs saved • Available on all accounts on this phone'
+              : 'Download once • Shared across all accounts on this phone'}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color="#1b6b3c" />
+        <Ionicons name="chevron-forward" size={18} color={quranOfflineReady ? '#166534' : '#1b6b3c'} />
       </TouchableOpacity>
 
       {/* Noorani Qaida & Aasan Tajweed Quick Access */}
@@ -1203,8 +1230,14 @@ function QuranScreenComponent({ navigation }) {
 
       <OfflineLibraryModal
         visible={showOfflineModal}
-        onClose={() => setShowOfflineModal(false)}
+        onClose={() => {
+          setShowOfflineModal(false);
+          refreshOfflineReady();
+        }}
         selectedTafseerId={tafseerEdition}
+        onStatusUpdated={(st) => {
+          setQuranOfflineReady(Boolean(st?.quranText?.downloaded));
+        }}
       />
     </View>
   );
