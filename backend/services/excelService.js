@@ -322,7 +322,7 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
   const ROWS_PER_PAGE = 60;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'JamaitApp';
-  workbook.lastModifiedBy = 'Shahar Jamaat-e-Ahle Hadees, Kurnool';
+  workbook.lastModifiedBy = 'Shahri Jamiyat Ahl E Hadees Kurnool';
   workbook.created = new Date();
   workbook.modified = new Date();
 
@@ -357,23 +357,34 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     path.resolve(process.cwd(), 'frontend/assets'),
   ];
 
+  // Prefer compact 12 KB jamat_logo_card.jpg (exact Shahri Jamiyat Ahl E Hadees Kurnool logo!)
   let logo1Path = null;
   let logo2Path = null;
+  let logoExt = 'jpeg';
   for (const dir of possibleAssetsDirs) {
+    const exactJpg = path.join(dir, 'jamat_logo_card.jpg');
     const compact = path.join(dir, 'logo.png');
-    const l1 = path.join(dir, 'Logo_Ahle_Hadith.png');
     const l2 = path.join(dir, 'JamatLogo.png');
-    if (!logo1Path && fs.existsSync(compact)) logo1Path = compact;
-    else if (!logo1Path && fs.existsSync(l1)) logo1Path = l1;
-    if (!logo2Path && fs.existsSync(compact)) logo2Path = compact;
-    else if (!logo2Path && fs.existsSync(l2)) logo2Path = l2;
+    if (!logo1Path && fs.existsSync(exactJpg)) {
+      logo1Path = exactJpg;
+      logo2Path = exactJpg;
+      logoExt = 'jpeg';
+      break;
+    }
+    if (!logo1Path && fs.existsSync(compact)) {
+      logo1Path = compact;
+      logo2Path = compact;
+      logoExt = 'png';
+    } else if (!logo1Path && fs.existsSync(l2)) {
+      logo1Path = l2;
+      logo2Path = l2;
+      logoExt = 'png';
+    }
   }
-  if (!logo1Path && logo2Path) logo1Path = logo2Path;
-  if (!logo2Path && logo1Path) logo2Path = logo1Path;
 
   if (logo1Path && fs.existsSync(logo1Path)) {
     try {
-      const logo1Id = workbook.addImage({ filename: logo1Path, extension: 'png' });
+      const logo1Id = workbook.addImage({ filename: logo1Path, extension: logoExt });
       worksheet.addImage(logo1Id, {
         tl: { col: 0.05, row: 0.3 },
         ext: { width: 42, height: 42 },
@@ -386,7 +397,7 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
 
   if (logo2Path && fs.existsSync(logo2Path)) {
     try {
-      const logo2Id = workbook.addImage({ filename: logo2Path, extension: 'png' });
+      const logo2Id = workbook.addImage({ filename: logo2Path, extension: logoExt });
       worksheet.addImage(logo2Id, {
         tl: { col: 7.25, row: 0.3 },
         ext: { width: 42, height: 42 },
@@ -407,7 +418,7 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
 
   worksheet.mergeCells('B2:G2');
   const titleCell = worksheet.getCell('B2');
-  titleCell.value = 'SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL';
+  titleCell.value = 'SHAHRI JAMIYAT AHL E HADEES KURNOOL';
   titleCell.font = { name: 'Calibri', size: 13.5, bold: true, color: { argb: 'FF0C4324' } };
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
@@ -469,11 +480,11 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     row.height = 11.4; // 60 * 11.4 = 684pt -> exact fit on A4 Portrait!
 
     const bgColor = index % 2 === 0 ? 'FFFFFFFF' : 'FFF4F9F5';
-    const rawAadhaar = String(rec?.aadhaar || '').replace(/\D/g, '');
+    const rawAadhaar = String(rec?.aadhaar || '').replace(/\D/g, '').slice(0, 12);
     const aadhaarFormatted =
-      rawAadhaar.length === 12
-        ? `${rawAadhaar.slice(0, 4)} ${rawAadhaar.slice(4, 8)} ${rawAadhaar.slice(8, 12)}`
-        : String(rec?.aadhaar || '-');
+      rawAadhaar.length >= 4
+        ? `XXXX XXXX ${rawAadhaar.slice(-4)}`
+        : 'XXXX XXXX XXXX';
 
     const door = String(rec?.door_no || '').trim();
     const area = String(rec?.area || '').trim();
@@ -481,7 +492,7 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
 
     const rawPayStatus = String(rec?.payment_status || '').toLowerCase();
     const isRowPaid = rawPayStatus === 'paid' || rawPayStatus === 'completed';
-    const payStatus = isRowPaid ? 'COMPLETE' : 'PENDING';
+    const payStatus = isRowPaid ? 'PAID' : 'PENDING';
     const payAmt = Number(rec?.payment_amount) || 0;
     const payDisplay = payAmt > 0 ? `${payStatus} Rs.${payAmt}` : payStatus;
 
@@ -569,7 +580,7 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     };
   }
   const sumCell = worksheet.getCell(`A${summaryRowNum}`);
-  sumCell.value = `Total Exported: ${records.length.toLocaleString('en-IN')}${totalTxt}  •  60 Members Per Page  •  Shahar Jamaat-e-Ahle Hadees, Kurnool`;
+  sumCell.value = `Total Exported: ${records.length.toLocaleString('en-IN')}${totalTxt}  •  60 Members Per Page  •  Shahri Jamiyat Ahl E Hadees Kurnool`;
   sumCell.font = { name: 'Calibri', size: 7.5, bold: true, color: { argb: 'FF0C4324' } };
   sumCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
 

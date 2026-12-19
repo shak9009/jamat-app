@@ -1,251 +1,181 @@
 const express = require('express');
-const crypto = require('crypto');
 const { supabase } = require('../config/supabaseClient');
 const { verifyToken, requireAuth } = require('../middleware/authMiddleware');
 
+const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/;
+const AADHAAR_RE = /^\d{12}$/;
+
 /**
- * Payment Gateway routes (Razorpay-compatible) for Rukuniyat Membership.
- * Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in backend/.env / Render env vars
- * to activate automated live bank-verified checkout.
+ * Rukuniyat offline fee collection & edit routes.
+ * Online payment gateways are disabled per Jamat workflow:
+ *   1. Musalli registers under their Masjid (starts PENDING).
+ *   2. Masjid Admin (for their own assigned masjid) or Master Admin collects
+ *      offline cash and calls POST /api/payments/rukuniyat/mark-paid.
+ *   3. Only then does the member's Identity Card flip from PENDING to PAID.
  */
 module.exports = function () {
   const router = express.Router();
 
-  const getKeys = () => ({
-    keyId: String(process.env.RAZORPAY_KEY_ID || '').trim(),
-    keySecret: String(process.env.RAZORPAY_KEY_SECRET || '').trim(),
-  });
-
-  // Public status check so the app knows whether live Razorpay Gateway is active
+  // Offline-only config response (kept for backward compatibility with older app bundles)
   router.get('/config', async (_req, res) => {
-    const { keyId, keySecret } = getKeys();
     return res.json({
       success: true,
-      gateway: keyId && keySecret ? 'razorpay' : 'upi_manual',
-      configured: Boolean(keyId && keySecret),
-      keyId: keyId || null,
+      gateway: 'offline_masjid',
+      offlineOnly: true,
+      configured: false,
+      keyId: null,
     });
   });
 
-  // Create Razorpay order for Rukuniyat fee
-  router.post('/rukuniyat/create-order', verifyToken, requireAuth, async (req, res) => {
+  // Masjid Admin (own assigned masjid only) or Master Admin marks offline cash payment PAID
+  router.post('/rukuniyat/mark-paid', verifyToken, requireAuth, async (req, res) => {
     try {
-      const { keyId, keySecret } = getKeys();
-      if (!keyId || !keySecret) {
-        return res.status(503).json({
-          success: false,
-          error: 'Live payment gateway keys are not configured yet on the server.',
-          gateway: 'upi_manual',
-        });
-      }
-
-      // Check duplicate registration for this user first
-      const { data: existing } = await supabase
-        .from('rukuniyat_applications')
-        .select('id')
-        .eq('user_id', req.user.id)
-        .limit(1);
-      if (existing && existing.length > 0) {
-        return res.status(409).json({
-          success: false,
-          error: 'You have already completed your Rukuniyat registration.',
-        });
-      }
-
-      // Read authoritative fee set by Master Admin (strictly paid, minimum Rs.1)
-      const { data: cfgRow } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('id', 'rukuniyat_config')
-        .maybeSingle();
-      const feeInr = Math.max(1, Number(cfgRow?.value?.fee) || 100);
-      const amountPaise = Math.round(feeInr * 100);
-
-      const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          receipt: `rkn_${String(req.user.id).slice(0, 8)}_${Date.now()}`,
-          notes: {
-            purpose: 'Rukuniyat Membership',
-            user_id: String(req.user.id),
-          },
-        }),
-      });
-      const order = await rzpRes.json();
-      if (!rzpRes.ok || !order?.id) {
-        return res.status(502).json({
-          success: false,
-          error: order?.error?.description || 'Failed to create payment order.',
-        });
-      }
-
-      return res.json({
-        success: true,
-        keyId,
-        orderId: order.id,
-        amount: order.amount,
-        amountInr: feeInr,
-        currency: order.currency || 'INR',
-      });
-    } catch (err) {
-      console.error('Create payment order error:', err);
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Verify Razorpay signature and mark Rukuniyat record PAID & APPROVED
-  router.post('/rukuniyat/verify', verifyToken, requireAuth, async (req, res) => {
-    try {
-      const { keySecret } = getKeys();
-      const {
-        razorpay_order_id,
-        razorpay_payment_id,
-        razorpay_signature,
-        application_id,
-      } = req.body || {};
-
-      if (!keySecret) {
-        return res.status(503).json({
-          success: false,
-          error: 'Payment gateway secret is not configured on the server.',
-        });
-      }
-      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-        return res.status(400).json({
-          success: false,
-          error: 'Missing payment verification fields.',
-        });
-      }
-
-      const expected = crypto
-        .createHmac('sha256', keySecret)
-        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-        .digest('hex');
-
-      if (expected !== razorpay_signature) {
-        return res.status(400).json({
-          success: false,
-          error: 'Invalid payment signature.',
-        });
-      }
-
-      if (application_id) {
-        await supabase
-          .from('rukuniyat_applications')
-          .update({
-            payment_status: 'paid',
-            payment_ref: razorpay_payment_id,
-            status: 'approved',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', application_id)
-          .eq('user_id', req.user.id);
-      }
-
-      return res.json({
-        success: true,
-        verified: true,
-        paymentId: razorpay_payment_id,
-        paymentStatus: 'paid',
-        status: 'approved',
-      });
-    } catch (err) {
-      console.error('Verify payment error:', err);
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Complete payment on an existing PENDING Rukuniyat application -> unlocks APPROVED
-  router.post('/rukuniyat/complete-pending', verifyToken, requireAuth, async (req, res) => {
-    try {
-      const { application_id, payment_ref } = req.body || {};
-      const cleanRef = String(payment_ref || '').trim();
+      const { application_id } = req.body || {};
       if (!application_id) {
         return res.status(400).json({ success: false, error: 'application_id is required.' });
       }
-      if (cleanRef.length < 6) {
-        return res.status(400).json({
+
+      const { data: actor, error: actorErr } = await supabase
+        .from('users')
+        .select('id, role, assigned_masjid_id')
+        .eq('id', req.user.id)
+        .maybeSingle();
+      if (actorErr || !actor) {
+        return res.status(403).json({ success: false, error: 'User profile not found.' });
+      }
+
+      const actorRole = String(actor.role || '').toLowerCase();
+      if (actorRole !== 'master_admin' && actorRole !== 'admin') {
+        return res.status(403).json({
           success: false,
-          error: 'Valid Transaction / UTR Reference ID (min 6 chars) is required before approval.',
+          error: 'Only Masjid Admin or Master Admin can mark offline payment as PAID.',
         });
       }
 
-      // Verify ownership
       const { data: existing, error: fetchErr } = await supabase
         .from('rukuniyat_applications')
         .select('*')
         .eq('id', application_id)
-        .eq('user_id', req.user.id)
         .maybeSingle();
-
       if (fetchErr || !existing) {
         return res.status(404).json({ success: false, error: 'Application not found.' });
       }
 
-      // Read authoritative fee set by Master Admin
+      // Check masjid ownership for regular Masjid Admin (also check fallback meta map!)
+      let rowMasjidId = existing.masjid_id || null;
+      if (!rowMasjidId) {
+        const { data: metaRow } = await supabase
+          .from('app_settings')
+          .select('value')
+          .eq('id', 'rukuniyat_meta_map')
+          .maybeSingle();
+        rowMasjidId = metaRow?.value?.[application_id]?.masjid_id || null;
+      }
+
+      if (actorRole === 'admin') {
+        if (!actor.assigned_masjid_id || String(actor.assigned_masjid_id) !== String(rowMasjidId || '')) {
+          return res.status(403).json({
+            success: false,
+            error: 'You can mark PAID only for Musallis of your own assigned Masjid.',
+          });
+        }
+      }
+
       const { data: cfgRow } = await supabase
         .from('app_settings')
         .select('value')
         .eq('id', 'rukuniyat_config')
         .maybeSingle();
       const feeInr = Math.max(1, Number(cfgRow?.value?.fee) || 100);
+      const nowIso = new Date().toISOString();
 
-      const { data: updated, error: updErr } = await supabase
+      let { data: updated, error: updErr } = await supabase
         .from('rukuniyat_applications')
         .update({
           payment_status: 'paid',
-          payment_amount: feeInr,
-          payment_ref: cleanRef,
+          payment_amount: existing.payment_amount || feeInr,
+          payment_ref: 'OFFLINE_CASH_ADMIN',
           status: 'approved',
-          updated_at: new Date().toISOString(),
+          paid_by: actor.id,
+          paid_at: nowIso,
+          updated_at: nowIso,
         })
         .eq('id', application_id)
-        .eq('user_id', req.user.id)
         .select()
         .single();
 
       if (updErr) {
         const msg = String(updErr.message || '').toLowerCase();
         if (updErr.code === 'PGRST204' || updErr.code === '42703' || msg.includes('column')) {
-          const { data: fallbackUpdated, error: fbErr } = await supabase
+          const retry = await supabase
             .from('rukuniyat_applications')
-            .update({ status: 'approved', updated_at: new Date().toISOString() })
+            .update({ status: 'approved', updated_at: nowIso })
             .eq('id', application_id)
-            .eq('user_id', req.user.id)
             .select()
             .single();
-          if (fbErr) throw fbErr;
-          return res.json({
-            success: true,
-            record: {
-              ...fallbackUpdated,
-              payment_status: 'paid',
-              payment_amount: feeInr,
-              payment_ref: cleanRef,
-            },
-          });
+          if (retry.error) throw retry.error;
+          updated = retry.data;
+        } else {
+          throw updErr;
         }
-        throw updErr;
       }
 
-      return res.json({ success: true, record: updated });
+      // Mirror paid status in rukuniyat_meta_map for fallback compatibility before v5 SQL
+      try {
+        const { data: metaRow } = await supabase
+          .from('app_settings')
+          .select('value')
+          .eq('id', 'rukuniyat_meta_map')
+          .maybeSingle();
+        const metaMap =
+          metaRow?.value && typeof metaRow.value === 'object' ? { ...metaRow.value } : {};
+        metaMap[application_id] = {
+          ...(metaMap[application_id] || {}),
+          payment_status: 'paid',
+          payment_amount: existing.payment_amount || feeInr,
+          payment_ref: 'OFFLINE_CASH_ADMIN',
+          paid_by: actor.id,
+          paid_at: nowIso,
+        };
+        await supabase.from('app_settings').upsert(
+          { id: 'rukuniyat_meta_map', value: metaMap, updated_at: nowIso },
+          { onConflict: 'id' }
+        );
+      } catch (_) {}
+
+      return res.json({
+        success: true,
+        record: {
+          ...existing,
+          ...(updated || {}),
+          payment_status: 'paid',
+          payment_amount: existing.payment_amount || feeInr,
+          payment_ref: 'OFFLINE_CASH_ADMIN',
+          status: 'approved',
+          paid_by: actor.id,
+          paid_at: nowIso,
+        },
+      });
     } catch (err) {
-      console.error('Complete pending payment error:', err);
+      console.error('Mark paid error:', err);
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // Allow user to edit ONLY Name, Phone, Aadhaar, Door No., Area, Photo when Master Admin enabled edit
+  // Allow user to edit ONLY Name, Indian Phone, 12-digit Aadhaar, Door No., Area, Masjid, Photo when Master Admin enabled edit
   router.put('/rukuniyat/edit-own', verifyToken, requireAuth, async (req, res) => {
     try {
-      const { application_id, name, phone, aadhaar, door_no, area, photo_url } = req.body || {};
+      const {
+        application_id,
+        name,
+        phone,
+        aadhaar,
+        door_no,
+        area,
+        photo_url,
+        masjid_id,
+        masjid_name,
+      } = req.body || {};
       if (!application_id) {
         return res.status(400).json({ success: false, error: 'application_id is required.' });
       }
@@ -279,7 +209,10 @@ module.exports = function () {
       }
 
       const cleanName = String(name || '').trim();
-      const cleanPhone = String(phone || '').replace(/\D/g, '');
+      let cleanPhone = String(phone || '').replace(/\D/g, '');
+      if (cleanPhone.length > 10 && cleanPhone.startsWith('91')) {
+        cleanPhone = cleanPhone.slice(2);
+      }
       const cleanAadhaar = String(aadhaar || '').replace(/\D/g, '');
       const cleanDoor = String(door_no || '').trim();
       const cleanArea = String(area || '').trim();
@@ -287,11 +220,17 @@ module.exports = function () {
       if (cleanName.length < 2) {
         return res.status(400).json({ success: false, error: 'Valid full name is required.' });
       }
-      if (cleanPhone.length !== 10) {
-        return res.status(400).json({ success: false, error: 'Enter a 10-digit mobile number.' });
+      if (!INDIAN_MOBILE_RE.test(cleanPhone)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.',
+        });
       }
-      if (cleanAadhaar.length !== 12) {
-        return res.status(400).json({ success: false, error: 'Enter a 12-digit Aadhaar number.' });
+      if (!AADHAAR_RE.test(cleanAadhaar)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Aadhaar number must be exactly 12 digits.',
+        });
       }
       if (!cleanDoor || !cleanArea) {
         return res.status(400).json({ success: false, error: 'Door No. and Area are required.' });
@@ -310,6 +249,8 @@ module.exports = function () {
       if (photo_url !== undefined && photo_url !== null) {
         updatePayload.photo_url = photo_url;
       }
+      if (masjid_id) updatePayload.masjid_id = masjid_id;
+      if (masjid_name) updatePayload.masjid_name = masjid_name;
 
       let { data: updated, error: updErr } = await supabase
         .from('rukuniyat_applications')

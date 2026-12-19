@@ -18,12 +18,12 @@ import { exportRukuniyatIdCardPdf } from '../services/rukuniyatExportService';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-function formatAadhaarGrouped(raw) {
+function maskAadhaar(raw) {
   const digits = String(raw || '').replace(/\D/g, '').slice(0, 12);
-  if (digits.length === 12) {
-    return `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8, 12)}`;
+  if (digits.length >= 4) {
+    return `XXXX XXXX ${digits.slice(-4)}`;
   }
-  return String(raw || '-');
+  return 'XXXX XXXX XXXX';
 }
 
 function formatDateTime(iso) {
@@ -45,11 +45,11 @@ function getMemberCode(record) {
   return `RKN-${String(record?.phone || 'MEMBER').slice(-6)}`;
 }
 
-function getStatusColors(status, isPaid) {
-  const s = isPaid ? 'approved' : String(status || 'pending').toLowerCase();
-  if (s === 'approved' || s === 'verified') {
-    return { label: 'APPROVED', bg: '#dcfce7', text: '#166534', border: '#86efac' };
+function getStatusColors(isPaid, status) {
+  if (isPaid) {
+    return { label: 'PAID', bg: '#dcfce7', text: '#166534', border: '#86efac' };
   }
+  const s = String(status || 'pending').toLowerCase();
   if (s === 'rejected') {
     return { label: 'REJECTED', bg: '#fee2e2', text: '#991b1b', border: '#fca5a5' };
   }
@@ -78,12 +78,13 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
   const payRaw = String(record.payment_status || '').toLowerCase();
   const isPaid = payRaw === 'paid' || payRaw === 'completed';
   const payAmount = Number(record.payment_amount) || 0;
-  const badge = getStatusColors(record.status, isPaid);
+  const badge = getStatusColors(isPaid, record.status);
   const memberCode = getMemberCode(record);
   const combinedAddr = [record.door_no ? `D.No ${record.door_no}` : '', record.area || '']
     .filter(Boolean)
     .join(', ');
-  const qrPayload = `SJAH-KRNL|${memberCode}|${record.name || ''}|${record.phone || ''}`;
+  const masjidLabel = String(record.masjid_name || '-').trim() || '-';
+  const qrPayload = `SJAH-KRNL|${memberCode}|${record.name || ''}|${record.phone || ''}|${masjidLabel}`;
 
   // Wide landscape proportion: always wide enough so names & details never wrap awkwardly
   const resolvedWidth = cardWidth || Math.max(410, SCREEN_WIDTH - 24);
@@ -100,9 +101,9 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
           />
         </View>
         <View style={styles.headerTextCol}>
-          <Text style={styles.orgTitle}>SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL</Text>
+          <Text style={styles.orgTitle}>SHAHRI JAMIYAT AHL E HADEES KURNOOL</Text>
           <Text style={[styles.orgUrdu, urduStyle]} allowFontScaling={false}>
-            شہر جمعیت اہل حدیث کرنول — رکنیت شناختی کارڈ
+            شہری جمعیت اہلِ حدیث کرنول — رکنیت شناختی کارڈ
           </Text>
         </View>
         <View style={styles.cardTypePill}>
@@ -143,14 +144,21 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
           <Text style={styles.memberIdText}>{memberCode}</Text>
           <Text style={styles.memberName}>{record.name || 'Member'}</Text>
 
+          <View style={styles.metaFullRow}>
+            <Text style={styles.fieldLabel}>MASJID</Text>
+            <Text style={[styles.fieldValue, { color: '#0c4324' }]} numberOfLines={1}>
+              {masjidLabel}
+            </Text>
+          </View>
+
           <View style={styles.metaGridRow}>
             <View style={styles.metaCell}>
               <Text style={styles.fieldLabel}>MOBILE</Text>
               <Text style={styles.fieldValue}>{record.phone || '-'}</Text>
             </View>
             <View style={styles.metaCell}>
-              <Text style={styles.fieldLabel}>AADHAAR</Text>
-              <Text style={styles.fieldValue}>{formatAadhaarGrouped(record.aadhaar)}</Text>
+              <Text style={styles.fieldLabel}>AADHAAR (MASKED)</Text>
+              <Text style={styles.fieldValue}>{maskAadhaar(record.aadhaar)}</Text>
             </View>
           </View>
 
@@ -170,8 +178,8 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
               >
                 {isPaid
                   ? payAmount > 0
-                    ? `COMPLETE (₹${payAmount})`
-                    : 'COMPLETE'
+                    ? `PAID (₹${payAmount})`
+                    : 'PAID'
                   : payAmount > 0
                     ? `PENDING (₹${payAmount})`
                     : 'PENDING'}
@@ -197,7 +205,7 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
       {/* Slim Official Footer Strip */}
       <View style={styles.footer}>
         <Text style={styles.footerText}>
-          Official Digital Rukuniyat Card • Shahar Jamaat-e-Ahle Hadees, Kurnool, A.P.
+          Official Digital Rukuniyat Card • Shahri Jamiyat Ahl E Hadees Kurnool, A.P.
         </Text>
       </View>
     </View>
@@ -224,8 +232,8 @@ export default function RukuniyatIdCardModal({
         type: 'success',
         text1: 'ID Card Downloaded!',
         text2: res.hasPhoto
-          ? `${res.fileName} (with Photo & QR Code).`
-          : `${res.fileName} (with QR Code).`,
+          ? `${res.fileName} (Logo, Photo & QR included).`
+          : `${res.fileName} (Logo & QR included).`,
       });
     } catch (err) {
       Toast.show({

@@ -3,6 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as XLSX from 'xlsx';
 import QRCodeCore from 'qrcode/lib/core/qrcode';
+import { JAMAT_LOGO_CARD_JPEG_BASE64 } from '../constants/jamatLogoPdfB64';
 import { API_URL } from '../config/apiConfig';
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -82,11 +83,11 @@ function formatDateTimePdf(isoDate) {
 }
 
 function formatAadhaarDisplay(raw) {
-  const digits = String(raw || '').replace(/\D/g, '');
-  if (digits.length === 12) {
-    return `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8, 12)}`;
+  const digits = String(raw || '').replace(/\D/g, '').slice(0, 12);
+  if (digits.length >= 4) {
+    return `XXXX XXXX ${digits.slice(-4)}`;
   }
-  return String(raw || '-');
+  return 'XXXX XXXX XXXX';
 }
 
 function combineDoorAndArea(record) {
@@ -282,7 +283,7 @@ async function loadPhotoAsJpegBytes(photoUri) {
   return null;
 }
 
-function assembleSinglePagePdfBytes(pageW, pageH, streamContent, imageObj = null) {
+function assembleSinglePagePdfBytes(pageW, pageH, streamContent, imageObjs = {}) {
   const objChunks = []; // array of Uint8Array bodies (index = objNum - 1)
   const addAsciiObj = (body) => {
     objChunks.push(asciiToBytes(body));
@@ -298,19 +299,23 @@ function assembleSinglePagePdfBytes(pageW, pageH, streamContent, imageObj = null
   const f1 = addAsciiObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const f2 = addAsciiObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
 
-  let xObjEntry = '';
-  if (imageObj?.bytes && imageObj?.info) {
-    const { width, height, components } = imageObj.info;
-    const cs =
-      components === 1 ? '/DeviceGray' : components === 4 ? '/DeviceCMYK' : '/DeviceRGB';
-    const imgId = addBinaryObj(
-      `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ` +
-        `/ColorSpace ${cs} /BitsPerComponent 8 /Filter /DCTDecode /Length ${imageObj.bytes.length} >>\nstream\n`,
-      imageObj.bytes,
-      '\nendstream'
-    );
-    xObjEntry = ` /XObject << /Im1 ${imgId} 0 R >>`;
-  }
+  const xObjRefs = [];
+  Object.keys(imageObjs || {}).forEach((key) => {
+    const imgObj = imageObjs[key];
+    if (imgObj?.bytes && imgObj?.info) {
+      const { width, height, components } = imgObj.info;
+      const cs =
+        components === 1 ? '/DeviceGray' : components === 4 ? '/DeviceCMYK' : '/DeviceRGB';
+      const imgId = addBinaryObj(
+        `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ` +
+          `/ColorSpace ${cs} /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgObj.bytes.length} >>\nstream\n`,
+        imgObj.bytes,
+        '\nendstream'
+      );
+      xObjRefs.push(`/${key} ${imgId} 0 R`);
+    }
+  });
+  const xObjEntry = xObjRefs.length > 0 ? ` /XObject << ${xObjRefs.join(' ')} >>` : '';
 
   const contentId = addAsciiObj(`<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream`);
   const pageId = addAsciiObj(
@@ -346,7 +351,8 @@ function assembleSinglePagePdfBytes(pageW, pageH, streamContent, imageObj = null
 
 /**
  * Pure-JS downloadable wide landscape Rukuniyat Identity Card PDF (430 x 265 pt)
- * WITH REAL scannable vector QR Code AND REAL embedded member JPEG photo!
+ * WITH REAL embedded official Logo (/Im2), REAL Member Photo (/Im1),
+ * REAL scannable vector QR Code, Masjid name, Masked Aadhaar, and Offline PAID/PENDING status!
  * Zero native modules — 100% OTA-safe on Android, iOS & Web.
  */
 export function buildRukuniyatIdCardPdfBytes(record = {}, options = {}) {
@@ -354,18 +360,29 @@ export function buildRukuniyatIdCardPdfBytes(record = {}, options = {}) {
   const photoInfo = photoJpegBytes ? getJpegInfo(photoJpegBytes) : null;
   const hasPhoto = Boolean(photoJpegBytes && photoInfo);
 
+  // Embedded official Shahri Jamiyat logo (160x160 JPEG)
+  const logoBytes = options.logoJpegBytes || base64ToBytes(JAMAT_LOGO_CARD_JPEG_BASE64);
+  const logoInfo = logoBytes ? getJpegInfo(logoBytes) : null;
+  const hasLogo = Boolean(logoBytes && logoInfo);
+
   const W = 430;
   const H = 265;
   const memberCode = getMemberCode(record);
   const payStatusRaw = String(record?.payment_status || '').toLowerCase();
   const isPaid = payStatusRaw === 'paid' || payStatusRaw === 'completed';
-  const statusUpper = isPaid ? 'APPROVED' : String(record?.status || 'pending').toUpperCase();
+  const payAmt = Number(record?.payment_amount) || 0;
+  const statusPillLabel = isPaid ? 'PAID' : 'PENDING';
   const payLabel = isPaid
-    ? `COMPLETE (Rs.${Number(record?.payment_amount) || 0})`
-    : `PENDING (Rs.${Number(record?.payment_amount) || 0})`;
+    ? payAmt > 0
+      ? `PAID (Rs.${payAmt}) - APPROVED`
+      : 'PAID - APPROVED'
+    : payAmt > 0
+      ? `PENDING (Rs.${payAmt}) - PAY AT MASJID`
+      : 'PENDING - PAY AT MASJID';
   const address = combineDoorAndArea(record);
+  const masjidLabel = String(record?.masjid_name || '-').trim() || '-';
   const regDate = formatDateTimePdf(record?.created_at);
-  const qrPayload = `SJAH-KRNL|${memberCode}|${record?.name || ''}|${record?.phone || ''}`;
+  const qrPayload = `SJAH-KRNL|${memberCode}|${record?.name || ''}|${record?.phone || ''}|${masjidLabel}`;
 
   const ops = [];
   // Outer card background
@@ -382,17 +399,30 @@ export function buildRukuniyatIdCardPdfBytes(record = {}, options = {}) {
   ops.push('0.831 0.686 0.216 rg');
   ops.push(`6 ${H - 67} ${W - 12} 3 re f`);
 
-  // Header emblem box
-  ops.push('1 0.843 0.416 rg');
-  ops.push('16 212 36 36 re f');
-  ops.push('0.047 0.263 0.141 rg');
-  ops.push('BT /F2 9 Tf 21 227 Td (SJAH) Tj ET');
+  // Official Logo box (REAL JPEG embedded as /Im2!)
+  const lx = 14;
+  const ly = 206;
+  const ls = 48;
+  ops.push('1 1 1 rg');
+  ops.push(`${lx} ${ly} ${ls} ${ls} re f`);
+  if (hasLogo) {
+    ops.push('q');
+    ops.push(`${lx + 1} ${ly + 1} ${ls - 2} ${ls - 2} re W n`);
+    ops.push(`${ls - 2} 0 0 ${ls - 2} ${lx + 1} ${ly + 1} cm`);
+    ops.push('/Im2 Do');
+    ops.push('Q');
+  } else {
+    ops.push('0.047 0.263 0.141 rg');
+    ops.push('BT /F2 9 Tf 24 227 Td (SJAH) Tj ET');
+  }
+  ops.push('0.831 0.686 0.216 RG 1.2 w');
+  ops.push(`${lx} ${ly} ${ls} ${ls} re S`);
 
-  // Organization Name
+  // EXACT Organization Name matching JamatLogo.png!
   ops.push('1 0.843 0.416 rg');
-  ops.push('BT /F2 13.5 Tf 62 234 Td (SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL) Tj ET');
+  ops.push('BT /F2 12.6 Tf 70 234 Td (SHAHRI JAMIYAT AHL E HADEES KURNOOL) Tj ET');
   ops.push('0.88 0.96 0.91 rg');
-  ops.push('BT /F2 8.5 Tf 62 218 Td (OFFICIAL RUKUNIYAT IDENTITY CARD) Tj ET');
+  ops.push('BT /F2 8 Tf 70 217 Td (OFFICIAL RUKUNIYAT IDENTITY CARD  |  OFFLINE MASJID FEE) Tj ET');
 
   // Left member photo box (real JPEG cover-cropped inside gold border!)
   const px = 18;
@@ -402,7 +432,6 @@ export function buildRukuniyatIdCardPdfBytes(record = {}, options = {}) {
   ops.push('0.93 0.96 0.94 rg');
   ops.push(`${px} ${py} ${pw} ${ph} re f`);
   if (hasPhoto) {
-    // Aspect-fill (cover) inside clip rect so photo is NEVER stretched
     const scale = Math.max(pw / photoInfo.width, ph / photoInfo.height);
     const drawW = photoInfo.width * scale;
     const drawH = photoInfo.height * scale;
@@ -421,42 +450,44 @@ export function buildRukuniyatIdCardPdfBytes(record = {}, options = {}) {
   ops.push('0.831 0.686 0.216 RG 1.5 w');
   ops.push(`${px} ${py} ${pw} ${ph} re S`);
 
-  // Status pill under photo
-  if (statusUpper === 'APPROVED' || statusUpper === 'VERIFIED') {
+  // PAID / PENDING pill under photo
+  if (isPaid) {
     ops.push('0.86 0.99 0.91 rg');
-  } else if (statusUpper === 'REJECTED') {
-    ops.push('0.99 0.89 0.89 rg');
   } else {
     ops.push('1 0.95 0.78 rg');
   }
-  ops.push(`${px} 56 ${pw} 19 re f`);
-  ops.push('0.05 0.26 0.14 rg');
-  ops.push(`BT /F2 7.8 Tf ${px + 13} 62 Td (${sanitizePdfText(statusUpper)}) Tj ET`);
+  ops.push(`${px} 54 ${pw} 20 re f`);
+  ops.push(isPaid ? '0.086 0.396 0.204 rg' : '0.573 0.251 0.055 rg');
+  ops.push(`BT /F2 8.5 Tf ${isPaid ? px + 28 : px + 18} 61 Td (${statusPillLabel}) Tj ET`);
 
-  // Center details grid (calibrated x=108..328 so ZERO overlap with QR code on right!)
+  // Center details grid (calibrated x=108..328 — includes Masjid + Masked Aadhaar!)
   ops.push('0.047 0.263 0.141 rg');
-  ops.push(`BT /F2 8.5 Tf 108 170 Td (ID: ${sanitizePdfText(memberCode)}) Tj ET`);
+  ops.push(`BT /F2 7.8 Tf 108 180 Td (ID: ${sanitizePdfText(memberCode)}) Tj ET`);
 
   ops.push('0.06 0.14 0.09 rg');
-  ops.push(`BT /F2 13 Tf 108 151 Td (${sanitizePdfText(truncateText(record?.name || 'Member', 26))}) Tj ET`);
+  ops.push(`BT /F2 12.4 Tf 108 164 Td (${sanitizePdfText(truncateText(record?.name || 'Member', 26))}) Tj ET`);
 
   ops.push('0.35 0.46 0.40 rg');
-  ops.push('BT /F2 6.6 Tf 108 131 Td (MOBILE NUMBER) Tj ET');
-  ops.push('BT /F2 6.6 Tf 205 131 Td (AADHAAR NUMBER) Tj ET');
+  ops.push('BT /F2 6.2 Tf 108 148 Td (MASJID) Tj ET');
+  ops.push('0.047 0.263 0.141 rg');
+  ops.push(`BT /F2 8.2 Tf 108 137 Td (${sanitizePdfText(truncateText(masjidLabel, 36))}) Tj ET`);
+
+  ops.push('0.35 0.46 0.40 rg');
+  ops.push('BT /F2 6.2 Tf 108 122 Td (INDIAN MOBILE) Tj ET');
+  ops.push('BT /F2 6.2 Tf 205 122 Td (AADHAAR (MASKED)) Tj ET');
   ops.push('0.10 0.15 0.12 rg');
-  ops.push(`BT /F2 9.2 Tf 108 119 Td (${sanitizePdfText(record?.phone || '-')}) Tj ET`);
-  ops.push(`BT /F2 9.2 Tf 205 119 Td (${sanitizePdfText(formatAadhaarDisplay(record?.aadhaar))}) Tj ET`);
+  ops.push(`BT /F2 8.8 Tf 108 111 Td (${sanitizePdfText(record?.phone || '-')}) Tj ET`);
+  ops.push(`BT /F2 8.8 Tf 205 111 Td (${sanitizePdfText(formatAadhaarDisplay(record?.aadhaar))}) Tj ET`);
 
   ops.push('0.35 0.46 0.40 rg');
-  ops.push('BT /F2 6.6 Tf 108 100 Td (DOOR NO. & AREA) Tj ET');
+  ops.push('BT /F2 6.2 Tf 108 95 Td (DOOR NO. & AREA) Tj ET');
   ops.push('0.10 0.15 0.12 rg');
-  ops.push(`BT /F2 8.6 Tf 108 88 Td (${sanitizePdfText(truncateText(address, 34))}) Tj ET`);
+  ops.push(`BT /F2 8.2 Tf 108 84 Td (${sanitizePdfText(truncateText(address, 35))}) Tj ET`);
 
   ops.push('0.35 0.46 0.40 rg');
-  ops.push('BT /F2 6.6 Tf 108 69 Td (PAYMENT STATUS) Tj ET');
-  if (isPaid) ops.push('0.08 0.50 0.24 rg');
-  else ops.push('0.70 0.33 0.04 rg');
-  ops.push(`BT /F2 8.4 Tf 108 57 Td (${sanitizePdfText(truncateText(payLabel, 30))}) Tj ET`);
+  ops.push('BT /F2 6.2 Tf 108 68 Td (PAYMENT STATUS) Tj ET');
+  ops.push(isPaid ? '0.08 0.50 0.24 rg' : '0.70 0.33 0.04 rg');
+  ops.push(`BT /F2 8 Tf 108 56 Td (${sanitizePdfText(truncateText(payLabel, 34))}) Tj ET`);
 
   // Right side: REAL Scannable Vector QR Code
   const qrOps = buildQrPdfOps(qrPayload, 336, 94, 76);
@@ -468,16 +499,15 @@ export function buildRukuniyatIdCardPdfBytes(record = {}, options = {}) {
   ops.push('0.047 0.263 0.141 rg');
   ops.push(`6 6 ${W - 12} 28 re f`);
   ops.push('1 0.843 0.416 rg');
-  ops.push(`BT /F2 7.5 Tf 18 17 Td (Registered: ${sanitizePdfText(regDate)}) Tj ET`);
+  ops.push(`BT /F2 7.4 Tf 18 17 Td (Registered: ${sanitizePdfText(regDate)}) Tj ET`);
   ops.push('1 1 1 rg');
-  ops.push('BT /F1 7.2 Tf 245 17 Td (Shahar Jamaat-e-Ahle Hadees, Kurnool, A.P.) Tj ET');
+  ops.push('BT /F1 7.2 Tf 236 17 Td (Shahri Jamiyat Ahl E Hadees Kurnool, A.P.) Tj ET');
 
-  return assembleSinglePagePdfBytes(
-    W,
-    H,
-    ops.join('\n'),
-    hasPhoto ? { bytes: photoJpegBytes, info: photoInfo } : null
-  );
+  const imageObjs = {};
+  if (hasPhoto) imageObjs.Im1 = { bytes: photoJpegBytes, info: photoInfo };
+  if (hasLogo) imageObjs.Im2 = { bytes: logoBytes, info: logoInfo };
+
+  return assembleSinglePagePdfBytes(W, H, ops.join('\n'), imageObjs);
 }
 
 export function buildRukuniyatIdCardPdfString(record = {}, options = {}) {
@@ -501,7 +531,7 @@ export async function exportRukuniyatIdCardPdf(record = {}, localPhotoUri = null
     uti: 'com.adobe.pdf',
     dialogTitle: 'Rukuniyat Identity Card PDF',
   });
-  return { fileName, code, hasPhoto: Boolean(photoJpegBytes), hasQr: true };
+  return { fileName, code, hasPhoto: Boolean(photoJpegBytes), hasLogo: true, hasQr: true };
 }
 
 /**
@@ -569,7 +599,7 @@ export function buildRukuniyatPdfString(records = []) {
 
     ops.push('1 1 1 rg');
     ops.push('BT /F2 12.5 Tf');
-    ops.push(`${MARGIN + 10} ${HEADER_TOP - 19} Td (SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL) Tj ET`);
+    ops.push(`${MARGIN + 10} ${HEADER_TOP - 19} Td (SHAHRI JAMIYAT AHL E HADEES KURNOOL) Tj ET`);
     ops.push('0.87 0.95 0.90 rg');
     ops.push('BT /F1 8 Tf');
     ops.push(`${MARGIN + 10} ${HEADER_TOP - 33} Td (Rukuniyat Membership Directory  |  60 Records Per Page  |  A4 Portrait) Tj ET`);
@@ -638,7 +668,7 @@ export function buildRukuniyatPdfString(records = []) {
     ops.push('0.36 0.42 0.39 rg');
     ops.push('BT /F1 6.8 Tf');
     ops.push(
-      `${MARGIN} ${FOOTER_Y} Td (Shahar Jamaat-e-Ahle Hadees, Kurnool  |  Rukuniyat Export  |  Rows ${
+      `${MARGIN} ${FOOTER_Y} Td (Shahri Jamiyat Ahl E Hadees Kurnool  |  Rukuniyat Export  |  Rows ${
         pageRows.length ? pageIndex * ROWS_PER_PAGE + 1 : 0
       }-${pageIndex * ROWS_PER_PAGE + pageRows.length} of ${records.length}) Tj ET`
     );
@@ -693,7 +723,7 @@ export function buildRukuniyatPdfString(records = []) {
 export function buildRukuniyatExcelBase64(records = [], meta = {}) {
   const today = formatRecordDateFull(new Date().toISOString());
   const aoa = [
-    ['SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL'],
+    ['SHAHRI JAMIYAT AHL E HADEES KURNOOL'],
     ['RUKUNIYAT MEMBERSHIP RECORDS (60 MEMBERS / PAGE)'],
     [
       `Exported: ${today} | Records: ${records.length.toLocaleString('en-IN')}${
@@ -707,7 +737,7 @@ export function buildRukuniyatExcelBase64(records = [], meta = {}) {
   records.forEach((rec, idx) => {
     const rawPay = String(rec?.payment_status || '').toLowerCase();
     const isRowPaid = rawPay === 'paid' || rawPay === 'completed';
-    const payStatus = isRowPaid ? 'COMPLETE' : 'PENDING';
+    const payStatus = isRowPaid ? 'PAID' : 'PENDING';
     const payAmt = Number(rec?.payment_amount) || 0;
     aoa.push([
       idx + 1,
@@ -722,7 +752,7 @@ export function buildRukuniyatExcelBase64(records = [], meta = {}) {
   });
 
   aoa.push([
-    `Total Exported: ${records.length.toLocaleString('en-IN')} members  |  60 Members Per Page  |  Shahar Jamaat-e-Ahle Hadees, Kurnool`,
+    `Total Exported: ${records.length.toLocaleString('en-IN')} members  |  60 Members Per Page  |  Shahri Jamiyat Ahl E Hadees Kurnool`,
   ]);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -771,7 +801,7 @@ export function buildRukuniyatExcelBase64(records = [], meta = {}) {
 
   const wb = XLSX.utils.book_new();
   wb.Props = {
-    Title: 'Shahar Jamaat-e-Ahle Hadees Rukuniyat Records',
+    Title: 'Shahri Jamiyat Ahl E Hadees Kurnool Rukuniyat Records',
     Author: 'JamaitApp',
   };
   XLSX.utils.book_append_sheet(wb, ws, 'Rukuniyat');
