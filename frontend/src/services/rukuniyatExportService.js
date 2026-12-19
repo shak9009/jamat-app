@@ -2,8 +2,10 @@ import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as XLSX from 'xlsx';
+import { decode } from 'base64-arraybuffer';
 import QRCodeCore from 'qrcode/lib/core/qrcode';
 import { JAMAT_LOGO_CARD_JPEG_BASE64 } from '../constants/jamatLogoPdfB64';
+import { supabase } from '../config/supabaseClient';
 import { API_URL } from '../config/apiConfig';
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -263,14 +265,27 @@ async function loadPhotoAsJpegBytes(photoUri) {
       const tmpFile = `${FileSystem.cacheDirectory || FileSystem.documentDirectory}rkn_photo_${Date.now()}.jpg`;
       try {
         const dl = await FileSystem.downloadAsync(uri, tmpFile);
-        if (dl?.status === 200 && dl?.uri) {
+        if (dl?.uri && (dl.status === 200 || dl.status === undefined)) {
           const b64 = await FileSystem.readAsStringAsync(dl.uri, {
             encoding: FileSystem.EncodingType.Base64,
           });
           bytes = base64ToBytes(b64);
         }
+      } catch (dlErr) {
+        console.warn('Photo downloadAsync fallback to fetch:', dlErr?.message);
       } finally {
         FileSystem.deleteAsync(tmpFile, { idempotent: true }).catch(() => {});
+      }
+
+      if (!bytes || !getJpegInfo(bytes)) {
+        try {
+          const res = await fetch(uri);
+          if (res.ok && typeof res.arrayBuffer === 'function') {
+            bytes = new Uint8Array(await res.arrayBuffer());
+          }
+        } catch (fetchErr) {
+          console.warn('Photo fetch fallback failed:', fetchErr?.message);
+        }
       }
     }
 
@@ -532,6 +547,131 @@ export async function exportRukuniyatIdCardPdf(record = {}, localPhotoUri = null
     dialogTitle: 'Rukuniyat Identity Card PDF',
   });
   return { fileName, code, hasPhoto: Boolean(photoJpegBytes), hasLogo: true, hasQr: true };
+}
+
+/**
+ * Generates the real ID Card PDF (Logo + Photo + QR + Masjid + Masked Aadhaar + PAID/PENDING),
+ * uploads it to public Supabase Storage for a direct link, tries Meta WhatsApp Cloud API backend
+ * for automatic sending, and returns exact wa.me + local fileUri fallbacks for one-tap send.
+ */
+export async function prepareAndSendRukuniyatPdfOnWhatsApp(record = {}, localPhotoUri = null) {
+  let cleanPhone = String(record?.phone || '').replace(/\D/g, '');
+  if (cleanPhone.length > 10 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(2);
+  if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+    throw new Error('No valid 10-digit Indian registered mobile number found for WhatsApp.');
+  }
+
+  const code = getMemberCode(record);
+  const payRaw = String(record?.payment_status || '').toLowerCase();
+  const isPaid = payRaw === 'paid' || payRaw === 'completed';
+  const statusTag = isPaid ? 'PAID' : 'PENDING';
+  const fileName = `Rukuniyat_ID_Card_${code}_${statusTag}.pdf`;
+
+  const photoCandidate = record?.photo_url || localPhotoUri || null;
+  const photoJpegBytes = await loadPhotoAsJpegBytes(photoCandidate);
+  const pdfBytes = buildRukuniyatIdCardPdfBytes(record, { photoJpegBytes });
+  const base64 = bytesToBase64(pdfBytes);
+
+  // Save locally so user can also attach/share the real PDF directly
+  let fileUri = null;
+  if (Platform.OS !== 'web') {
+    fileUri = `${FileSystem.documentDirectory}${fileName}`;
+    await FileSystem.writeAsStringAsync(fileUri, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  }
+
+  // Upload PDF to public Supabase Storage so WhatsApp recipients get a direct downloadable PDF link
+  let pdfUrl = null;
+  try {
+    const storagePath = `rukuniyat-cards/${fileName}`;
+    const arrayBuffer = decode(base64);
+    const { data, error } = await supabase.storage
+      .from('images')
+      .upload(storagePath, arrayBuffer, {
+        contentType: 'application/pdf',
+        upsert: true,
+        cacheControl: '300',
+      });
+    if (!error && data?.path) {
+      const { data: pub } = supabase.storage.from('images').getPublicUrl(data.path);
+      pdfUrl = pub?.publicUrl ? `${pub.publicUrl}?v=${Date.now()}` : null;
+    }
+  } catch (upErr) {
+    console.warn('ID Card PDF upload notice:', upErr?.message);
+  }
+
+  const statusLabel = isPaid ? 'PAID (Approved)' : 'PENDING (Pay Offline at Masjid)';
+  const masjidName = record?.masjid_name && record.masjid_name !== '-' ? record.masjid_name : '';
+  const message =
+    `Assalamu Alaikum ${record?.name || 'Member'},\n` +
+    `Shahri Jamiyat Ahl E Hadees Kurnool — Rukuniyat Identity Card\n` +
+    `ID: ${code}` +
+    (masjidName ? `\nMasjid: ${masjidName}` : '') +
+    `\nPayment Status: ${statusLabel}` +
+    (pdfUrl ? `\n\nDownload ID Card PDF:\n${pdfUrl}` : '');
+
+  const fullPhone = `91${cleanPhone}`;
+  let whatsappUrl = `https://wa.me/${fullPhone}?text=${encodeURIComponent(message)}`;
+  let autoSent = false;
+
+  // Attempt automated Meta WhatsApp Business Cloud API delivery if backend keys exist
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const token = session?.access_token || null;
+    if (token) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const res = await fetch(`${API_URL}/api/payments/rukuniyat/send-whatsapp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            application_id: record?.id || null,
+            phone: cleanPhone,
+            pdf_url: pdfUrl,
+            file_name: fileName,
+            name: record?.name || 'Member',
+            masjid_name: masjidName,
+            is_paid: isPaid,
+          }),
+          signal: ctrl.signal,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (json?.autoSent) autoSent = true;
+        if (json?.whatsappUrl) whatsappUrl = json.whatsappUrl;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  } catch (_) {}
+
+  return {
+    autoSent,
+    displayPhone: `+91 ${cleanPhone}`,
+    fileName,
+    fileUri,
+    pdfUrl,
+    whatsappUrl,
+    hasPhoto: Boolean(photoJpegBytes),
+  };
+}
+
+export async function shareLocalPdfFile(fileUri, dialogTitle = 'Share Rukuniyat ID Card PDF') {
+  if (!fileUri) return false;
+  const canShare = await Sharing.isAvailableAsync();
+  if (canShare) {
+    await Sharing.shareAsync(fileUri, {
+      mimeType: 'application/pdf',
+      dialogTitle,
+      UTI: 'com.adobe.pdf',
+    });
+    return true;
+  }
+  return false;
 }
 
 /**

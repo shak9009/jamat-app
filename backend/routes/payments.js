@@ -307,5 +307,85 @@ module.exports = function () {
     }
   });
 
+  // Send Rukuniyat ID Card PDF to the user's registered Indian WhatsApp number (+91XXXXXXXXXX).
+  // Uses Meta WhatsApp Business Cloud API when WHATSAPP_TOKEN & WHATSAPP_PHONE_NUMBER_ID
+  // are configured in backend/.env / Render env vars. Otherwise returns a direct wa.me link.
+  router.post('/rukuniyat/send-whatsapp', verifyToken, requireAuth, async (req, res) => {
+    try {
+      const { application_id, phone, pdf_url, file_name, name, masjid_name, is_paid } = req.body || {};
+      let cleanPhone = String(phone || '').replace(/\D/g, '');
+      if (cleanPhone.length > 10 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(2);
+      if (!INDIAN_MOBILE_RE.test(cleanPhone)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Valid 10-digit Indian mobile number is required for WhatsApp.',
+        });
+      }
+
+      const fullNumber = `91${cleanPhone}`;
+      const memberName = String(name || 'Member').trim();
+      const statusLabel = is_paid ? 'PAID (Approved)' : 'PENDING (Pay Offline at Masjid)';
+      const masjidText = masjid_name && masjid_name !== '-' ? `\nMasjid: ${masjid_name}` : '';
+      const idText = application_id ? `\nID: RKN-${String(application_id).replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8)}` : '';
+      const linkText = pdf_url ? `\n\nDownload ID Card PDF:\n${pdf_url}` : '';
+      const caption =
+        `Assalamu Alaikum ${memberName},\n` +
+        `Shahri Jamiyat Ahl E Hadees Kurnool — Rukuniyat Identity Card${idText}${masjidText}\n` +
+        `Payment Status: ${statusLabel}${linkText}`;
+      const whatsappUrl = `https://wa.me/${fullNumber}?text=${encodeURIComponent(caption)}`;
+
+      const waToken = String(process.env.WHATSAPP_TOKEN || '').trim();
+      const waPhoneId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+      if (!waToken || !waPhoneId || !pdf_url) {
+        return res.json({
+          success: true,
+          autoSent: false,
+          configured: Boolean(waToken && waPhoneId),
+          phone: fullNumber,
+          whatsappUrl,
+        });
+      }
+
+      const waRes = await fetch(`https://graph.facebook.com/v20.0/${waPhoneId}/messages`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${waToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: fullNumber,
+          type: 'document',
+          document: {
+            link: pdf_url,
+            filename: file_name || 'Rukuniyat_ID_Card.pdf',
+            caption: `Shahri Jamiyat Ahl E Hadees Kurnool — ${memberName} (${statusLabel})`,
+          },
+        }),
+      });
+      const waJson = await waRes.json().catch(() => ({}));
+      if (!waRes.ok) {
+        return res.status(502).json({
+          success: false,
+          autoSent: false,
+          error: waJson?.error?.message || 'WhatsApp Cloud API failed.',
+          whatsappUrl,
+        });
+      }
+
+      return res.json({
+        success: true,
+        autoSent: true,
+        configured: true,
+        phone: fullNumber,
+        messageId: waJson?.messages?.[0]?.id || null,
+        whatsappUrl,
+      });
+    } catch (err) {
+      console.error('Send WhatsApp PDF error:', err);
+      return res.status(500).json({ success: false, autoSent: false, error: err.message });
+    }
+  });
+
   return router;
 };

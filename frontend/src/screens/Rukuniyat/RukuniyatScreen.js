@@ -11,6 +11,7 @@ import {
   RefreshControl,
   Image,
   Modal,
+  Linking,
   Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -27,6 +28,8 @@ import {
   exportRukuniyatExcel,
   exportRukuniyatPdf,
   exportRukuniyatIdCardPdf,
+  prepareAndSendRukuniyatPdfOnWhatsApp,
+  shareLocalPdfFile,
 } from '../../services/rukuniyatExportService';
 import RukuniyatIdCardModal, {
   RukuniyatIdCard,
@@ -37,7 +40,8 @@ const PAGE_SIZE = 10; // Strict 10 rows per page (crash-proof at 1,00,000+ rows)
 const MAX_EXCEL_EXPORT = 1200; // 20 exact printed pages x 60 members/page
 const MAX_PDF_EXPORT = 1200; // 20 pages x EXACTLY 60 records/page
 const LOCAL_EXTRAS_KEY = 'rukuniyat_local_extras_v2';
-const CACHE_META_KEY = 'rukuniyat_screen_cache_v5';
+const LEGACY_EXTRAS_KEY = 'rukuniyat_local_extras_v1';
+const CACHE_META_KEY = 'rukuniyat_screen_cache_v6';
 
 const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/;
 const AADHAAR_RE = /^\d{12}$/;
@@ -205,6 +209,7 @@ export default function RukuniyatScreen() {
   // Identity Card Modal
   const [selectedCardRecord, setSelectedCardRecord] = useState(null);
   const [downloadingCard, setDownloadingCard] = useState(false);
+  const [sendingWaId, setSendingWaId] = useState(null);
 
   // Registration Form State (Users & Admins — 1 registration per account, own account only!)
   const lockedAccountName = !isMasterAdmin ? String(user?.name || '').trim() : '';
@@ -277,9 +282,14 @@ export default function RukuniyatScreen() {
   }, [isMasterAdmin, lockedAccountName, lockedAccountPhone]);
 
   useEffect(() => {
-    AsyncStorage.getItem(LOCAL_EXTRAS_KEY)
-      .then((raw) => {
-        if (raw) setLocalExtrasMap(JSON.parse(raw) || {});
+    Promise.all([
+      AsyncStorage.getItem(LEGACY_EXTRAS_KEY).catch(() => null),
+      AsyncStorage.getItem(LOCAL_EXTRAS_KEY).catch(() => null),
+    ])
+      .then(([v1Raw, v2Raw]) => {
+        const v1 = v1Raw ? JSON.parse(v1Raw) || {} : {};
+        const v2 = v2Raw ? JSON.parse(v2Raw) || {} : {};
+        setLocalExtrasMap({ ...v1, ...v2 });
       })
       .catch(() => {});
   }, []);
@@ -812,7 +822,7 @@ export default function RukuniyatScreen() {
         }
       }
 
-      // Upload member photo to Supabase Storage
+      // Upload member photo to Supabase Storage (NEVER silently save photo_url: null!)
       let uploadedPhotoUrl = null;
       try {
         const uploaded = await uploadImageToSupabase({
@@ -825,7 +835,19 @@ export default function RukuniyatScreen() {
         });
         uploadedPhotoUrl = uploaded?.url || null;
       } catch (upErr) {
-        console.warn('Photo upload fallback:', upErr?.message);
+        console.warn('Photo upload failed:', upErr?.message);
+        Alert.alert(
+          'Photo Upload Failed',
+          `Could not upload member photo (${upErr?.message || 'network error'}). Please try again.`
+        );
+        return;
+      }
+      if (!uploadedPhotoUrl) {
+        Alert.alert(
+          'Photo Upload Failed',
+          'Could not get a public URL for your photo. Please check your internet and try again.'
+        );
+        return;
       }
 
       const nowIso = new Date().toISOString();
@@ -1062,6 +1084,18 @@ export default function RukuniyatScreen() {
                 text1: 'Marked as PAID!',
                 text2: `${rec.name}'s ID Card now shows PAID.`,
               });
+
+              if (INDIAN_MOBILE_RE.test(sanitizeIndianPhone(rec.phone || ''))) {
+                const paidRec = patchPaid(rec);
+                Alert.alert(
+                  'Send PAID ID Card on WhatsApp?',
+                  `Send ${rec.name}'s PAID Identity Card PDF to +91 ${sanitizeIndianPhone(rec.phone)}?`,
+                  [
+                    { text: 'Not Now', style: 'cancel' },
+                    { text: 'Send WhatsApp PDF', onPress: () => handleSendCardWhatsApp(paidRec) },
+                  ]
+                );
+              }
             } catch (err) {
               Alert.alert('Update Failed', err?.message || 'Could not mark payment as PAID.');
             } finally {
@@ -1536,6 +1570,51 @@ export default function RukuniyatScreen() {
       Toast.show({ type: 'error', text1: 'Export Failed', text2: err?.message });
     } finally {
       setExportingType(null);
+    }
+  };
+
+  const handleSendCardWhatsApp = async (rawRec) => {
+    const rec = enrichRecord(rawRec);
+    if (!rec || sendingWaId) return;
+    setSendingWaId(rec.id || 'own');
+    try {
+      const res = await prepareAndSendRukuniyatPdfOnWhatsApp(rec, rec.photo_url);
+      if (res.autoSent) {
+        Toast.show({
+          type: 'success',
+          text1: 'Sent on WhatsApp!',
+          text2: `ID Card PDF sent to ${res.displayPhone}.`,
+        });
+        return;
+      }
+      const buttons = [
+        { text: 'Cancel', style: 'cancel' },
+        ...(res.fileUri
+          ? [
+              {
+                text: 'Share PDF File',
+                onPress: () => shareLocalPdfFile(res.fileUri).catch(() => {}),
+              },
+            ]
+          : []),
+        {
+          text: `Open Chat (${res.displayPhone})`,
+          onPress: () => {
+            Linking.openURL(res.whatsappUrl).catch(() => {
+              Alert.alert('WhatsApp Not Found', `Open manually for ${res.displayPhone}`);
+            });
+          },
+        },
+      ];
+      Alert.alert(
+        'Send ID Card on WhatsApp',
+        `Ready for ${res.displayPhone}.\n\nTap "Open Chat" to send the direct PDF link to this exact WhatsApp number, or "Share PDF File" to attach the PDF directly.`,
+        buttons
+      );
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'WhatsApp Failed', text2: err?.message });
+    } finally {
+      setSendingWaId(null);
     }
   };
 
@@ -2025,6 +2104,21 @@ export default function RukuniyatScreen() {
             </Text>
           </TouchableOpacity>
 
+          <TouchableOpacity
+            style={styles.whatsappCardBtn}
+            onPress={() => handleSendCardWhatsApp(ownEnriched)}
+            disabled={sendingWaId !== null}
+          >
+            {sendingWaId ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Ionicons name="logo-whatsapp" size={17} color="#ffffff" />
+            )}
+            <Text style={styles.whatsappCardBtnText}>
+              {sendingWaId ? 'Preparing WhatsApp PDF...' : 'Send ID Card PDF on WhatsApp'}
+            </Text>
+          </TouchableOpacity>
+
           <Text style={{ textAlign: 'center', fontSize: 11, color: '#5c7265', marginTop: 7, fontWeight: '600' }}>
             Tap card for fullscreen • Swipe horizontally if needed
           </Text>
@@ -2088,18 +2182,28 @@ export default function RukuniyatScreen() {
                     <Text style={{ fontSize: 11, color: '#5c7265', fontWeight: '600' }}>
                       Fee: ₹{Number(rec.payment_amount) || activeFee} (Offline)
                     </Text>
-                    {!isRowPaid ? (
+                    <View style={styles.recordActionsWrap}>
+                      {!isRowPaid ? (
+                        <TouchableOpacity
+                          style={styles.markPaidBtn}
+                          onPress={() => handleMarkPaid(rec)}
+                          disabled={busyRecordId === rec.id}
+                        >
+                          <Ionicons name="checkmark-circle" size={14} color="#ffffff" />
+                          <Text style={styles.miniActionText}>Mark PAID & Approve</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803d' }}>PAID • Verified</Text>
+                      )}
                       <TouchableOpacity
-                        style={styles.markPaidBtn}
-                        onPress={() => handleMarkPaid(rec)}
-                        disabled={busyRecordId === rec.id}
+                        style={styles.miniBtnWhatsapp}
+                        onPress={() => handleSendCardWhatsApp(rec)}
+                        disabled={sendingWaId === rec.id}
                       >
-                        <Ionicons name="checkmark-circle" size={14} color="#ffffff" />
-                        <Text style={styles.miniActionText}>Mark PAID & Approve</Text>
+                        <Ionicons name="logo-whatsapp" size={12} color="#ffffff" />
+                        <Text style={styles.miniActionText}>WhatsApp</Text>
                       </TouchableOpacity>
-                    ) : (
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803d' }}>PAID • Verified</Text>
-                    )}
+                    </View>
                   </View>
                 </TouchableOpacity>
               );
@@ -2278,6 +2382,14 @@ export default function RukuniyatScreen() {
                       >
                         <Ionicons name={rec.edit_enabled ? 'lock-closed' : 'create-outline'} size={12} color="#fff" />
                         <Text style={styles.miniActionText}>{rec.edit_enabled ? 'Lock Edit' : 'Allow Edit'}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.miniBtnWhatsapp}
+                        onPress={() => handleSendCardWhatsApp(rec)}
+                        disabled={sendingWaId === rec.id}
+                      >
+                        <Ionicons name="logo-whatsapp" size={12} color="#fff" />
+                        <Text style={styles.miniActionText}>WhatsApp</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={styles.miniBtnRed}
@@ -2511,6 +2623,7 @@ export default function RukuniyatScreen() {
       <RukuniyatIdCardModal
         visible={Boolean(selectedCardRecord)}
         record={selectedCardRecord}
+        localPhotoUri={selectedCardRecord?.photo_url || null}
         onClose={() => setSelectedCardRecord(null)}
       />
     </ScrollView>

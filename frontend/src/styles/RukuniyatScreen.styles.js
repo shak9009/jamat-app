@@ -1139,6 +1139,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0c4324',
   },
+  whatsappCardBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#16a34a',
+    borderRadius: 12,
+    paddingVertical: 11,
+    marginTop: 8,
+  },
+  whatsappCardBtnText: {
+    color: '#ffffff',
+    fontSize: 13.2,
+    fontWeight: '800',
+  },
+  miniBtnWhatsapp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#15803d',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
 });
 
 export default styles;

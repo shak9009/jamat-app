@@ -9,12 +9,18 @@ import {
   ScrollView,
   ActivityIndicator,
   Dimensions,
+  Alert,
+  Linking,
 } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { URDU_FONT_FAMILY } from '../constants/fonts';
-import { exportRukuniyatIdCardPdf } from '../services/rukuniyatExportService';
+import {
+  exportRukuniyatIdCardPdf,
+  prepareAndSendRukuniyatPdfOnWhatsApp,
+  shareLocalPdfFile,
+} from '../services/rukuniyatExportService';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -222,6 +228,7 @@ export default function RukuniyatIdCardModal({
   onClose,
 }) {
   const [downloading, setDownloading] = useState(false);
+  const [sendingWa, setSendingWa] = useState(false);
 
   const handleDownloadCard = async () => {
     if (!record || downloading) return;
@@ -243,6 +250,55 @@ export default function RukuniyatIdCardModal({
       });
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handleWhatsAppCard = async () => {
+    if (!record || sendingWa) return;
+    setSendingWa(true);
+    try {
+      const res = await prepareAndSendRukuniyatPdfOnWhatsApp(record, localPhotoUri);
+      if (res.autoSent) {
+        Toast.show({
+          type: 'success',
+          text1: 'Sent on WhatsApp!',
+          text2: `ID Card PDF sent to ${res.displayPhone}.`,
+        });
+        return;
+      }
+
+      const buttons = [
+        { text: 'Cancel', style: 'cancel' },
+        ...(res.fileUri
+          ? [
+              {
+                text: 'Share PDF File',
+                onPress: () => shareLocalPdfFile(res.fileUri).catch(() => {}),
+              },
+            ]
+          : []),
+        {
+          text: `Open Chat (${res.displayPhone})`,
+          onPress: () => {
+            Linking.openURL(res.whatsappUrl).catch(() => {
+              Alert.alert('WhatsApp Not Found', `Open manually for ${res.displayPhone}`);
+            });
+          },
+        },
+      ];
+      Alert.alert(
+        'Send ID Card on WhatsApp',
+        `Ready for registered number ${res.displayPhone}.\n\nTap "Open Chat" to send the direct PDF download link to ${res.displayPhone}, or "Share PDF File" to attach the PDF directly.`,
+        buttons
+      );
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'WhatsApp Failed',
+        text2: err?.message || 'Could not prepare WhatsApp PDF.',
+      });
+    } finally {
+      setSendingWa(false);
     }
   };
 
@@ -273,21 +329,37 @@ export default function RukuniyatIdCardModal({
           <TouchableOpacity
             style={styles.downloadBtn}
             onPress={handleDownloadCard}
-            disabled={downloading}
+            disabled={downloading || sendingWa}
             activeOpacity={0.85}
           >
             {downloading ? (
               <ActivityIndicator size="small" color="#0c4324" />
             ) : (
-              <Ionicons name="download" size={17} color="#0c4324" />
+              <Ionicons name="download" size={16} color="#0c4324" />
             )}
             <Text style={styles.downloadBtnText}>
-              {downloading ? 'Saving...' : 'Download ID Card'}
+              {downloading ? 'Saving...' : 'Download PDF'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.waBtn}
+            onPress={handleWhatsAppCard}
+            disabled={downloading || sendingWa}
+            activeOpacity={0.85}
+          >
+            {sendingWa ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Ionicons name="logo-whatsapp" size={16} color="#ffffff" />
+            )}
+            <Text style={styles.waBtnText}>
+              {sendingWa ? 'Preparing...' : 'WhatsApp'}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.85}>
-            <Ionicons name="close-circle" size={17} color="#ffffff" />
+            <Ionicons name="close-circle" size={16} color="#ffffff" />
             <Text style={styles.closeBtnText}>Close</Text>
           </TouchableOpacity>
         </View>
@@ -322,39 +394,55 @@ const styles = StyleSheet.create({
   },
   modalActionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     marginTop: 18,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   downloadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: '#ffd76a',
     borderRadius: 999,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   downloadBtnText: {
     color: '#0c4324',
-    fontSize: 13.5,
+    fontSize: 12.8,
     fontWeight: '900',
+  },
+  waBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#16a34a',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  waBtnText: {
+    color: '#ffffff',
+    fontSize: 12.8,
+    fontWeight: '800',
   },
   closeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: '#0c4324',
     borderWidth: 1,
     borderColor: '#ffd76a',
     borderRadius: 999,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   closeBtnText: {
     color: '#ffffff',
-    fontSize: 13.5,
+    fontSize: 12.8,
     fontWeight: '800',
   },
 
