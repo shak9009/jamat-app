@@ -230,8 +230,18 @@ export default function RukuniyatIdCardModal({
   const [downloading, setDownloading] = useState(false);
   const [sendingWa, setSendingWa] = useState(false);
 
+  const modalPayRaw = String(record?.payment_status || '').toLowerCase();
+  const isModalPaid = modalPayRaw === 'paid' || modalPayRaw === 'completed';
+
   const handleDownloadCard = async () => {
     if (!record || downloading) return;
+    if (!isModalPaid) {
+      Alert.alert(
+        'Download Locked',
+        'ID Card PDF Download is enabled only after your Masjid Admin marks payment as PAID.'
+      );
+      return;
+    }
     setDownloading(true);
     try {
       const res = await exportRukuniyatIdCardPdf(record, localPhotoUri);
@@ -255,6 +265,13 @@ export default function RukuniyatIdCardModal({
 
   const handleWhatsAppCard = async () => {
     if (!record || sendingWa) return;
+    if (!isModalPaid) {
+      Alert.alert(
+        'WhatsApp Locked',
+        'ID Card PDF WhatsApp send is enabled only after your Masjid Admin marks payment as PAID.'
+      );
+      return;
+    }
     setSendingWa(true);
     try {
       const res = await prepareAndSendRukuniyatPdfOnWhatsApp(record, localPhotoUri);
@@ -325,38 +342,51 @@ export default function RukuniyatIdCardModal({
           />
         </ScrollView>
 
-        <View style={styles.modalActionsRow}>
-          <TouchableOpacity
-            style={styles.downloadBtn}
-            onPress={handleDownloadCard}
-            disabled={downloading || sendingWa}
-            activeOpacity={0.85}
-          >
-            {downloading ? (
-              <ActivityIndicator size="small" color="#0c4324" />
-            ) : (
-              <Ionicons name="download" size={16} color="#0c4324" />
-            )}
-            <Text style={styles.downloadBtnText}>
-              {downloading ? 'Saving...' : 'Download PDF'}
+        {!isModalPaid ? (
+          <View style={styles.lockedDownloadBanner}>
+            <Ionicons name="lock-closed" size={15} color="#fde68a" />
+            <Text style={styles.lockedDownloadBannerText}>
+              Download & WhatsApp locked — unlocks once Masjid Admin marks PAID.
             </Text>
-          </TouchableOpacity>
+          </View>
+        ) : null}
 
-          <TouchableOpacity
-            style={styles.waBtn}
-            onPress={handleWhatsAppCard}
-            disabled={downloading || sendingWa}
-            activeOpacity={0.85}
-          >
-            {sendingWa ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <Ionicons name="logo-whatsapp" size={16} color="#ffffff" />
-            )}
-            <Text style={styles.waBtnText}>
-              {sendingWa ? 'Preparing...' : 'WhatsApp'}
-            </Text>
-          </TouchableOpacity>
+        <View style={styles.modalActionsRow}>
+          {isModalPaid ? (
+            <>
+              <TouchableOpacity
+                style={styles.downloadBtn}
+                onPress={handleDownloadCard}
+                disabled={downloading || sendingWa}
+                activeOpacity={0.85}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color="#0c4324" />
+                ) : (
+                  <Ionicons name="download" size={16} color="#0c4324" />
+                )}
+                <Text style={styles.downloadBtnText}>
+                  {downloading ? 'Saving...' : 'Download PDF'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.waBtn}
+                onPress={handleWhatsAppCard}
+                disabled={downloading || sendingWa}
+                activeOpacity={0.85}
+              >
+                {sendingWa ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons name="logo-whatsapp" size={16} color="#ffffff" />
+                )}
+                <Text style={styles.waBtnText}>
+                  {sendingWa ? 'Preparing...' : 'WhatsApp'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
 
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.85}>
             <Ionicons name="close-circle" size={16} color="#ffffff" />
@@ -428,6 +458,26 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 12.8,
     fontWeight: '800',
+  },
+  lockedDownloadBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: 'rgba(180, 83, 9, 0.28)',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    marginTop: 14,
+    marginHorizontal: 18,
+  },
+  lockedDownloadBannerText: {
+    flexShrink: 1,
+    color: '#fef3c7',
+    fontSize: 11.8,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   closeBtn: {
     flexDirection: 'row',

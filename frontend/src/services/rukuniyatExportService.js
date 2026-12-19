@@ -533,6 +533,11 @@ export function buildRukuniyatIdCardPdfString(record = {}, options = {}) {
 }
 
 export async function exportRukuniyatIdCardPdf(record = {}, localPhotoUri = null) {
+  const payRaw = String(record?.payment_status || '').toLowerCase();
+  const isPaid = payRaw === 'paid' || payRaw === 'completed';
+  if (!isPaid) {
+    throw new Error('ID Card PDF Download is unlocked only after Masjid Admin marks payment as PAID.');
+  }
   const code = getMemberCode(record);
   const fileName = `Rukuniyat_ID_Card_${code}.pdf`;
   const photoCandidate = record?.photo_url || localPhotoUri || null;
@@ -550,11 +555,17 @@ export async function exportRukuniyatIdCardPdf(record = {}, localPhotoUri = null
 }
 
 /**
- * Generates the real ID Card PDF (Logo + Photo + QR + Masjid + Masked Aadhaar + PAID/PENDING),
- * uploads it to public Supabase Storage for a direct link, tries Meta WhatsApp Cloud API backend
+ * Generates the real ID Card PDF (Logo + Photo + QR + Masjid + Masked Aadhaar + PAID),
+ * strictly ONLY after Masjid Admin / Master Admin marks payment as PAID.
+ * Uploads to public Supabase Storage for a direct link, tries Meta WhatsApp Cloud API backend
  * for automatic sending, and returns exact wa.me + local fileUri fallbacks for one-tap send.
  */
 export async function prepareAndSendRukuniyatPdfOnWhatsApp(record = {}, localPhotoUri = null) {
+  const payRaw = String(record?.payment_status || '').toLowerCase();
+  const isPaid = payRaw === 'paid' || payRaw === 'completed';
+  if (!isPaid) {
+    throw new Error('WhatsApp ID Card PDF is unlocked only after Masjid Admin marks payment as PAID.');
+  }
   let cleanPhone = String(record?.phone || '').replace(/\D/g, '');
   if (cleanPhone.length > 10 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(2);
   if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
@@ -562,9 +573,7 @@ export async function prepareAndSendRukuniyatPdfOnWhatsApp(record = {}, localPho
   }
 
   const code = getMemberCode(record);
-  const payRaw = String(record?.payment_status || '').toLowerCase();
-  const isPaid = payRaw === 'paid' || payRaw === 'completed';
-  const statusTag = isPaid ? 'PAID' : 'PENDING';
+  const statusTag = 'PAID';
   const fileName = `Rukuniyat_ID_Card_${code}_${statusTag}.pdf`;
 
   const photoCandidate = record?.photo_url || localPhotoUri || null;

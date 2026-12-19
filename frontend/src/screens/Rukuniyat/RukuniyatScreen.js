@@ -1576,6 +1576,14 @@ export default function RukuniyatScreen() {
   const handleSendCardWhatsApp = async (rawRec) => {
     const rec = enrichRecord(rawRec);
     if (!rec || sendingWaId) return;
+    const payRaw = String(rec.payment_status || '').toLowerCase();
+    if (payRaw !== 'paid' && payRaw !== 'completed') {
+      Alert.alert(
+        'WhatsApp Locked',
+        'ID Card PDF can be sent on WhatsApp ONLY after Masjid Admin marks payment as PAID.'
+      );
+      return;
+    }
     setSendingWaId(rec.id || 'own');
     try {
       const res = await prepareAndSendRukuniyatPdfOnWhatsApp(rec, rec.photo_url);
@@ -1620,9 +1628,17 @@ export default function RukuniyatScreen() {
 
   const handleDownloadOwnCard = async () => {
     if (!ownRecord || downloadingCard) return;
+    const rec = enrichRecord(ownRecord);
+    const payRaw = String(rec?.payment_status || '').toLowerCase();
+    if (payRaw !== 'paid' && payRaw !== 'completed') {
+      Alert.alert(
+        'Download Locked',
+        'ID Card PDF Download is enabled ONLY after your Masjid Admin marks payment as PAID.'
+      );
+      return;
+    }
     setDownloadingCard(true);
     try {
-      const rec = enrichRecord(ownRecord);
       const res = await exportRukuniyatIdCardPdf(rec, rec.photo_url);
       Toast.show({
         type: 'success',
@@ -2097,27 +2113,38 @@ export default function RukuniyatScreen() {
             </TouchableOpacity>
           </ScrollView>
 
-          <TouchableOpacity style={styles.downloadCardBtn} onPress={handleDownloadOwnCard} disabled={downloadingCard}>
-            {downloadingCard ? <ActivityIndicator size="small" color="#0c4324" /> : <Ionicons name="download" size={17} color="#0c4324" />}
-            <Text style={styles.downloadCardBtnText}>
-              {downloadingCard ? 'Generating PDF...' : 'Download ID Card (PDF)'}
-            </Text>
-          </TouchableOpacity>
+          {ownIsPaid ? (
+            <>
+              <TouchableOpacity style={styles.downloadCardBtn} onPress={handleDownloadOwnCard} disabled={downloadingCard}>
+                {downloadingCard ? <ActivityIndicator size="small" color="#0c4324" /> : <Ionicons name="download" size={17} color="#0c4324" />}
+                <Text style={styles.downloadCardBtnText}>
+                  {downloadingCard ? 'Generating PDF...' : 'Download ID Card (PDF)'}
+                </Text>
+              </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.whatsappCardBtn}
-            onPress={() => handleSendCardWhatsApp(ownEnriched)}
-            disabled={sendingWaId !== null}
-          >
-            {sendingWaId ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <Ionicons name="logo-whatsapp" size={17} color="#ffffff" />
-            )}
-            <Text style={styles.whatsappCardBtnText}>
-              {sendingWaId ? 'Preparing WhatsApp PDF...' : 'Send ID Card PDF on WhatsApp'}
-            </Text>
-          </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.whatsappCardBtn}
+                onPress={() => handleSendCardWhatsApp(ownEnriched)}
+                disabled={sendingWaId !== null}
+              >
+                {sendingWaId ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons name="logo-whatsapp" size={17} color="#ffffff" />
+                )}
+                <Text style={styles.whatsappCardBtnText}>
+                  {sendingWaId ? 'Preparing WhatsApp PDF...' : 'Send ID Card PDF on WhatsApp'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <View style={styles.lockedDownloadBox}>
+              <Ionicons name="lock-closed" size={18} color="#92400e" />
+              <Text style={styles.lockedDownloadBoxText}>
+                PDF Download & WhatsApp Locked — Pay ₹{Number(ownEnriched.payment_amount) || activeFee} offline at {ownEnriched.masjid_name}. Download unlocks automatically once your Masjid Admin marks PAID.
+              </Text>
+            </View>
+          )}
 
           <Text style={{ textAlign: 'center', fontSize: 11, color: '#5c7265', marginTop: 7, fontWeight: '600' }}>
             Tap card for fullscreen • Swipe horizontally if needed
@@ -2193,16 +2220,18 @@ export default function RukuniyatScreen() {
                           <Text style={styles.miniActionText}>Mark PAID & Approve</Text>
                         </TouchableOpacity>
                       ) : (
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803d' }}>PAID • Verified</Text>
+                        <>
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803d' }}>PAID • Verified</Text>
+                          <TouchableOpacity
+                            style={styles.miniBtnWhatsapp}
+                            onPress={() => handleSendCardWhatsApp(rec)}
+                            disabled={sendingWaId === rec.id}
+                          >
+                            <Ionicons name="logo-whatsapp" size={12} color="#ffffff" />
+                            <Text style={styles.miniActionText}>WhatsApp</Text>
+                          </TouchableOpacity>
+                        </>
                       )}
-                      <TouchableOpacity
-                        style={styles.miniBtnWhatsapp}
-                        onPress={() => handleSendCardWhatsApp(rec)}
-                        disabled={sendingWaId === rec.id}
-                      >
-                        <Ionicons name="logo-whatsapp" size={12} color="#ffffff" />
-                        <Text style={styles.miniActionText}>WhatsApp</Text>
-                      </TouchableOpacity>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -2383,14 +2412,16 @@ export default function RukuniyatScreen() {
                         <Ionicons name={rec.edit_enabled ? 'lock-closed' : 'create-outline'} size={12} color="#fff" />
                         <Text style={styles.miniActionText}>{rec.edit_enabled ? 'Lock Edit' : 'Allow Edit'}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.miniBtnWhatsapp}
-                        onPress={() => handleSendCardWhatsApp(rec)}
-                        disabled={sendingWaId === rec.id}
-                      >
-                        <Ionicons name="logo-whatsapp" size={12} color="#fff" />
-                        <Text style={styles.miniActionText}>WhatsApp</Text>
-                      </TouchableOpacity>
+                      {isRowPaid ? (
+                        <TouchableOpacity
+                          style={styles.miniBtnWhatsapp}
+                          onPress={() => handleSendCardWhatsApp(rec)}
+                          disabled={sendingWaId === rec.id}
+                        >
+                          <Ionicons name="logo-whatsapp" size={12} color="#fff" />
+                          <Text style={styles.miniActionText}>WhatsApp</Text>
+                        </TouchableOpacity>
+                      ) : null}
                       <TouchableOpacity
                         style={styles.miniBtnRed}
                         onPress={() => handleDeleteRecord(rec)}

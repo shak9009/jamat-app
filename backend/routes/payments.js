@@ -313,6 +313,12 @@ module.exports = function () {
   router.post('/rukuniyat/send-whatsapp', verifyToken, requireAuth, async (req, res) => {
     try {
       const { application_id, phone, pdf_url, file_name, name, masjid_name, is_paid } = req.body || {};
+      if (!is_paid) {
+        return res.status(400).json({
+          success: false,
+          error: 'WhatsApp ID Card PDF is unlocked only after Masjid Admin marks payment as PAID.',
+        });
+      }
       let cleanPhone = String(phone || '').replace(/\D/g, '');
       if (cleanPhone.length > 10 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(2);
       if (!INDIAN_MOBILE_RE.test(cleanPhone)) {

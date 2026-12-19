@@ -1163,6 +1163,25 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 8,
   },
+  lockedDownloadBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginTop: 11,
+  },
+  lockedDownloadBoxText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#92400e',
+    lineHeight: 17,
+  },
 });
 
 export default styles;
