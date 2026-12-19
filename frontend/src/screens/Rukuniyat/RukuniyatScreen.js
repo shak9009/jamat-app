@@ -2120,7 +2120,7 @@ export default function RukuniyatScreen() {
             <View style={styles.setupNotice}>
               <Ionicons name="alert-circle" size={18} color="#1d4ed8" />
               <Text style={styles.setupNoticeText}>
-                Run backend/supabase/rukuniyat_v5_migration.sql once in Supabase SQL Editor.
+                Run backend/supabase/rukuniyat_migration.sql once in Supabase SQL Editor.
               </Text>
             </View>
           ) : null}
