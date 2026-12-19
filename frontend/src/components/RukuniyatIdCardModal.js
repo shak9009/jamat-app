@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   Dimensions,
   Alert,
   Linking,
+  AppState,
 } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,6 +69,23 @@ function getStatusColors(isPaid, status) {
  * with zero vertical stretching or awkward text clipping.
  */
 export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null }) {
+  const [liveTime, setLiveTime] = useState(() =>
+    new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  );
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setLiveTime(
+        new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
   const urduStyle = useMemo(
     () => ({
       fontFamily: URDU_FONT_FAMILY,
@@ -94,9 +112,29 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
 
   // Wide landscape proportion: always wide enough so names & details never wrap awkwardly
   const resolvedWidth = cardWidth || Math.max(410, SCREEN_WIDTH - 24);
+  const watermarkLine = `${memberCode} • ${record.phone || ''} • DO NOT COPY • `;
+
+  // Strictly refuse to expose Identity Card content before payment is marked PAID
+  if (!isPaid) {
+    return (
+      <View style={[styles.lockedCardBox, { width: Math.min(resolvedWidth, SCREEN_WIDTH - 32) }]}>
+        <Ionicons name="lock-closed" size={28} color="#92400e" />
+        <Text style={styles.lockedCardTitle}>Identity Card Locked</Text>
+        <Text style={styles.lockedCardText}>
+          Opens ONLY after your Masjid Admin marks your offline fee as PAID.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.card, { width: resolvedWidth }]}>
+      {/* Live Anti-Fake Security Bar */}
+      <View style={styles.liveSecBar}>
+        <View style={styles.liveDot} />
+        <Text style={styles.liveSecText}>LIVE VERIFIED • {liveTime}</Text>
+      </View>
+
       {/* Top Emerald & Gold Header Ribbon */}
       <View style={styles.header}>
         <View style={styles.logoFrame}>
@@ -214,6 +252,15 @@ export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null
           Official Digital Rukuniyat Card • Shahri Jamiyat Ahl E Hadees Kurnool, A.P.
         </Text>
       </View>
+
+      {/* Diagonal Anti-Copy Traceable Security Watermark */}
+      <View pointerEvents="none" style={styles.watermarkLayer}>
+        {[0, 1, 2, 3, 4].map((rowIdx) => (
+          <Text key={rowIdx} style={styles.watermarkRow} numberOfLines={1}>
+            {watermarkLine.repeat(3)}
+          </Text>
+        ))}
+      </View>
     </View>
   );
 }
@@ -229,6 +276,14 @@ export default function RukuniyatIdCardModal({
 }) {
   const [downloading, setDownloading] = useState(false);
   const [sendingWa, setSendingWa] = useState(false);
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub?.remove?.();
+  }, []);
 
   const modalPayRaw = String(record?.payment_status || '').toLowerCase();
   const isModalPaid = modalPayRaw === 'paid' || modalPayRaw === 'completed';
@@ -330,26 +385,31 @@ export default function RukuniyatIdCardModal({
         <Text style={styles.modalHeading}>Rukuniyat Identity Card</Text>
         <Text style={styles.modalSubHint}>Swipe left/right if needed on small screens</Text>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.horizontalScrollContent}
-        >
-          <RukuniyatIdCard
-            record={record}
-            localPhotoUri={localPhotoUri}
-            cardWidth={Math.max(430, Math.min(500, SCREEN_WIDTH + 60))}
-          />
-        </ScrollView>
-
-        {!isModalPaid ? (
+        {!appActive ? (
+          <View style={styles.privacyShieldBox}>
+            <Ionicons name="shield-checkmark" size={34} color="#ffd76a" />
+            <Text style={styles.privacyShieldTitle}>Protected Identity Card</Text>
+          </View>
+        ) : !isModalPaid ? (
           <View style={styles.lockedDownloadBanner}>
-            <Ionicons name="lock-closed" size={15} color="#fde68a" />
+            <Ionicons name="lock-closed" size={20} color="#fde68a" />
             <Text style={styles.lockedDownloadBannerText}>
-              Download & WhatsApp locked — unlocks once Masjid Admin marks PAID.
+              Identity Card Locked — opens ONLY after Masjid Admin marks payment as PAID.
             </Text>
           </View>
-        ) : null}
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.horizontalScrollContent}
+          >
+            <RukuniyatIdCard
+              record={record}
+              localPhotoUri={localPhotoUri}
+              cardWidth={Math.max(430, Math.min(500, SCREEN_WIDTH + 60))}
+            />
+          </ScrollView>
+        )}
 
         <View style={styles.modalActionsRow}>
           {isModalPaid ? (
@@ -494,6 +554,81 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 12.8,
     fontWeight: '800',
+  },
+  lockedCardBox: {
+    backgroundColor: '#fffbeb',
+    borderWidth: 1.5,
+    borderColor: '#f59e0b',
+    borderRadius: 14,
+    paddingVertical: 26,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  lockedCardTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: '#92400e',
+  },
+  lockedCardText: {
+    fontSize: 12,
+    color: '#78350f',
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+  liveSecBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#062614',
+    paddingVertical: 3,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#4ade80',
+  },
+  liveSecText: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    color: '#dcfce7',
+    letterSpacing: 0.9,
+  },
+  watermarkLayer: {
+    position: 'absolute',
+    top: -10,
+    left: -40,
+    right: -40,
+    bottom: -10,
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    transform: [{ rotate: '-18deg' }],
+    opacity: 0.085,
+  },
+  watermarkRow: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#0c4324',
+    letterSpacing: 1.2,
+  },
+  privacyShieldBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 40,
+    paddingHorizontal: 28,
+    borderRadius: 16,
+    backgroundColor: '#0c4324',
+    borderWidth: 1.5,
+    borderColor: '#d4af37',
+  },
+  privacyShieldTitle: {
+    color: '#ffd76a',
+    fontSize: 15,
+    fontWeight: '900',
   },
 
   // Wide Landscape CR-80 Card

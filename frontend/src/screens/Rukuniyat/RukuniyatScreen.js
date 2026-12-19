@@ -1021,12 +1021,12 @@ export default function RukuniyatScreen({ navigation }) {
       setPhoto(null);
       setOwnRecord(insertedRow);
       persistMemory({ ownRecord: insertedRow });
-      setSelectedCardRecord(enrichRecord(insertedRow));
+      // Do NOT open Identity Card before payment is marked PAID!
 
       Toast.show({
         type: 'success',
-        text1: 'Registered (Payment Pending)',
-        text2: `Pay ₹${activeFee} offline to ${selectedMasjid.name} Admin to mark PAID.`,
+        text1: 'Submitted (Payment Pending)',
+        text2: `Pay ₹${activeFee} offline at ${selectedMasjid.name}. ID Card opens after PAID.`,
       });
     } catch (err) {
       Toast.show({
@@ -1963,7 +1963,20 @@ export default function RukuniyatScreen({ navigation }) {
                 const badge = statusColors(isRowPaid, rec.status);
                 const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || ''].filter(Boolean).join(', ');
                 return (
-                  <TouchableOpacity key={rec.id || `m-${idx}`} style={styles.recordCard} onPress={() => setSelectedCardRecord(rec)}>
+                  <TouchableOpacity
+                    key={rec.id || `m-${idx}`}
+                    style={styles.recordCard}
+                    onPress={() => {
+                      if (!isRowPaid) {
+                        Alert.alert(
+                          'Identity Card Locked',
+                          'Pay & mark this application as PAID first to open the Identity Card.'
+                        );
+                        return;
+                      }
+                      setSelectedCardRecord(rec);
+                    }}
+                  >
                     <View style={styles.recordTopRow}>
                       <View style={styles.recordThumb}>
                         {rec.photo_url ? (
@@ -2278,14 +2291,14 @@ export default function RukuniyatScreen({ navigation }) {
             </View>
           ) : null}
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 2 }}>
-            <TouchableOpacity activeOpacity={0.92} onPress={() => setSelectedCardRecord(ownEnriched)}>
-              <RukuniyatIdCard record={ownEnriched} cardWidth={440} />
-            </TouchableOpacity>
-          </ScrollView>
-
           {ownIsPaid ? (
             <>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 2 }}>
+                <TouchableOpacity activeOpacity={0.92} onPress={() => setSelectedCardRecord(ownEnriched)}>
+                  <RukuniyatIdCard record={ownEnriched} cardWidth={440} />
+                </TouchableOpacity>
+              </ScrollView>
+
               <TouchableOpacity style={styles.downloadCardBtn} onPress={handleDownloadOwnCard} disabled={downloadingCard}>
                 {downloadingCard ? <ActivityIndicator size="small" color="#0c4324" /> : <Ionicons name="download" size={17} color="#0c4324" />}
                 <Text style={styles.downloadCardBtnText}>
@@ -2307,19 +2320,22 @@ export default function RukuniyatScreen({ navigation }) {
                   {sendingWaId ? 'Preparing WhatsApp PDF...' : 'Send ID Card PDF on WhatsApp'}
                 </Text>
               </TouchableOpacity>
+
+              <Text style={{ textAlign: 'center', fontSize: 11, color: '#5c7265', marginTop: 7, fontWeight: '600' }}>
+                Tap card for fullscreen • Protected with live watermark
+              </Text>
             </>
           ) : (
-            <View style={styles.lockedDownloadBox}>
-              <Ionicons name="lock-closed" size={18} color="#92400e" />
-              <Text style={styles.lockedDownloadBoxText}>
-                PDF Download & WhatsApp Locked — Pay ₹{Number(ownEnriched.payment_amount) || activeFee} offline at {ownEnriched.masjid_name}. Download unlocks automatically once your Masjid Admin marks PAID.
+            <View style={[styles.lockedDownloadBox, { flexDirection: 'column', alignItems: 'center', paddingVertical: 22, gap: 8 }]}>
+              <Ionicons name="lock-closed" size={32} color="#92400e" />
+              <Text style={{ fontSize: 15, fontWeight: '900', color: '#92400e', textAlign: 'center' }}>
+                Identity Card Locked (Payment Pending)
+              </Text>
+              <Text style={[styles.lockedDownloadBoxText, { textAlign: 'center', flex: 0 }]}>
+                Pay ₹{Number(ownEnriched.payment_amount) || activeFee} offline cash at {ownEnriched.masjid_name}. Your Identity Card, PDF Download & WhatsApp will open automatically once your Masjid Admin marks PAID.
               </Text>
             </View>
           )}
-
-          <Text style={{ textAlign: 'center', fontSize: 11, color: '#5c7265', marginTop: 7, fontWeight: '600' }}>
-            Tap card for fullscreen • Swipe horizontally if needed
-          </Text>
           {!ownEnriched.edit_enabled ? (
             <Text style={styles.lockedNoteText}>
               Details are locked. Ask Master Admin to enable editing if corrections are needed.
@@ -2433,7 +2449,16 @@ export default function RukuniyatScreen({ navigation }) {
                   key={rec.id || `rk-${idx}`}
                   style={[styles.recordCard, isSelected && styles.recordCardSelected]}
                   activeOpacity={0.85}
-                  onPress={() => setSelectedCardRecord(rec)}
+                  onPress={() => {
+                    if (!isRowPaid) {
+                      Alert.alert(
+                        'Identity Card Locked',
+                        'Mark this application as PAID first to open the Identity Card.'
+                      );
+                      return;
+                    }
+                    setSelectedCardRecord(rec);
+                  }}
                 >
                   <View style={styles.recordTopRow}>
                     <TouchableOpacity
