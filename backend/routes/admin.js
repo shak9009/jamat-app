@@ -445,6 +445,94 @@ module.exports = function () {
   router.post('/rukuniyat/export-excel', requireMasterAdmin, handleExportRukuniyatExcel);
   router.get('/rukuniyat/export-excel', requireMasterAdmin, handleExportRukuniyatExcel);
 
+  // Master Admin: Bulk grant/revoke edit permission for selected Rukuniyat applications
+  router.post('/rukuniyat/bulk-edit-grant', requireMasterAdmin, async (req, res) => {
+    const ids = Array.isArray(req.body?.ids)
+      ? [...new Set(req.body.ids.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 100)
+      : [];
+    const enabled = Boolean(req.body?.enabled);
+    if (ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required.' });
+    }
+    try {
+      const { error: colErr } = await supabase
+        .from('rukuniyat_applications')
+        .update({ edit_enabled: enabled, updated_at: new Date().toISOString() })
+        .in('id', ids);
+      if (colErr) {
+        const msg = String(colErr.message || '').toLowerCase();
+        if (!(colErr.code === 'PGRST204' || colErr.code === '42703' || msg.includes('column'))) {
+          throw colErr;
+        }
+      }
+
+      const { data: grantRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_edit_grants')
+        .maybeSingle();
+      const map = grantRow?.value && typeof grantRow.value === 'object' ? { ...grantRow.value } : {};
+      ids.forEach((id) => {
+        if (enabled) map[id] = true;
+        else delete map[id];
+      });
+      const { error: setErr } = await supabase.from('app_settings').upsert(
+        { id: 'rukuniyat_edit_grants', value: map, updated_at: new Date().toISOString() },
+        { onConflict: 'id' }
+      );
+      if (setErr) throw setErr;
+
+      return res.json({ success: true, count: ids.length, edit_enabled: enabled });
+    } catch (err) {
+      console.error('Bulk edit grant error:', err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Master Admin: Bulk delete selected Rukuniyat applications
+  router.post('/rukuniyat/bulk-delete', requireMasterAdmin, async (req, res) => {
+    const ids = Array.isArray(req.body?.ids)
+      ? [...new Set(req.body.ids.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 100)
+      : [];
+    if (ids.length === 0) {
+      return res.status(400).json({ error: 'ids array is required.' });
+    }
+    try {
+      const { error } = await supabase
+        .from('rukuniyat_applications')
+        .delete()
+        .in('id', ids);
+      if (error) throw error;
+
+      const { data: grantRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_edit_grants')
+        .maybeSingle();
+      if (grantRow?.value && typeof grantRow.value === 'object') {
+        const map = { ...grantRow.value };
+        let changed = false;
+        ids.forEach((id) => {
+          if (map[id]) {
+            delete map[id];
+            changed = true;
+          }
+        });
+        if (changed) {
+          await supabase.from('app_settings').upsert(
+            { id: 'rukuniyat_edit_grants', value: map, updated_at: new Date().toISOString() },
+            { onConflict: 'id' }
+          );
+        }
+      }
+
+      return res.json({ success: true, deletedCount: ids.length });
+    } catch (err) {
+      console.error('Bulk delete Rukuniyat error:', err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
   // Master Admin: Grant or revoke edit permission for a Rukuniyat application
   router.post('/rukuniyat/:id/edit-grant', requireMasterAdmin, async (req, res) => {
     const appId = req.params.id;

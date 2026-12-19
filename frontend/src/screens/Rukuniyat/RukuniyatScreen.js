@@ -213,6 +213,8 @@ export default function RukuniyatScreen() {
   // Master Admin Edit Grants (cross-device via app_settings + DB edit_enabled column)
   const [editGrantsMap, setEditGrantsMap] = useState(() => cached?.editGrantsMap || {});
   const [busyRecordId, setBusyRecordId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Normal User Edit Modal (enabled ONLY when Master Admin grants edit permission)
   const [showEditModal, setShowEditModal] = useState(false);
@@ -544,6 +546,7 @@ export default function RukuniyatScreen() {
   const handlePageChange = async (nextPage) => {
     const totalPages = Math.max(1, Math.ceil(stats.matching / PAGE_SIZE));
     if (nextPage < 1 || nextPage > totalPages || pageLoading) return;
+    setSelectedIds([]);
     setPageLoading(true);
     try {
       await fetchPage({ targetPage: nextPage, queryText: debouncedQuery, withExactCount: false });
@@ -1183,6 +1186,7 @@ export default function RukuniyatScreen() {
                 delete nextMap[appId];
                 setEditGrantsMap(nextMap);
               }
+              setSelectedIds((prev) => prev.filter((id) => id !== appId));
 
               const nextExtras = { ...localExtrasMap };
               if (nextExtras[appId]) {
@@ -1222,6 +1226,194 @@ export default function RukuniyatScreen() {
               });
             } finally {
               setBusyRecordId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const toggleSelectRow = (id) => {
+    if (!id) return;
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAllPage = () => {
+    const pageIds = records.map((r) => r?.id).filter(Boolean);
+    setSelectedIds(pageIds);
+  };
+
+  const handleDeselectAll = () => {
+    setSelectedIds([]);
+  };
+
+  const handleBulkEditGrant = async (enabled) => {
+    if (!isMasterAdmin || selectedIds.length === 0 || bulkBusy) return;
+    const targetIds = [...selectedIds];
+    setBulkBusy(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || null;
+      let doneViaApi = false;
+
+      if (token) {
+        try {
+          const res = await fetch(`${API_URL}/api/admin/rukuniyat/bulk-edit-grant`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ ids: targetIds, enabled }),
+          });
+          if (res.ok) doneViaApi = true;
+        } catch (_) {}
+      }
+
+      if (!doneViaApi) {
+        const { error: colErr } = await supabase
+          .from('rukuniyat_applications')
+          .update({ edit_enabled: enabled, updated_at: new Date().toISOString() })
+          .in('id', targetIds);
+        if (colErr && !isMissingColumnError(colErr)) throw colErr;
+
+        const nextMap = { ...editGrantsMap };
+        targetIds.forEach((id) => {
+          if (enabled) nextMap[id] = true;
+          else delete nextMap[id];
+        });
+        const { error: setErr } = await supabase.from('app_settings').upsert(
+          { id: 'rukuniyat_edit_grants', value: nextMap, updated_at: new Date().toISOString() },
+          { onConflict: 'id' }
+        );
+        if (setErr) throw setErr;
+      }
+
+      const nextMap = { ...editGrantsMap };
+      targetIds.forEach((id) => {
+        if (enabled) nextMap[id] = true;
+        else delete nextMap[id];
+      });
+      setEditGrantsMap(nextMap);
+
+      const idSet = new Set(targetIds);
+      const nextList = records.map((r) =>
+        idSet.has(r.id) ? { ...r, edit_enabled: enabled } : r
+      );
+      setRecords(nextList);
+      persistMemory({ records: nextList, editGrantsMap: nextMap });
+      setSelectedIds([]);
+
+      Toast.show({
+        type: 'success',
+        text1: enabled ? 'Edit Enabled (Selected)' : 'Edit Locked (Selected)',
+        text2: `Updated ${targetIds.length} application(s).`,
+      });
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Bulk Action Failed',
+        text2: err?.message || 'Could not update selected applications.',
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDelete = () => {
+    if (!isMasterAdmin || selectedIds.length === 0 || bulkBusy) return;
+    const targetIds = [...selectedIds];
+    Alert.alert(
+      'Delete Selected Applications',
+      `Are you sure you want to permanently delete ${targetIds.length} selected Rukuniyat application(s)?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: `Delete (${targetIds.length})`,
+          style: 'destructive',
+          onPress: async () => {
+            setBulkBusy(true);
+            try {
+              const { data: { session } } = await supabase.auth.getSession();
+              const token = session?.access_token || null;
+              let deletedViaApi = false;
+
+              if (token) {
+                try {
+                  const res = await fetch(`${API_URL}/api/admin/rukuniyat/bulk-delete`, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ ids: targetIds }),
+                  });
+                  if (res.ok) deletedViaApi = true;
+                } catch (_) {}
+              }
+
+              if (!deletedViaApi) {
+                const { error } = await supabase
+                  .from('rukuniyat_applications')
+                  .delete()
+                  .in('id', targetIds);
+                if (error) throw error;
+              }
+
+              const idSet = new Set(targetIds);
+              const nextMap = { ...editGrantsMap };
+              targetIds.forEach((id) => delete nextMap[id]);
+              setEditGrantsMap(nextMap);
+
+              const nextExtras = { ...localExtrasMap };
+              let extrasChanged = false;
+              targetIds.forEach((id) => {
+                if (nextExtras[id]) {
+                  delete nextExtras[id];
+                  extrasChanged = true;
+                }
+              });
+              if (extrasChanged) {
+                setLocalExtrasMap(nextExtras);
+                AsyncStorage.setItem(LOCAL_EXTRAS_KEY, JSON.stringify(nextExtras)).catch(() => {});
+              }
+
+              const remaining = records.filter((r) => !idSet.has(r.id));
+              setRecords(remaining);
+              setSelectedIds([]);
+              persistMemory({ records: remaining, editGrantsMap: nextMap });
+
+              const freshStats = await fetchStats();
+              if (freshStats) {
+                const nextStats = {
+                  ...freshStats,
+                  matching: Math.max(0, (stats.matching || freshStats.total) - targetIds.length),
+                };
+                setStats(nextStats);
+                persistMemory({ stats: nextStats });
+              }
+
+              if (remaining.length === 0 && page > 1) {
+                await fetchPage({ targetPage: page - 1, queryText: debouncedQuery });
+              } else if (remaining.length === 0) {
+                await fetchPage({ targetPage: 1, queryText: debouncedQuery });
+              }
+
+              Toast.show({
+                type: 'success',
+                text1: 'Bulk Delete Complete',
+                text2: `${targetIds.length} application(s) deleted.`,
+              });
+            } catch (err) {
+              Toast.show({
+                type: 'error',
+                text1: 'Bulk Delete Failed',
+                text2: err?.message || 'Could not delete selected records.',
+              });
+            } finally {
+              setBulkBusy(false);
             }
           },
         },
@@ -2216,14 +2408,108 @@ export default function RukuniyatScreen() {
               placeholder="Search name, phone, Aadhaar, door no or area..."
               placeholderTextColor="#8a9a90"
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={(txt) => {
+                setSearchQuery(txt);
+                setSelectedIds([]);
+              }}
             />
             {searchQuery ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <TouchableOpacity
+                onPress={() => {
+                  setSearchQuery('');
+                  setSelectedIds([]);
+                }}
+              >
                 <Ionicons name="close" size={16} color="#5c7265" />
               </TouchableOpacity>
             ) : null}
           </View>
+
+          {/* Select All / Deselect All Toolbar (scoped safely to current page!) */}
+          {!loading && !pageLoading && records.length > 0 ? (() => {
+            const pageIds = records.map((r) => r?.id).filter(Boolean);
+            const allSelected =
+              pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+            return (
+              <>
+                <View style={styles.selectionBar}>
+                  <View style={styles.selectionBtnsGroup}>
+                    <TouchableOpacity
+                      style={[
+                        styles.selectionBtn,
+                        allSelected && { backgroundColor: '#16a34a' },
+                      ]}
+                      onPress={handleSelectAllPage}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="checkbox" size={14} color="#ffffff" />
+                      <Text style={styles.selectionBtnText}>
+                        Select All ({pageIds.length})
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.selectionBtnClear,
+                        selectedIds.length === 0 && styles.selectionBtnClearDisabled,
+                      ]}
+                      onPress={handleDeselectAll}
+                      disabled={selectedIds.length === 0}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="square-outline" size={14} color="#334155" />
+                      <Text style={styles.selectionBtnClearText}>Deselect All</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={styles.selectedCountPill}>
+                    <Text style={styles.selectedCountText}>
+                      {selectedIds.length} Selected
+                    </Text>
+                  </View>
+                </View>
+
+                {selectedIds.length > 0 ? (
+                  <View style={styles.bulkActionsBar}>
+                    <TouchableOpacity
+                      style={styles.miniBtnBlue}
+                      onPress={() => handleBulkEditGrant(true)}
+                      disabled={bulkBusy}
+                    >
+                      <Ionicons name="create-outline" size={13} color="#ffffff" />
+                      <Text style={styles.miniActionText}>
+                        Allow Edit ({selectedIds.length})
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.miniBtnSlate}
+                      onPress={() => handleBulkEditGrant(false)}
+                      disabled={bulkBusy}
+                    >
+                      <Ionicons name="lock-closed" size={13} color="#ffffff" />
+                      <Text style={styles.miniActionText}>Lock Edit</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.miniBtnRed}
+                      onPress={handleBulkDelete}
+                      disabled={bulkBusy}
+                    >
+                      {bulkBusy ? (
+                        <ActivityIndicator size="small" color="#ffffff" />
+                      ) : (
+                        <Ionicons name="trash-outline" size={13} color="#ffffff" />
+                      )}
+                      <Text style={styles.miniActionText}>
+                        Delete ({selectedIds.length})
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+              </>
+            );
+          })() : null}
 
           {loading || pageLoading ? (
             <ActivityIndicator size="small" color="#0c4324" style={{ marginVertical: 20 }} />
@@ -2243,15 +2529,27 @@ export default function RukuniyatScreen() {
               const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || '']
                 .filter(Boolean)
                 .join(', ');
+              const isSelected = Boolean(rec.id && selectedIds.includes(rec.id));
 
               return (
                 <TouchableOpacity
                   key={rec.id || `rk-${idx}`}
-                  style={styles.recordCard}
+                  style={[styles.recordCard, isSelected && styles.recordCardSelected]}
                   activeOpacity={0.85}
                   onPress={() => setSelectedCardRecord(rec)}
                 >
                   <View style={styles.recordTopRow}>
+                    <TouchableOpacity
+                      style={styles.recordCheckbox}
+                      onPress={() => toggleSelectRow(rec.id)}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      <Ionicons
+                        name={isSelected ? 'checkbox' : 'square-outline'}
+                        size={22}
+                        color={isSelected ? '#059669' : '#64748b'}
+                      />
+                    </TouchableOpacity>
                     <View style={styles.recordThumb}>
                       {rec.photo_url ? (
                         <Image
