@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,16 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  ActivityIndicator,
+  Dimensions,
 } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 import { URDU_FONT_FAMILY } from '../constants/fonts';
+import { exportRukuniyatIdCardPdf } from '../services/rukuniyatExportService';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 function formatAadhaarGrouped(raw) {
   const digits = String(raw || '').replace(/\D/g, '').slice(0, 12);
@@ -39,22 +45,23 @@ function getMemberCode(record) {
   return `RKN-${String(record?.phone || 'MEMBER').slice(-6)}`;
 }
 
-function getStatusColors(status) {
-  const s = String(status || 'pending').toLowerCase();
+function getStatusColors(status, isPaid) {
+  const s = isPaid ? 'approved' : String(status || 'pending').toLowerCase();
   if (s === 'approved' || s === 'verified') {
-    return { bg: '#dcfce7', text: '#166534', border: '#86efac' };
+    return { label: 'APPROVED', bg: '#dcfce7', text: '#166534', border: '#86efac' };
   }
   if (s === 'rejected') {
-    return { bg: '#fee2e2', text: '#991b1b', border: '#fca5a5' };
+    return { label: 'REJECTED', bg: '#fee2e2', text: '#991b1b', border: '#fca5a5' };
   }
-  return { bg: '#fef3c7', text: '#92400e', border: '#fcd34d' };
+  return { label: 'PENDING', bg: '#fef3c7', text: '#92400e', border: '#fcd34d' };
 }
 
 /**
- * Compact palm-sized ("ek baalish") official Rukuniyat Identity Card.
- * Top banner features logo + "SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL • RUKUNIYAT".
+ * Wide Landscape CR-80 Style Official Rukuniyat Identity Card.
+ * Built wide and sleek (horizontal 3-zone grid) so names and details stay on clean lines
+ * with zero vertical stretching or awkward text clipping.
  */
-export function RukuniyatIdCard({ record, localPhotoUri = null }) {
+export function RukuniyatIdCard({ record, localPhotoUri = null, cardWidth = null }) {
   const urduStyle = useMemo(
     () => ({
       fontFamily: URDU_FONT_FAMILY,
@@ -68,18 +75,22 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
   if (!record) return null;
 
   const photoSrc = record.photo_url || localPhotoUri || null;
-  const badge = getStatusColors(record.status);
+  const payRaw = String(record.payment_status || '').toLowerCase();
+  const isPaid = payRaw === 'paid' || payRaw === 'completed';
+  const payAmount = Number(record.payment_amount) || 0;
+  const badge = getStatusColors(record.status, isPaid);
   const memberCode = getMemberCode(record);
   const combinedAddr = [record.door_no ? `D.No ${record.door_no}` : '', record.area || '']
     .filter(Boolean)
     .join(', ');
-  const payStatus = String(record.payment_status || 'pending').toUpperCase();
-  const payAmount = Number(record.payment_amount) || 0;
   const qrPayload = `SJAH-KRNL|${memberCode}|${record.name || ''}|${record.phone || ''}`;
 
+  // Wide landscape proportion: always wide enough so names & details never wrap awkwardly
+  const resolvedWidth = cardWidth || Math.max(410, SCREEN_WIDTH - 24);
+
   return (
-    <View style={styles.card}>
-      {/* Top Organization Header with Logo */}
+    <View style={[styles.card, { width: resolvedWidth }]}>
+      {/* Top Emerald & Gold Header Ribbon */}
       <View style={styles.header}>
         <View style={styles.logoFrame}>
           <Image
@@ -89,117 +100,112 @@ export function RukuniyatIdCard({ record, localPhotoUri = null }) {
           />
         </View>
         <View style={styles.headerTextCol}>
-          <Text style={styles.orgTitle}>
-            SHAHAR JAMAAT-E-AHLE HADEES
-          </Text>
-          <Text style={styles.orgSub}>
-            KURNOOL • RUKUNIYAT IDENTITY CARD
-          </Text>
+          <Text style={styles.orgTitle}>SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL</Text>
           <Text style={[styles.orgUrdu, urduStyle]} allowFontScaling={false}>
-            شہر جمعیت اہل حدیث کرنول — رکنیت کارڈ
+            شہر جمعیت اہل حدیث کرنول — رکنیت شناختی کارڈ
           </Text>
+        </View>
+        <View style={styles.cardTypePill}>
+          <Text style={styles.cardTypePillText}>RUKUNIYAT</Text>
         </View>
       </View>
 
-      {/* Gold Accent Rule */}
       <View style={styles.goldStripe} />
 
-      {/* Main Compact Body */}
+      {/* 3-Zone Wide Landscape Body: Photo | Details Grid | QR Verification */}
       <View style={styles.body}>
-        {/* Left: Photo + QR Code */}
+        {/* Left: Photo + Approval Pill */}
         <View style={styles.leftCol}>
           <View style={styles.photoFrame}>
             {photoSrc ? (
               <Image source={{ uri: photoSrc }} style={styles.photo} resizeMode="cover" />
             ) : (
               <View style={styles.photoPlaceholder}>
-                <Ionicons name="person" size={40} color="#7c9686" />
-                <Text style={styles.noPhotoText}>NO PHOTO</Text>
+                <Ionicons name="person" size={34} color="#7c9686" />
+                <Text style={styles.noPhotoText}>PHOTO</Text>
               </View>
             )}
           </View>
-          <View style={styles.qrBox}>
-            <QRCode value={qrPayload} size={62} backgroundColor="#ffffff" color="#0c4324" />
+          <View
+            style={[
+              styles.statusBadge,
+              { backgroundColor: badge.bg, borderColor: badge.border },
+            ]}
+          >
+            <Text style={[styles.statusBadgeText, { color: badge.text }]}>
+              {badge.label}
+            </Text>
           </View>
         </View>
 
-        {/* Right: Member Details */}
-        <View style={styles.rightCol}>
-          <View style={styles.idTopRow}>
-            <Text style={styles.memberIdText}>{memberCode}</Text>
-            <View
-              style={[
-                styles.statusBadge,
-                { backgroundColor: badge.bg, borderColor: badge.border },
-              ]}
-            >
-              <Text style={[styles.statusBadgeText, { color: badge.text }]}>
-                {String(record.status || 'pending').toUpperCase()}
-              </Text>
+        {/* Center: Clean Horizontal 2-Column Details Grid */}
+        <View style={styles.centerCol}>
+          <Text style={styles.memberIdText}>{memberCode}</Text>
+          <Text style={styles.memberName}>{record.name || 'Member'}</Text>
+
+          <View style={styles.metaGridRow}>
+            <View style={styles.metaCell}>
+              <Text style={styles.fieldLabel}>MOBILE</Text>
+              <Text style={styles.fieldValue}>{record.phone || '-'}</Text>
+            </View>
+            <View style={styles.metaCell}>
+              <Text style={styles.fieldLabel}>AADHAAR</Text>
+              <Text style={styles.fieldValue}>{formatAadhaarGrouped(record.aadhaar)}</Text>
             </View>
           </View>
 
-          <Text style={styles.memberName}>
-            {record.name || 'Member'}
-          </Text>
-
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLbl}>Phone:</Text>
-            <Text style={styles.detailVal}>
-              {record.phone || '-'}
-            </Text>
+          <View style={styles.metaFullRow}>
+            <Text style={styles.fieldLabel}>DOOR NO. & AREA</Text>
+            <Text style={styles.fieldValue}>{combinedAddr || '-'}</Text>
           </View>
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLbl}>Aadhaar:</Text>
-            <Text style={styles.detailVal}>
-              {formatAadhaarGrouped(record.aadhaar)}
-            </Text>
+          <View style={styles.metaGridRow}>
+            <View style={styles.metaCell}>
+              <Text style={styles.fieldLabel}>PAYMENT</Text>
+              <Text
+                style={[
+                  styles.fieldValue,
+                  { color: isPaid ? '#15803d' : '#b45309' },
+                ]}
+              >
+                {isPaid
+                  ? payAmount > 0
+                    ? `COMPLETE (₹${payAmount})`
+                    : 'COMPLETE'
+                  : payAmount > 0
+                    ? `PENDING (₹${payAmount})`
+                    : 'PENDING'}
+              </Text>
+            </View>
+            <View style={styles.metaCell}>
+              <Text style={styles.fieldLabel}>REGISTERED</Text>
+              <Text style={styles.fieldValue}>{formatDateTime(record.created_at)}</Text>
+            </View>
           </View>
+        </View>
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLbl}>Address:</Text>
-            <Text style={styles.detailVal}>
-              {combinedAddr || '-'}
-            </Text>
+        {/* Right: QR Verification */}
+        <View style={styles.rightQrCol}>
+          <View style={styles.qrBox}>
+            <QRCode value={qrPayload} size={58} backgroundColor="#ffffff" color="#0c4324" />
           </View>
-
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLbl}>Payment:</Text>
-            <Text
-              style={[
-                styles.detailVal,
-                {
-                  color:
-                    payStatus === 'PAID' || payStatus === 'FREE' ? '#15803d' : '#b45309',
-                  fontWeight: '800',
-                },
-              ]}
-            >
-              {payAmount > 0 ? `${payStatus} (₹${payAmount})` : payStatus}
-              {record.payment_ref ? ` • ${record.payment_ref}` : ''}
-            </Text>
-          </View>
-
-          <View style={styles.dateBox}>
-            <Ionicons name="calendar" size={13} color="#0c4324" />
-            <Text style={styles.dateText}>
-              Registered: {formatDateTime(record.created_at)}
-            </Text>
-          </View>
+          <Text style={styles.qrHint}>SCAN TO</Text>
+          <Text style={styles.qrHint}>VERIFY</Text>
         </View>
       </View>
 
-      {/* Footer Band */}
+      {/* Slim Official Footer Strip */}
       <View style={styles.footer}>
-        <Text style={styles.footerText}>Official Digital Rukuniyat Card • Kurnool, A.P.</Text>
+        <Text style={styles.footerText}>
+          Official Digital Rukuniyat Card • Shahar Jamaat-e-Ahle Hadees, Kurnool, A.P.
+        </Text>
       </View>
     </View>
   );
 }
 
 /**
- * Tap-to-open Identity Card Modal (used by Users, Admins & Master Admin).
+ * Fullscreen modal displaying the wide landscape Identity Card + Download PDF button.
  */
 export default function RukuniyatIdCardModal({
   visible,
@@ -207,6 +213,29 @@ export default function RukuniyatIdCardModal({
   localPhotoUri = null,
   onClose,
 }) {
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownloadCard = async () => {
+    if (!record || downloading) return;
+    setDownloading(true);
+    try {
+      const res = await exportRukuniyatIdCardPdf(record);
+      Toast.show({
+        type: 'success',
+        text1: 'ID Card Downloaded!',
+        text2: `${res.fileName} ready to save/print.`,
+      });
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Download Failed',
+        text2: err?.message || 'Could not download ID Card PDF.',
+      });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <Modal
       visible={Boolean(visible && record)}
@@ -215,19 +244,43 @@ export default function RukuniyatIdCardModal({
       onRequestClose={onClose}
     >
       <View style={styles.modalBackdrop}>
+        <Text style={styles.modalHeading}>Rukuniyat Identity Card</Text>
+        <Text style={styles.modalSubHint}>Swipe left/right if needed on small screens</Text>
+
         <ScrollView
-          contentContainerStyle={styles.modalScroll}
-          showsVerticalScrollIndicator={false}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalScrollContent}
         >
-          <View style={styles.modalCardWrap}>
-            <Text style={styles.modalHeading}>Rukuniyat Identity Card</Text>
-            <RukuniyatIdCard record={record} localPhotoUri={localPhotoUri} />
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.85}>
-              <Ionicons name="close-circle" size={18} color="#ffffff" />
-              <Text style={styles.closeBtnText}>Close Card</Text>
-            </TouchableOpacity>
-          </View>
+          <RukuniyatIdCard
+            record={record}
+            localPhotoUri={localPhotoUri}
+            cardWidth={Math.max(430, Math.min(500, SCREEN_WIDTH + 60))}
+          />
         </ScrollView>
+
+        <View style={styles.modalActionsRow}>
+          <TouchableOpacity
+            style={styles.downloadBtn}
+            onPress={handleDownloadCard}
+            disabled={downloading}
+            activeOpacity={0.85}
+          >
+            {downloading ? (
+              <ActivityIndicator size="small" color="#0c4324" />
+            ) : (
+              <Ionicons name="download" size={17} color="#0c4324" />
+            )}
+            <Text style={styles.downloadBtnText}>
+              {downloading ? 'Saving...' : 'Download ID Card'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.85}>
+            <Ionicons name="close-circle" size={17} color="#ffffff" />
+            <Text style={styles.closeBtnText}>Close</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </Modal>
   );
@@ -236,41 +289,75 @@ export default function RukuniyatIdCardModal({
 const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(6, 26, 14, 0.72)',
+    backgroundColor: 'rgba(6, 26, 14, 0.84)',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  modalScroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 10,
     paddingVertical: 24,
   },
-  modalCardWrap: {
-    alignItems: 'center',
-    width: '100%',
-    maxWidth: 420,
-  },
   modalHeading: {
-    fontSize: 16.5,
+    fontSize: 17,
     fontWeight: '800',
     color: '#ffd76a',
-    marginBottom: 12,
     letterSpacing: 0.4,
   },
+  modalSubHint: {
+    fontSize: 11,
+    color: '#d9f2e1',
+    marginTop: 3,
+    marginBottom: 14,
+  },
+  horizontalScrollContent: {
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  modalActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 18,
+    paddingHorizontal: 16,
+  },
+  downloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#ffd76a',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+  },
+  downloadBtnText: {
+    color: '#0c4324',
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  closeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#0c4324',
+    borderWidth: 1,
+    borderColor: '#ffd76a',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+  },
+  closeBtnText: {
+    color: '#ffffff',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+
+  // Wide Landscape CR-80 Card
   card: {
-    width: '100%',
-    maxWidth: 404,
-    minHeight: 286,
-    backgroundColor: '#f9fcf9',
-    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: '#d4af37',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
+    shadowOpacity: 0.3,
     shadowRadius: 14,
     elevation: 10,
   },
@@ -278,68 +365,73 @@ const styles = StyleSheet.create({
     backgroundColor: '#0c4324',
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
   },
   logoFrame: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#ffffff',
-    padding: 4,
+    padding: 3,
     borderWidth: 1.5,
     borderColor: '#ffd76a',
     justifyContent: 'center',
     alignItems: 'center',
   },
   logo: {
-    width: 46,
-    height: 46,
+    width: 36,
+    height: 36,
   },
   headerTextCol: {
     flex: 1,
   },
   orgTitle: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '900',
     color: '#ffd76a',
-    letterSpacing: 0.35,
-    lineHeight: 18,
-  },
-  orgSub: {
-    fontSize: 10.2,
-    fontWeight: '800',
-    color: '#e5f5eb',
-    letterSpacing: 0.4,
-    marginTop: 2,
+    letterSpacing: 0.3,
   },
   orgUrdu: {
-    fontSize: 14.5,
-    color: '#ffffff',
+    fontSize: 13,
+    color: '#e5f5eb',
     textAlign: 'left',
-    marginTop: 2,
+    marginTop: 1,
+  },
+  cardTypePill: {
+    backgroundColor: '#ffd76a',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  cardTypePillText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#0c4324',
+    letterSpacing: 0.4,
   },
   goldStripe: {
-    height: 3.5,
+    height: 3,
     backgroundColor: '#d4af37',
   },
   body: {
     flexDirection: 'row',
-    paddingHorizontal: 14,
-    paddingVertical: 16,
-    gap: 14,
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 12,
     backgroundColor: '#ffffff',
   },
   leftCol: {
-    width: 98,
+    width: 78,
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
   photoFrame: {
-    width: 94,
-    height: 116,
-    borderRadius: 11,
+    width: 74,
+    height: 90,
+    borderRadius: 9,
     borderWidth: 1.5,
     borderColor: '#d4af37',
     overflow: 'hidden',
@@ -355,118 +447,90 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   noPhotoText: {
-    fontSize: 8.5,
+    fontSize: 8,
     fontWeight: '800',
     color: '#7c9686',
-    marginTop: 3,
   },
-  qrBox: {
-    padding: 5,
-    backgroundColor: '#ffffff',
-    borderRadius: 7,
+  statusBadge: {
+    width: '100%',
+    paddingVertical: 3,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#d4e4da',
-  },
-  rightCol: {
-    flex: 1,
-    gap: 6,
-    justifyContent: 'center',
-  },
-  idTopRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
+  },
+  statusBadgeText: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  centerCol: {
+    flex: 1,
     gap: 5,
   },
   memberIdText: {
-    fontSize: 11.2,
+    fontSize: 9.5,
     fontWeight: '800',
-    color: '#0c4324',
-    letterSpacing: 0.3,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  statusBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    color: '#8f680d',
+    letterSpacing: 0.4,
   },
   memberName: {
-    fontSize: 16.5,
+    fontSize: 15.5,
     fontWeight: '900',
-    color: '#102a1b',
-    lineHeight: 22,
-    marginTop: 2,
-    marginBottom: 3,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 5,
-  },
-  detailLbl: {
-    fontSize: 10.8,
-    fontWeight: '800',
-    color: '#5a7464',
-    width: 56,
-    lineHeight: 16,
-  },
-  detailVal: {
-    flex: 1,
-    fontSize: 11.4,
-    fontWeight: '700',
-    color: '#1c2d23',
-    lineHeight: 16,
-  },
-  dateBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#eef6f0',
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    marginTop: 5,
-  },
-  dateText: {
-    flex: 1,
-    fontSize: 10,
-    fontWeight: '800',
     color: '#0c4324',
-    lineHeight: 14,
+    marginTop: -2,
+    marginBottom: 2,
+  },
+  metaGridRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  metaCell: {
+    flex: 1,
+  },
+  metaFullRow: {
+    width: '100%',
+  },
+  fieldLabel: {
+    fontSize: 7.5,
+    fontWeight: '800',
+    color: '#6b8274',
+    letterSpacing: 0.4,
+  },
+  fieldValue: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#172b20',
+    marginTop: 1,
+  },
+  rightQrCol: {
+    width: 68,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  qrBox: {
+    padding: 4,
+    backgroundColor: '#ffffff',
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#cfe2d6',
+  },
+  qrHint: {
+    fontSize: 7,
+    fontWeight: '800',
+    color: '#4e6958',
+    letterSpacing: 0.4,
   },
   footer: {
     backgroundColor: '#0c4324',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
     alignItems: 'center',
   },
   footerText: {
-    fontSize: 10,
+    fontSize: 8.8,
     fontWeight: '700',
     color: '#ffd76a',
-    letterSpacing: 0.3,
-  },
-  closeBtn: {
-    marginTop: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#0c4324',
-    borderWidth: 1,
-    borderColor: '#ffd76a',
-    borderRadius: 999,
-    paddingHorizontal: 22,
-    paddingVertical: 10,
-  },
-  closeBtnText: {
-    color: '#ffffff',
-    fontSize: 13.5,
-    fontWeight: '800',
+    letterSpacing: 0.25,
   },
 });

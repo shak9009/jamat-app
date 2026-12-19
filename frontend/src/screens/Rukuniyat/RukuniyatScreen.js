@@ -23,9 +23,11 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../config/supabaseClient';
 import { URDU_FONT_FAMILY } from '../../constants/fonts';
 import { uploadImageToSupabase } from '../../services/imageUploadService';
+import { API_URL } from '../../config/apiConfig';
 import {
   exportRukuniyatExcel,
   exportRukuniyatPdf,
+  exportRukuniyatIdCardPdf,
 } from '../../services/rukuniyatExportService';
 import RukuniyatIdCardModal, {
   RukuniyatIdCard,
@@ -33,17 +35,17 @@ import RukuniyatIdCardModal, {
 import styles from '../../styles/RukuniyatScreen.styles';
 
 const PAGE_SIZE = 10; // Strict 10 rows per page in Master Admin (crash-proof at 1,00,000+ rows)
-const MAX_EXCEL_EXPORT = 5000;
+const MAX_EXCEL_EXPORT = 1200; // 20 exact printed pages x 60 members/page
 const MAX_PDF_EXPORT = 1200; // 20 pages x EXACTLY 60 records/page
 const LOCAL_EXTRAS_KEY = 'rukuniyat_local_extras_v1';
-const CACHE_META_KEY = 'rukuniyat_screen_cache_v2';
+const CACHE_META_KEY = 'rukuniyat_screen_cache_v3';
 
 const DEFAULT_CONFIG = {
   enabled: false,
   schedule_enabled: false,
   start_at: null,
   end_at: null,
-  fee: 0,
+  fee: 100, // Strictly paid (no free registrations)
   upi_id: '',
   title: 'Buy Rukuniyat',
   note: 'Coming Soon',
@@ -190,29 +192,33 @@ export default function RukuniyatScreen() {
   // Identity Card Modal
   const [selectedCardRecord, setSelectedCardRecord] = useState(null);
 
-  // User & Admin Form State (Master Admin does NOT submit form!)
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  // User & Admin Form State (Master Admin does NOT submit form; strictly own registered account only!)
+  const lockedAccountName = !isMasterAdmin ? String(user?.name || '').trim() : '';
+  const lockedAccountPhone = !isMasterAdmin ? String(user?.phone || '').replace(/\D/g, '').slice(0, 10) : '';
+  const [name, setName] = useState(lockedAccountName);
+  const [phone, setPhone] = useState(lockedAccountPhone);
   const [aadhaar, setAadhaar] = useState('');
   const [doorNo, setDoorNo] = useState('');
   const [area, setArea] = useState('');
   const [photo, setPhoto] = useState(null); // { uri, base64, mimeType, fileName }
   const [submitting, setSubmitting] = useState(false);
 
-  // Payment Prompt Modal State
+  // Payment Gateway Modal State
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentRef, setPaymentRef] = useState('');
+  const [gatewayInfo, setGatewayInfo] = useState({ configured: false, gateway: 'upi_manual' });
 
   // Master Admin Config Draft State
   const [draftEnabled, setDraftEnabled] = useState(false);
   const [draftScheduleEnabled, setDraftScheduleEnabled] = useState(false);
   const [draftStartAt, setDraftStartAt] = useState(() => new Date());
   const [draftEndAt, setDraftEndAt] = useState(() => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
-  const [draftFee, setDraftFee] = useState('0');
+  const [draftFee, setDraftFee] = useState('100');
   const [draftUpiId, setDraftUpiId] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
   const [pickerState, setPickerState] = useState(null); // { target: 'start'|'end', mode: 'date'|'time' }
   const [exportingType, setExportingType] = useState(null);
+  const [downloadingCard, setDownloadingCard] = useState(false);
 
   const searchMountedRef = useRef(false);
 
@@ -233,8 +239,37 @@ export default function RukuniyatScreen() {
     setDraftEndAt(
       cfg?.end_at ? new Date(cfg.end_at) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     );
-    setDraftFee(String(Number(cfg?.fee) || 0));
+    setDraftFee(String(Math.max(1, Number(cfg?.fee) || 100)));
     setDraftUpiId(String(cfg?.upi_id || ''));
+  }, []);
+
+  // Keep own account details locked to logged-in user profile
+  useEffect(() => {
+    if (!isMasterAdmin) {
+      if (lockedAccountName) setName(lockedAccountName);
+      if (lockedAccountPhone.length === 10) setPhone(lockedAccountPhone);
+    }
+  }, [isMasterAdmin, lockedAccountName, lockedAccountPhone]);
+
+  // Check if live Razorpay Payment Gateway is configured on backend
+  useEffect(() => {
+    let active = true;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 3500);
+    fetch(`${API_URL}/api/payments/config`, { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((j) => {
+        if (active && j?.success) {
+          setGatewayInfo({ configured: Boolean(j.configured), gateway: j.gateway || 'upi_manual' });
+        }
+      })
+      .catch(() => {})
+      .finally(() => clearTimeout(t));
+    return () => {
+      active = false;
+      clearTimeout(t);
+      ctrl.abort();
+    };
   }, []);
 
   const persistMemory = useCallback(
@@ -496,6 +531,14 @@ export default function RukuniyatScreen() {
       Alert.alert('Invalid Time Window', 'End date/time must be after Start date/time.');
       return;
     }
+    const numericFee = Number(draftFee) || 0;
+    if (numericFee < 1) {
+      Alert.alert(
+        'Fee Required',
+        'Free registration is disabled. Please set a Rukuniyat fee of at least ₹1.'
+      );
+      return;
+    }
     setSavingConfig(true);
     const nextConfig = {
       ...config,
@@ -503,7 +546,7 @@ export default function RukuniyatScreen() {
       schedule_enabled: draftScheduleEnabled,
       start_at: draftScheduleEnabled ? draftStartAt.toISOString() : null,
       end_at: draftScheduleEnabled ? draftEndAt.toISOString() : null,
-      fee: Math.max(0, Number(draftFee) || 0),
+      fee: numericFee,
       upi_id: draftUpiId.trim(),
       note: draftEnabled ? 'Open for applications' : 'Coming Soon',
     };
@@ -606,7 +649,18 @@ export default function RukuniyatScreen() {
   const windowState = useMemo(() => evaluateWindowState(config), [config]);
   const isFormDisabled = !windowState.isOpen;
 
+  const activeFee = Math.max(1, Number(config.fee) || 100);
+  const alreadyRegistered = !isMasterAdmin && records.length > 0;
+
   const handleOpenPaymentPrompt = () => {
+    if (alreadyRegistered) {
+      Toast.show({
+        type: 'info',
+        text1: 'Already Registered',
+        text2: 'Each user can register Rukuniyat only once.',
+      });
+      return;
+    }
     if (isFormDisabled) {
       Toast.show({ type: 'info', text1: windowState.label, text2: windowState.detail });
       return;
@@ -645,34 +699,54 @@ export default function RukuniyatScreen() {
 
   const handleOpenUpiApp = async () => {
     const upiId = config.upi_id || donationDetails?.upi_id || '';
-    const amount = Number(config.fee) || 0;
     if (!upiId) {
       Toast.show({ type: 'info', text1: 'UPI Not Set', text2: 'Use bank details shown below or pay offline.' });
       return;
     }
     const url = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
       'Shahar Jamaat-e-Ahle Hadees Kurnool'
-    )}&am=${amount > 0 ? amount : ''}&cu=INR&tn=${encodeURIComponent('Rukuniyat Registration')}`;
+    )}&am=${activeFee}&cu=INR&tn=${encodeURIComponent('Rukuniyat Registration')}`;
     try {
       await Linking.openURL(url);
     } catch (_) {
-      Alert.alert('UPI App Not Found', `Pay to UPI ID: ${upiId}`);
+      Alert.alert('UPI App Not Found', `Pay ₹${activeFee} to UPI ID: ${upiId}`);
     }
   };
 
-  const handleConfirmPaymentAndSubmit = async () => {
-    const fee = Number(config.fee) || 0;
-    if (fee > 0 && paymentRef.trim().length < 4) {
+  const handleConfirmPaymentAndSubmit = async ({ payLater = false } = {}) => {
+    if (alreadyRegistered) {
+      Alert.alert('Already Registered', 'Each user can register Rukuniyat only once.');
+      return;
+    }
+    if (!payLater && paymentRef.trim().length < 6) {
       Toast.show({
         type: 'error',
-        text1: 'Payment Ref Required',
-        text2: 'Enter your UPI / UTR Transaction ID after paying.',
+        text1: 'Payment Verification Required',
+        text2: 'Enter your UPI / UTR Transaction ID (min 6 chars) after paying ₹' + activeFee,
       });
       return;
     }
 
     setSubmitting(true);
     try {
+      // 0. Server-side duplicate check: ONE user = ONE Rukuniyat registration!
+      if (user?.id) {
+        const { data: existingRows } = await supabase
+          .from('rukuniyat_applications')
+          .select('id')
+          .eq('user_id', user.id)
+          .limit(1);
+        if (Array.isArray(existingRows) && existingRows.length > 0) {
+          setShowPaymentModal(false);
+          Alert.alert(
+            'Already Registered',
+            'Your account has already completed Rukuniyat registration.'
+          );
+          await loadAll({ force: true });
+          return;
+        }
+      }
+
       // 1. Upload member photo to Supabase Storage
       let uploadedPhotoUrl = null;
       if (photo?.base64 || photo?.uri) {
@@ -692,6 +766,11 @@ export default function RukuniyatScreen() {
       }
 
       const nowIso = new Date().toISOString();
+      const isPaid = !payLater;
+      // Paid -> immediately PAID & APPROVED (NO "pending"!). Only unpaid ("Pay Later") is pending!
+      const finalStatus = isPaid ? 'approved' : 'pending';
+      const finalPaymentStatus = isPaid ? 'paid' : 'pending';
+
       const basePayload = {
         user_id: user?.id || null,
         name: name.trim(),
@@ -699,24 +778,22 @@ export default function RukuniyatScreen() {
         aadhaar: aadhaar.replace(/\D/g, ''),
         door_no: doorNo.trim(),
         area: area.trim(),
-        status: 'pending',
+        status: finalStatus,
       };
       const extendedPayload = {
         ...basePayload,
         photo_url: uploadedPhotoUrl,
-        payment_status: fee > 0 ? 'paid' : 'free',
-        payment_amount: fee,
-        payment_ref: paymentRef.trim() || null,
+        payment_status: finalPaymentStatus,
+        payment_amount: activeFee,
+        payment_ref: isPaid ? paymentRef.trim() : null,
       };
 
-      let insertedRow = null;
       let { data, error } = await supabase
         .from('rukuniyat_applications')
         .insert([extendedPayload])
         .select()
         .single();
 
-      // Graceful fallback if user has not yet run rukuniyat_v2_migration.sql ALTER TABLE
       if (error && isMissingColumnError(error)) {
         const retry = await supabase
           .from('rukuniyat_applications')
@@ -728,6 +805,12 @@ export default function RukuniyatScreen() {
       }
 
       if (error) {
+        if (error.code === '23505') {
+          setShowPaymentModal(false);
+          Alert.alert('Already Registered', 'Each user account can register Rukuniyat only once.');
+          await loadAll({ force: true });
+          return;
+        }
         if (isMissingTableError(error)) {
           Alert.alert('Setup Required', 'Buy Rukuniyat database setup is pending.');
           return;
@@ -735,16 +818,16 @@ export default function RukuniyatScreen() {
         throw error;
       }
 
-      insertedRow = {
+      const insertedRow = {
         ...(data || extendedPayload),
         created_at: data?.created_at || nowIso,
         photo_url: data?.photo_url || uploadedPhotoUrl || photo?.uri || null,
-        payment_status: data?.payment_status || (fee > 0 ? 'paid' : 'free'),
-        payment_amount: data?.payment_amount ?? fee,
-        payment_ref: data?.payment_ref || paymentRef.trim() || null,
+        payment_status: finalPaymentStatus,
+        payment_amount: activeFee,
+        payment_ref: isPaid ? paymentRef.trim() : null,
+        status: finalStatus,
       };
 
-      // Cache local photo/payment fallback keyed by row id so ID Card shows photo immediately
       if (insertedRow?.id) {
         const nextExtras = {
           ...localExtrasMap,
@@ -760,23 +843,22 @@ export default function RukuniyatScreen() {
       }
 
       setShowPaymentModal(false);
-      setName('');
-      setPhone('');
       setAadhaar('');
       setDoorNo('');
       setArea('');
       setPhoto(null);
       setPaymentRef('');
 
-      // Prepend to user's own list & immediately open the compact Identity Card!
-      setRecords((prev) => [insertedRow, ...prev]);
-      persistMemory({ records: [insertedRow, ...records] });
+      setRecords([insertedRow]);
+      persistMemory({ records: [insertedRow] });
       setSelectedCardRecord(insertedRow);
 
       Toast.show({
         type: 'success',
-        text1: 'Rukuniyat Registered!',
-        text2: 'Your digital Identity Card is ready.',
+        text1: isPaid ? 'Payment Complete • Approved!' : 'Saved (Payment Pending)',
+        text2: isPaid
+          ? 'Your Rukuniyat Identity Card is ready.'
+          : 'Complete payment to approve your registration.',
       });
     } catch (err) {
       Toast.show({
@@ -828,23 +910,25 @@ export default function RukuniyatScreen() {
         const { data: { session } } = await supabase.auth.getSession();
         const token = session?.access_token || null;
 
-        // Fetch local fallback chunk too in case backend ExcelJS service is sleeping
-        let fallbackRows = [];
-        if (!token) {
-          const orFilter = buildSearchFilter(debouncedQuery);
+        // ALWAYS fetch full matching data chunks (never only the 10-row page!)
+        const orFilter = buildSearchFilter(debouncedQuery);
+        const fullRows = [];
+        const chunkSize = 600;
+        for (let off = 0; off < MAX_EXCEL_EXPORT; off += chunkSize) {
           let q = supabase
             .from('rukuniyat_applications')
             .select('*')
             .order('created_at', { ascending: false })
-            .range(0, 999);
+            .range(off, Math.min(MAX_EXCEL_EXPORT, off + chunkSize) - 1);
           if (orFilter) q = q.or(orFilter);
-          const { data } = await q;
-          fallbackRows = Array.isArray(data) ? data : [];
-        } else {
-          fallbackRows = records;
+          const { data, error } = await q;
+          if (error) throw error;
+          if (!Array.isArray(data) || data.length === 0) break;
+          fullRows.push(...data);
+          if (data.length < chunkSize) break;
         }
 
-        const res = await exportRukuniyatExcel(fallbackRows, {
+        const res = await exportRukuniyatExcel(fullRows, {
           token,
           searchQuery: debouncedQuery,
           limit: MAX_EXCEL_EXPORT,
@@ -852,10 +936,8 @@ export default function RukuniyatScreen() {
         });
         Toast.show({
           type: 'success',
-          text1: res.withLogo ? 'Branded Excel Ready!' : 'Excel Ready',
-          text2: `${formatIndianNumber(res.count)} record(s) exported${
-            res.withLogo ? ' with Jamat logos.' : '.'
-          }`,
+          text1: res.withLogo ? 'Excel Ready (Logo + 60/page)!' : 'Excel Ready (60/page)!',
+          text2: `${formatIndianNumber(res.count)} member(s) across ${res.pages} printed page(s).`,
         });
       } else {
         // PDF: fetch up to 1,200 rows (= 20 pages x EXACTLY 60 rows per page!)
@@ -896,19 +978,52 @@ export default function RukuniyatScreen() {
 
   const enrichRecord = useCallback(
     (rec) => {
+      if (!rec) return rec;
       const extra = rec?.id ? localExtrasMap[rec.id] : null;
-      if (!extra) return rec;
+      const mergedPayStatusRaw =
+        rec.payment_status ||
+        extra?.payment_status ||
+        (String(rec.status || '').toLowerCase() === 'approved' ||
+        String(rec.status || '').toLowerCase() === 'verified'
+          ? 'paid'
+          : 'pending');
+      const isRowPaid =
+        String(mergedPayStatusRaw).toLowerCase() === 'paid' ||
+        String(mergedPayStatusRaw).toLowerCase() === 'completed';
       return {
         ...rec,
-        photo_url: rec.photo_url || extra.photo_url || null,
-        payment_status: rec.payment_status || extra.payment_status || 'pending',
-        payment_amount: rec.payment_amount ?? extra.payment_amount ?? 0,
-        payment_ref: rec.payment_ref || extra.payment_ref || null,
+        photo_url: rec.photo_url || extra?.photo_url || null,
+        payment_status: isRowPaid ? 'paid' : 'pending',
+        payment_amount: rec.payment_amount ?? extra?.payment_amount ?? activeFee,
+        payment_ref: rec.payment_ref || extra?.payment_ref || null,
+        status: isRowPaid ? 'approved' : rec.status || 'pending',
       };
     },
-    [localExtrasMap]
+    [localExtrasMap, activeFee]
   );
 
+  const handleDownloadOwnCard = async () => {
+    if (!records.length || downloadingCard) return;
+    setDownloadingCard(true);
+    try {
+      const res = await exportRukuniyatIdCardPdf(enrichRecord(records[0]));
+      Toast.show({
+        type: 'success',
+        text1: 'ID Card Downloaded!',
+        text2: `${res.fileName} ready to save/print.`,
+      });
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Download Failed',
+        text2: err?.message || 'Could not download ID Card PDF.',
+      });
+    } finally {
+      setDownloadingCard(false);
+    }
+  };
+
+  const activeUpiId = config.upi_id || donationDetails?.upi_id || '';
   const totalPages = Math.max(1, Math.ceil(stats.matching / PAGE_SIZE));
 
   return (
@@ -1076,19 +1191,19 @@ export default function RukuniyatScreen() {
           ) : null}
 
           <View style={styles.doorAreaRow}>
-            <View style={[styles.fieldGroup, { flex: 0.4 }]}>
-              <Text style={styles.subLabel}>Fee (₹)</Text>
+            <View style={[styles.fieldGroup, { flex: 0.42 }]}>
+              <Text style={styles.subLabel}>Fee (₹, Min ₹1) *</Text>
               <View style={styles.inputWrap}>
                 <TextInput
                   style={styles.input}
                   keyboardType="numeric"
                   value={draftFee}
                   onChangeText={(v) => setDraftFee(v.replace(/\D/g, ''))}
-                  placeholder="0"
+                  placeholder="100"
                 />
               </View>
             </View>
-            <View style={[styles.fieldGroup, { flex: 0.6 }]}>
+            <View style={[styles.fieldGroup, { flex: 0.58 }]}>
               <Text style={styles.subLabel}>UPI ID (Optional)</Text>
               <View style={styles.inputWrap}>
                 <TextInput
@@ -1155,7 +1270,7 @@ export default function RukuniyatScreen() {
               ) : (
                 <Ionicons name="download" size={16} color="#fff" />
               )}
-              <Text style={styles.exportBtnText}>Excel (With Logo)</Text>
+              <Text style={styles.exportBtnText}>Excel (60 / Page)</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1175,13 +1290,36 @@ export default function RukuniyatScreen() {
         </View>
       ) : null}
 
-      {/* Form — ONLY for Users & Admins (Master Admin does NOT submit!) */}
-      {!isMasterAdmin ? (
+      {/* Registration Completed Banner OR Form (ONLY for Users & Admins — 1 registration per account!) */}
+      {!isMasterAdmin && alreadyRegistered ? (
+        <View style={styles.completedBanner}>
+          <Ionicons name="checkmark-circle" size={26} color="#059669" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.completedTitle}>Registration Completed</Text>
+            <Text style={[styles.completedUrdu, urduStyle]} allowFontScaling={false}>
+              رکنیت رجسٹریشن مکمل ہو چکی ہے
+            </Text>
+            <Text style={styles.completedText}>
+              You have already registered Rukuniyat for your account. Duplicate registration is not
+              allowed. View or download your official Identity Card below.
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {!isMasterAdmin && !alreadyRegistered ? (
         <View style={[styles.card, isFormDisabled && styles.cardDisabled]}>
           <Text style={styles.sectionTitle}>Rukuniyat Registration Form</Text>
           <Text style={[styles.sectionSubUrdu, urduStyle]} allowFontScaling={false}>
             رکنیت فارم اور فوٹو اپ لوڈ
           </Text>
+
+          <View style={styles.ownAccountPill}>
+            <Ionicons name="lock-closed" size={14} color="#0c4324" />
+            <Text style={styles.ownAccountPillText} numberOfLines={1}>
+              Own Account Only — Registering for: {user?.name || user?.email || 'Your Account'}
+            </Text>
+          </View>
 
           {/* Member Photo Upload */}
           <View style={styles.fieldGroup}>
@@ -1231,15 +1369,27 @@ export default function RukuniyatScreen() {
                 پورا نام
               </Text>
             </View>
-            <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-              <Ionicons name="person" size={17} color={isFormDisabled ? '#8a9a90' : '#0c4324'} />
+            <View
+              style={[
+                styles.inputWrap,
+                (isFormDisabled || Boolean(lockedAccountName)) && styles.inputWrapDisabled,
+              ]}
+            >
+              <Ionicons
+                name={lockedAccountName ? 'lock-closed' : 'person'}
+                size={17}
+                color={isFormDisabled || lockedAccountName ? '#6b7d72' : '#0c4324'}
+              />
               <TextInput
-                style={[styles.input, isFormDisabled && styles.inputDisabledText]}
-                placeholder="Enter full name"
+                style={[
+                  styles.input,
+                  (isFormDisabled || Boolean(lockedAccountName)) && styles.inputDisabledText,
+                ]}
+                placeholder="Enter your full name"
                 placeholderTextColor="#8a9a90"
                 value={name}
                 onChangeText={setName}
-                editable={!isFormDisabled}
+                editable={!isFormDisabled && !lockedAccountName}
               />
             </View>
           </View>
@@ -1251,17 +1401,29 @@ export default function RukuniyatScreen() {
                 فون نمبر
               </Text>
             </View>
-            <View style={[styles.inputWrap, isFormDisabled && styles.inputWrapDisabled]}>
-              <Ionicons name="call" size={17} color={isFormDisabled ? '#8a9a90' : '#0c4324'} />
+            <View
+              style={[
+                styles.inputWrap,
+                (isFormDisabled || lockedAccountPhone.length === 10) && styles.inputWrapDisabled,
+              ]}
+            >
+              <Ionicons
+                name={lockedAccountPhone.length === 10 ? 'lock-closed' : 'call'}
+                size={17}
+                color={isFormDisabled || lockedAccountPhone.length === 10 ? '#6b7d72' : '#0c4324'}
+              />
               <TextInput
-                style={[styles.input, isFormDisabled && styles.inputDisabledText]}
+                style={[
+                  styles.input,
+                  (isFormDisabled || lockedAccountPhone.length === 10) && styles.inputDisabledText,
+                ]}
                 placeholder="10-digit mobile number"
                 placeholderTextColor="#8a9a90"
                 keyboardType="phone-pad"
                 maxLength={10}
                 value={phone}
                 onChangeText={(v) => setPhone(v.replace(/\D/g, '').slice(0, 10))}
-                editable={!isFormDisabled}
+                editable={!isFormDisabled && lockedAccountPhone.length !== 10}
               />
             </View>
           </View>
@@ -1345,41 +1507,94 @@ export default function RukuniyatScreen() {
             <Text style={styles.submitBtnText}>
               {isFormDisabled
                 ? `${windowState.label} (Disabled)`
-                : Number(config.fee) > 0
-                  ? `Proceed to Payment (₹${config.fee})`
-                  : 'Proceed & Get Identity Card'}
+                : `Pay ₹${activeFee} & Register`}
             </Text>
           </TouchableOpacity>
         </View>
       ) : null}
 
-      {/* Own Compact Identity Card Preview for Users & Admins after submitting */}
-      {!isMasterAdmin && records.length > 0 ? (
-        <View style={styles.card}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>My Rukuniyat Identity Card</Text>
-            <Ionicons name="id-card" size={20} color="#0c4324" />
-          </View>
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={() => setSelectedCardRecord(enrichRecord(records[0]))}
-            style={{ alignItems: 'center' }}
-          >
-            <RukuniyatIdCard record={enrichRecord(records[0])} />
-          </TouchableOpacity>
-          <Text
-            style={{
-              textAlign: 'center',
-              fontSize: 11,
-              color: '#5c7265',
-              marginTop: 8,
-              fontWeight: '600',
-            }}
-          >
-            Tap card to view fullscreen ID Card
-          </Text>
-        </View>
-      ) : null}
+      {/* Own Wide Landscape Identity Card Preview + Download Button */}
+      {!isMasterAdmin && records.length > 0
+        ? (() => {
+            const ownRec = enrichRecord(records[0]);
+            const ownPayRaw = String(ownRec?.payment_status || '').toLowerCase();
+            const ownIsPaid = ownPayRaw === 'paid' || ownPayRaw === 'completed';
+            return (
+              <View style={styles.card}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionTitle}>My Rukuniyat Identity Card</Text>
+                  <Ionicons name="id-card" size={20} color="#0c4324" />
+                </View>
+
+                <View
+                  style={[
+                    styles.cardStatusStrip,
+                    ownIsPaid
+                      ? { backgroundColor: '#dcfce7', borderColor: '#86efac' }
+                      : { backgroundColor: '#fef3c7', borderColor: '#fcd34d' },
+                  ]}
+                >
+                  <Ionicons
+                    name={ownIsPaid ? 'checkmark-circle' : 'time-outline'}
+                    size={16}
+                    color={ownIsPaid ? '#166534' : '#92400e'}
+                  />
+                  <Text
+                    style={[
+                      styles.cardStatusStripText,
+                      { color: ownIsPaid ? '#166534' : '#92400e' },
+                    ]}
+                  >
+                    {ownIsPaid
+                      ? `PAYMENT COMPLETE (₹${Number(ownRec.payment_amount) || activeFee}) • APPROVED`
+                      : `PAYMENT PENDING (₹${Number(ownRec.payment_amount) || activeFee})`}
+                  </Text>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingVertical: 2 }}
+                >
+                  <TouchableOpacity
+                    activeOpacity={0.92}
+                    onPress={() => setSelectedCardRecord(ownRec)}
+                  >
+                    <RukuniyatIdCard record={ownRec} cardWidth={440} />
+                  </TouchableOpacity>
+                </ScrollView>
+
+                <TouchableOpacity
+                  style={styles.downloadCardBtn}
+                  onPress={handleDownloadOwnCard}
+                  disabled={downloadingCard}
+                  activeOpacity={0.85}
+                >
+                  {downloadingCard ? (
+                    <ActivityIndicator size="small" color="#0c4324" />
+                  ) : (
+                    <Ionicons name="download" size={17} color="#0c4324" />
+                  )}
+                  <Text style={styles.downloadCardBtnText}>
+                    {downloadingCard ? 'Generating PDF...' : 'Download ID Card (PDF)'}
+                  </Text>
+                </TouchableOpacity>
+
+                <Text
+                  style={{
+                    textAlign: 'center',
+                    fontSize: 11,
+                    color: '#5c7265',
+                    marginTop: 7,
+                    fontWeight: '600',
+                  }}
+                >
+                  Tap card for fullscreen view • Swipe left/right if needed
+                </Text>
+              </View>
+            );
+          })()
+        : null}
 
       {/* Master Admin Records List (Strict 10 per page — tap any row to open Identity Card!) */}
       {isMasterAdmin ? (
@@ -1427,7 +1642,10 @@ export default function RukuniyatScreen() {
           ) : (
             records.map((rawRec, idx) => {
               const rec = enrichRecord(rawRec);
-              const badge = statusColors(rec.status);
+              const recPayRaw = String(rec.payment_status || '').toLowerCase();
+              const isRowPaid = recPayRaw === 'paid' || recPayRaw === 'completed';
+              const effectiveStatus = isRowPaid ? 'approved' : rec.status || 'pending';
+              const badge = statusColors(effectiveStatus);
               const globalSno = (page - 1) * PAGE_SIZE + idx + 1;
               const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || '']
                 .filter(Boolean)
@@ -1459,7 +1677,7 @@ export default function RukuniyatScreen() {
                         </Text>
                         <View style={[styles.recordStatusPill, { backgroundColor: badge.bg }]}>
                           <Text style={[styles.recordStatusText, { color: badge.text }]}>
-                            {String(rec.status || 'pending').toUpperCase()}
+                            {String(effectiveStatus).toUpperCase()}
                           </Text>
                         </View>
                       </View>
@@ -1470,7 +1688,8 @@ export default function RukuniyatScreen() {
                         {combinedAddr || '-'}
                       </Text>
                       <Text style={[styles.recordLineText, { color: '#5c7265', fontSize: 11 }]}>
-                        {formatShortDate(rec.created_at)}
+                        {formatShortDate(rec.created_at)} •{' '}
+                        {isRowPaid ? 'Payment Complete' : 'Payment Pending'}
                       </Text>
                     </View>
                   </View>
@@ -1481,7 +1700,7 @@ export default function RukuniyatScreen() {
                       <Text style={styles.tapCardHintText}>Tap to open ID Card</Text>
                     </View>
                     <View style={{ flexDirection: 'row', gap: 6 }}>
-                      {String(rec.status).toLowerCase() !== 'approved' ? (
+                      {String(effectiveStatus).toLowerCase() !== 'approved' ? (
                         <TouchableOpacity
                           style={[styles.miniActionBtn, { backgroundColor: '#16a34a' }]}
                           onPress={() => handleUpdateStatus(rec.id, 'approved')}
@@ -1489,7 +1708,7 @@ export default function RukuniyatScreen() {
                           <Text style={styles.miniActionText}>Approve</Text>
                         </TouchableOpacity>
                       ) : null}
-                      {String(rec.status).toLowerCase() !== 'pending' ? (
+                      {!isRowPaid && String(effectiveStatus).toLowerCase() !== 'pending' ? (
                         <TouchableOpacity
                           style={[styles.miniActionBtn, { backgroundColor: '#d97706' }]}
                           onPress={() => handleUpdateStatus(rec.id, 'pending')}
@@ -1536,7 +1755,7 @@ export default function RukuniyatScreen() {
         </View>
       ) : null}
 
-      {/* Payment Prompt Modal (after clicking Submit on Rukuniyat form) */}
+      {/* Payment Gateway Prompt Modal (strictly paid — NO free fee!) */}
       <Modal
         visible={showPaymentModal}
         transparent
@@ -1544,27 +1763,58 @@ export default function RukuniyatScreen() {
         onRequestClose={() => setShowPaymentModal(false)}
       >
         <View style={styles.payBackdrop}>
-          <View style={styles.payCard}>
-            <Text style={styles.payTitle}>Complete Payment</Text>
-            <View style={styles.paySummaryBox}>
-              <Text style={styles.paySummaryText}>Name: {name}</Text>
-              <Text style={styles.paySummaryText}>Phone: {phone}</Text>
-              <Text style={styles.paySummaryText}>
-                Address: D.No {doorNo}, {area}
-              </Text>
-              <View style={styles.payFeeRow}>
-                <Text style={styles.payFeeLabel}>Rukuniyat Fee</Text>
-                <Text style={styles.payFeeValue}>
-                  {Number(config.fee) > 0 ? `₹${config.fee}` : 'FREE'}
+          <ScrollView
+            style={{ width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.payCard}>
+              <Text style={styles.payTitle}>Complete Rukuniyat Payment</Text>
+
+              <View
+                style={[
+                  styles.gatewayPill,
+                  gatewayInfo.configured
+                    ? { backgroundColor: '#dcfce7', borderColor: '#86efac' }
+                    : { backgroundColor: '#fffbeb', borderColor: '#fcd34d' },
+                ]}
+              >
+                <Ionicons
+                  name={gatewayInfo.configured ? 'shield-checkmark' : 'card'}
+                  size={13}
+                  color={gatewayInfo.configured ? '#166534' : '#92400e'}
+                />
+                <Text
+                  style={[
+                    styles.gatewayPillText,
+                    { color: gatewayInfo.configured ? '#166534' : '#92400e' },
+                  ]}
+                >
+                  {gatewayInfo.configured
+                    ? 'Razorpay Live Gateway Active'
+                    : 'UPI / Bank Transfer Verification'}
                 </Text>
               </View>
-            </View>
 
-            {Number(config.fee) > 0 ? (
-              <>
+              <View style={styles.paySummaryBox}>
+                <Text style={styles.paySummaryText}>Name: {name}</Text>
+                <Text style={styles.paySummaryText}>Phone: {phone}</Text>
+                <Text style={styles.paySummaryText}>
+                  Address: D.No {doorNo}, {area}
+                </Text>
+                <View style={styles.payFeeRow}>
+                  <Text style={styles.payFeeLabel}>Rukuniyat Fee</Text>
+                  <Text style={styles.payFeeValue}>₹{activeFee}</Text>
+                </View>
+              </View>
+
+              {activeUpiId ||
+              donationDetails?.bank_name ||
+              donationDetails?.account_no ||
+              donationDetails?.ifsc ? (
                 <View style={styles.payBankBox}>
-                  {config.upi_id ? (
-                    <Text style={styles.payBankText}>UPI ID: {config.upi_id}</Text>
+                  {activeUpiId ? (
+                    <Text style={styles.payBankText}>UPI ID: {activeUpiId}</Text>
                   ) : null}
                   {donationDetails?.bank_name ? (
                     <Text style={styles.payBankText}>Bank: {donationDetails.bank_name}</Text>
@@ -1576,56 +1826,63 @@ export default function RukuniyatScreen() {
                     <Text style={styles.payBankText}>IFSC: {donationDetails.ifsc}</Text>
                   ) : null}
                 </View>
+              ) : null}
 
-                {config.upi_id ? (
-                  <TouchableOpacity style={styles.upiBtn} onPress={handleOpenUpiApp}>
-                    <Ionicons name="card" size={16} color="#fff" />
-                    <Text style={styles.upiBtnText}>Pay ₹{config.fee} via UPI App</Text>
-                  </TouchableOpacity>
-                ) : null}
+              {activeUpiId ? (
+                <TouchableOpacity style={styles.upiBtn} onPress={handleOpenUpiApp}>
+                  <Ionicons name="card" size={16} color="#fff" />
+                  <Text style={styles.upiBtnText}>Pay ₹{activeFee} via UPI App</Text>
+                </TouchableOpacity>
+              ) : null}
 
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Transaction / UTR Reference ID *</Text>
-                  <View style={[styles.inputWrap, { marginTop: 5 }]}>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Enter UPI / Bank Ref No."
-                      value={paymentRef}
-                      onChangeText={setPaymentRef}
-                    />
-                  </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Transaction / UTR Reference ID (min 6 chars) *</Text>
+                <View style={[styles.inputWrap, { marginTop: 5 }]}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter UPI / Bank Ref No. after paying"
+                    placeholderTextColor="#8a9a90"
+                    value={paymentRef}
+                    onChangeText={setPaymentRef}
+                    autoCapitalize="characters"
+                  />
                 </View>
-              </>
-            ) : null}
+              </View>
 
-            <View style={styles.payBtnsRow}>
               <TouchableOpacity
-                style={styles.payCancelBtn}
-                onPress={() => setShowPaymentModal(false)}
-                disabled={submitting}
-              >
-                <Text style={styles.payCancelText}>Back</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.payConfirmBtn}
-                onPress={handleConfirmPaymentAndSubmit}
+                style={styles.payPrimaryFullBtn}
+                onPress={() => handleConfirmPaymentAndSubmit({ payLater: false })}
                 disabled={submitting}
               >
                 {submitting ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <Ionicons name="checkmark-circle" size={16} color="#fff" />
+                  <Ionicons name="checkmark-circle" size={17} color="#fff" />
                 )}
                 <Text style={styles.payConfirmText}>
-                  {submitting
-                    ? 'Submitting...'
-                    : Number(config.fee) > 0
-                      ? 'Confirm & Submit'
-                      : 'Submit & Open Card'}
+                  {submitting ? 'Verifying & Approving...' : 'Payment Done • Approve Now'}
                 </Text>
               </TouchableOpacity>
+
+              <View style={styles.payBtnsRow}>
+                <TouchableOpacity
+                  style={styles.payBackBtn}
+                  onPress={() => setShowPaymentModal(false)}
+                  disabled={submitting}
+                >
+                  <Text style={styles.payCancelText}>Back</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.payLaterBtn}
+                  onPress={() => handleConfirmPaymentAndSubmit({ payLater: true })}
+                  disabled={submitting}
+                >
+                  <Ionicons name="time-outline" size={15} color="#92400e" />
+                  <Text style={styles.payLaterText}>Pay Later (Keep Pending)</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
 

@@ -315,14 +315,11 @@ async function generateUsersExcel(users = []) {
 }
 
 /**
- * Generate a beautifully styled, A4 Landscape Excel file for Rukuniyat records
- * with embedded organization logos (Left: Logo_Ahle_Hadith, Right: JamatLogo).
- *
- * @param {Array} records Rukuniyat application rows
- * @param {Object} meta Optional metadata ({ totalCount, searchQuery })
- * @returns {Promise<Buffer>} Excel file buffer
+ * Generate a print-ready A4 Portrait Excel file for Rukuniyat records with embedded logos
+ * and EXACTLY 60 members per printed page (rows 1-60 on Page 1, 61-120 on Page 2, etc.).
  */
 async function generateRukuniyatExcel(records = [], meta = {}) {
+  const ROWS_PER_PAGE = 60;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'JamaitApp';
   workbook.lastModifiedBy = 'Shahar Jamaat-e-Ahle Hadees, Kurnool';
@@ -332,26 +329,27 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
   const worksheet = workbook.addWorksheet('Rukuniyat Records', {
     pageSetup: {
       paperSize: 9, // A4 ISO
-      orientation: 'landscape',
+      orientation: 'portrait',
       fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
+      fitToWidth: 1, // Fit ALL 8 columns onto ONE page width
+      fitToHeight: 0, // Honor explicit 60-row horizontal page breaks
       margins: {
-        left: 0.25,
-        right: 0.25,
-        top: 0.35,
-        bottom: 0.35,
-        header: 0.15,
-        footer: 0.15,
+        left: 0.18,
+        right: 0.18,
+        top: 0.22,
+        bottom: 0.22,
+        header: 0.08,
+        footer: 0.08,
       },
       horizontalCentered: true,
     },
     views: [{ showGridLines: true, state: 'frozen', ySplit: 6 }],
   });
 
-  worksheet.pageSetup.printTitlesRow = '6:6';
+  // Repeat title + column header on every printed page
+  worksheet.pageSetup.printTitlesRow = '1:6';
 
-  // Locate both logos
+  // Use lightweight logo.png (70 KB) so mobile Excel/WPS never renders blank sheets from oversized images
   const possibleAssetsDirs = [
     path.resolve(__dirname, '../../frontend/assets'),
     path.resolve(__dirname, '../assets'),
@@ -362,10 +360,13 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
   let logo1Path = null;
   let logo2Path = null;
   for (const dir of possibleAssetsDirs) {
+    const compact = path.join(dir, 'logo.png');
     const l1 = path.join(dir, 'Logo_Ahle_Hadith.png');
     const l2 = path.join(dir, 'JamatLogo.png');
-    if (!logo1Path && fs.existsSync(l1)) logo1Path = l1;
-    if (!logo2Path && fs.existsSync(l2)) logo2Path = l2;
+    if (!logo1Path && fs.existsSync(compact)) logo1Path = compact;
+    else if (!logo1Path && fs.existsSync(l1)) logo1Path = l1;
+    if (!logo2Path && fs.existsSync(compact)) logo2Path = compact;
+    else if (!logo2Path && fs.existsSync(l2)) logo2Path = l2;
   }
   if (!logo1Path && logo2Path) logo1Path = logo2Path;
   if (!logo2Path && logo1Path) logo2Path = logo1Path;
@@ -374,8 +375,8 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     try {
       const logo1Id = workbook.addImage({ filename: logo1Path, extension: 'png' });
       worksheet.addImage(logo1Id, {
-        tl: { col: 0.15, row: 1.08 },
-        ext: { width: 66, height: 66 },
+        tl: { col: 0.05, row: 0.3 },
+        ext: { width: 42, height: 42 },
         editAs: 'oneCell',
       });
     } catch (e) {
@@ -387,8 +388,8 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     try {
       const logo2Id = workbook.addImage({ filename: logo2Path, extension: 'png' });
       worksheet.addImage(logo2Id, {
-        tl: { col: 8.2, row: 1.08 },
-        ext: { width: 66, height: 66 },
+        tl: { col: 7.25, row: 0.3 },
+        ext: { width: 42, height: 42 },
         editAs: 'oneCell',
       });
     } catch (e) {
@@ -396,86 +397,76 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     }
   }
 
-  // Row heights
-  worksheet.getRow(1).height = 8;
-  worksheet.getRow(2).height = 30;
-  worksheet.getRow(3).height = 20;
-  worksheet.getRow(4).height = 18;
-  worksheet.getRow(5).height = 10;
-  worksheet.getRow(6).height = 28;
+  // Compact header rows (total ~71pt -> leaves full space for EXACTLY 60 rows on A4 Portrait!)
+  worksheet.getRow(1).height = 6;
+  worksheet.getRow(2).height = 20;
+  worksheet.getRow(3).height = 13;
+  worksheet.getRow(4).height = 12;
+  worksheet.getRow(5).height = 4;
+  worksheet.getRow(6).height = 16;
 
-  // Header Banner text (B to H merged, flanked by left & right logos)
-  worksheet.mergeCells('B2:H2');
+  worksheet.mergeCells('B2:G2');
   const titleCell = worksheet.getCell('B2');
   titleCell.value = 'SHAHAR JAMAAT-E-AHLE HADEES, KURNOOL';
-  titleCell.font = { name: 'Calibri', size: 19, bold: true, color: { argb: 'FF0C4324' } };
+  titleCell.font = { name: 'Calibri', size: 13.5, bold: true, color: { argb: 'FF0C4324' } };
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  worksheet.mergeCells('B3:H3');
+  worksheet.mergeCells('B3:G3');
   const subCell = worksheet.getCell('B3');
-  subCell.value = 'RUKUNIYAT MEMBERSHIP RECORDS DIRECTORY';
-  subCell.font = { name: 'Calibri', size: 11.5, bold: true, color: { argb: 'FF8F680D' } };
+  subCell.value = 'RUKUNIYAT MEMBERSHIP RECORDS (60 MEMBERS / PAGE)';
+  subCell.font = { name: 'Calibri', size: 8.5, bold: true, color: { argb: 'FF8F680D' } };
   subCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
   const exportDate = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   });
   const totalTxt = meta?.totalCount ? ` of ${Number(meta.totalCount).toLocaleString('en-IN')} total` : '';
   const filterTxt = meta?.searchQuery ? ` | Filter: "${meta.searchQuery}"` : '';
 
-  worksheet.mergeCells('B4:H4');
+  worksheet.mergeCells('B4:G4');
   const metaCell = worksheet.getCell('B4');
-  metaCell.value = `Exported: ${exportDate} | Records: ${records.length.toLocaleString('en-IN')}${totalTxt}${filterTxt} | A4 Landscape`;
-  metaCell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF4A5568' } };
+  metaCell.value = `Exported: ${exportDate} | Records: ${records.length.toLocaleString('en-IN')}${totalTxt}${filterTxt} | A4 Portrait`;
+  metaCell.font = { name: 'Calibri', size: 7.5, italic: true, color: { argb: 'FF4A5568' } };
   metaCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
-  // Subtle gold divider under header block
-  for (let c = 1; c <= 9; c++) {
+  for (let c = 1; c <= 8; c++) {
     worksheet.getRow(5).getCell(c).border = {
       bottom: { style: 'medium', color: { argb: 'FFD4AF37' } },
     };
   }
 
   const columnsConfig = [
-    { key: 'sno', header: 'S.NO', width: 7, align: 'center' },
-    { key: 'name', header: 'FULL NAME', width: 25, align: 'left' },
-    { key: 'phone', header: 'MOBILE NUMBER', width: 16, align: 'center' },
-    { key: 'aadhaar', header: 'AADHAAR NUMBER', width: 18, align: 'center' },
-    { key: 'address', header: 'DOOR NO. & AREA', width: 32, align: 'left' },
-    { key: 'payment', header: 'PAYMENT', width: 16, align: 'center' },
-    { key: 'status', header: 'STATUS', width: 13, align: 'center' },
-    { key: 'photo', header: 'PHOTO LINK', width: 22, align: 'left' },
-    { key: 'date', header: 'REGISTERED DATE', width: 18, align: 'center' },
+    { key: 'sno', header: 'S.NO', width: 5.5, align: 'center' },
+    { key: 'name', header: 'FULL NAME', width: 22, align: 'left' },
+    { key: 'phone', header: 'MOBILE', width: 13, align: 'center' },
+    { key: 'aadhaar', header: 'AADHAAR NO.', width: 16, align: 'center' },
+    { key: 'address', header: 'DOOR NO. & AREA', width: 26, align: 'left' },
+    { key: 'payment', header: 'PAYMENT', width: 12, align: 'center' },
+    { key: 'status', header: 'STATUS', width: 10, align: 'center' },
+    { key: 'date', header: 'DATE', width: 11, align: 'center' },
   ];
 
-  // Header row (Row 6)
   const headerRow = worksheet.getRow(6);
   columnsConfig.forEach((col, idx) => {
     const cell = headerRow.getCell(idx + 1);
     cell.value = col.header;
-    cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.font = { name: 'Calibri', size: 7.5, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0C4324' } };
-    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
     cell.border = {
-      top: { style: 'medium', color: { argb: 'FF082E18' } },
+      top: { style: 'thin', color: { argb: 'FF082E18' } },
       bottom: { style: 'medium', color: { argb: 'FFD4AF37' } },
       left: { style: 'thin', color: { argb: 'FF2D8550' } },
       right: { style: 'thin', color: { argb: 'FF2D8550' } },
     };
   });
 
-  // Enable Excel autofilter
-  worksheet.autoFilter = 'A6:I6';
-
-  // Data rows
   records.forEach((rec, index) => {
     const rowNum = 7 + index;
     const row = worksheet.getRow(rowNum);
-    row.height = 22;
+    row.height = 11.4; // 60 * 11.4 = 684pt -> exact fit on A4 Portrait!
 
     const bgColor = index % 2 === 0 ? 'FFFFFFFF' : 'FFF4F9F5';
     const rawAadhaar = String(rec?.aadhaar || '').replace(/\D/g, '');
@@ -488,11 +479,13 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     const area = String(rec?.area || '').trim();
     const combinedAddr = door && area ? `D.No ${door}, ${area}` : door || area || '-';
 
-    const payStatus = String(rec?.payment_status || 'pending').toUpperCase();
+    const rawPayStatus = String(rec?.payment_status || '').toLowerCase();
+    const isRowPaid = rawPayStatus === 'paid' || rawPayStatus === 'completed';
+    const payStatus = isRowPaid ? 'COMPLETE' : 'PENDING';
     const payAmt = Number(rec?.payment_amount) || 0;
-    const payDisplay = payAmt > 0 ? `${payStatus} (Rs.${payAmt})` : payStatus;
+    const payDisplay = payAmt > 0 ? `${payStatus} Rs.${payAmt}` : payStatus;
 
-    const statusUpper = String(rec?.status || 'pending').toUpperCase();
+    const statusUpper = isRowPaid ? 'APPROVED' : String(rec?.status || 'pending').toUpperCase();
     let statusColor = 'FF92400E';
     let statusBg = 'FFFEF3C7';
     if (statusUpper === 'APPROVED' || statusUpper === 'VERIFIED') {
@@ -508,7 +501,7 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
       try {
         dateVal = new Date(rec.created_at).toLocaleDateString('en-IN', {
           day: '2-digit',
-          month: 'short',
+          month: '2-digit',
           year: 'numeric',
         });
       } catch (_) {
@@ -524,25 +517,18 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
       combinedAddr,
       payDisplay,
       statusUpper,
-      rec?.photo_url || '-',
       dateVal,
     ];
 
     rowData.forEach((val, colIdx) => {
       const cell = row.getCell(colIdx + 1);
-      if (colIdx === 7 && typeof val === 'string' && val.startsWith('http')) {
-        cell.value = { text: 'View Photo', hyperlink: val };
-        cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1D4ED8' }, underline: true };
-      } else {
-        cell.value = val;
-        cell.font = {
-          name: 'Calibri',
-          size: 9.5,
-          bold: colIdx === 0 || colIdx === 6,
-          color: { argb: colIdx === 6 ? statusColor : 'FF1A202C' },
-        };
-      }
-      // Keep Phone/Aadhaar strictly text formatted so Excel never converts to 9.9E+11
+      cell.value = val;
+      cell.font = {
+        name: 'Calibri',
+        size: 7,
+        bold: colIdx === 0 || colIdx === 6,
+        color: { argb: colIdx === 6 ? statusColor : 'FF1A202C' },
+      };
       if (colIdx === 2 || colIdx === 3) {
         cell.numFmt = '@';
       }
@@ -554,23 +540,27 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
       cell.alignment = {
         horizontal: columnsConfig[colIdx].align,
         vertical: 'middle',
-        indent: columnsConfig[colIdx].align === 'left' ? 1 : 0,
+        shrinkToFit: true,
       };
       cell.border = {
-        top: { style: 'thin', color: { argb: 'FFDCE8DF' } },
-        bottom: { style: 'thin', color: { argb: 'FFDCE8DF' } },
-        left: { style: 'thin', color: { argb: 'FFDCE8DF' } },
-        right: { style: 'thin', color: { argb: 'FFDCE8DF' } },
+        top: { style: 'hair', color: { argb: 'FFD0DFD5' } },
+        bottom: { style: 'hair', color: { argb: 'FFD0DFD5' } },
+        left: { style: 'hair', color: { argb: 'FFD0DFD5' } },
+        right: { style: 'hair', color: { argb: 'FFD0DFD5' } },
       };
     });
+
+    // EXACT hard horizontal page break after every 60th member!
+    if ((index + 1) % ROWS_PER_PAGE === 0 && index + 1 < records.length) {
+      row.addPageBreak();
+    }
   });
 
-  // Summary Footer Row
   const summaryRowNum = 7 + records.length;
   const summaryRow = worksheet.getRow(summaryRowNum);
-  summaryRow.height = 24;
-  worksheet.mergeCells(`A${summaryRowNum}:I${summaryRowNum}`);
-  for (let c = 1; c <= 9; c++) {
+  summaryRow.height = 16;
+  worksheet.mergeCells(`A${summaryRowNum}:H${summaryRowNum}`);
+  for (let c = 1; c <= 8; c++) {
     const cell = summaryRow.getCell(c);
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F5E9' } };
     cell.border = {
@@ -579,13 +569,16 @@ async function generateRukuniyatExcel(records = [], meta = {}) {
     };
   }
   const sumCell = worksheet.getCell(`A${summaryRowNum}`);
-  sumCell.value = `Total Exported Records: ${records.length.toLocaleString('en-IN')}${totalTxt}  •  Shahar Jamaat-e-Ahle Hadees, Kurnool`;
-  sumCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0C4324' } };
+  sumCell.value = `Total Exported: ${records.length.toLocaleString('en-IN')}${totalTxt}  •  60 Members Per Page  •  Shahar Jamaat-e-Ahle Hadees, Kurnool`;
+  sumCell.font = { name: 'Calibri', size: 7.5, bold: true, color: { argb: 'FF0C4324' } };
   sumCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
 
   columnsConfig.forEach((cfg, idx) => {
     worksheet.getColumn(idx + 1).width = cfg.width;
   });
+
+  worksheet.autoFilter = `A6:H${Math.max(6, 6 + records.length)}`;
+  worksheet.pageSetup.printArea = `A1:H${summaryRowNum}`;
 
   return workbook.xlsx.writeBuffer();
 }

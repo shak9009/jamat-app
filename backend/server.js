@@ -18,6 +18,7 @@ const adminRoutes = require('./routes/admin');
 const donationRoutes = require('./routes/donation');
 const settingsRoutes = require('./routes/settings');
 const qaRoutes = require('./routes/qa');
+const paymentRoutes = require('./routes/payments');
 
 // Rate Limiting (Egress) — keep high floor and never lock out Auth/OAuth or live Q&A polling
 let cachedLimit = 5000;
@@ -93,6 +94,7 @@ app.use('/api/donation', donationRoutes());
 app.use('/api/settings', settingsRoutes());
 app.use('/api', settingsRoutes()); // Allows /api/upload-image directly as well
 app.use('/api/qa', qaRoutes());
+app.use('/api/payments', paymentRoutes());
 
 // ------------------------------------------------------------------
 // Server Initialization
