@@ -165,7 +165,7 @@ function buildSearchFilter(rawQuery) {
   return `name.ilike.${p},phone.ilike.${p},aadhaar.ilike.${p},door_no.ilike.${p},area.ilike.${p},status.ilike.${p}`;
 }
 
-export default function RukuniyatScreen() {
+export default function RukuniyatScreen({ navigation }) {
   const { user, role } = useAuth();
   const isMasterAdmin = role === 'master_admin';
   const isMasjidAdmin = role === 'admin';
@@ -391,12 +391,39 @@ export default function RukuniyatScreen() {
 
   const fetchMasjidMusallis = useCallback(
     async (assignedId, freshMeta = null) => {
-      if (!isMasjidAdmin || !assignedId) {
+      if (!isMasjidAdmin) {
         setMasjidRecords([]);
         return [];
       }
       try {
-        // Primary: query by masjid_id column (after v5 SQL migration)
+        // 1. Primary: backend service-role endpoint strictly scoped to public.users.assigned_masjid_id
+        //    (Guarantees Masjid Admin ALWAYS receives their Masjid's Musallis even if RLS differs!)
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token || null;
+        if (token) {
+          try {
+            const res = await fetch(`${API_URL}/api/payments/rukuniyat/my-masjid`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const json = await res.json().catch(() => ({}));
+            if (res.ok && json?.success && Array.isArray(json.records)) {
+              setMasjidRecords(json.records);
+              if (json.masjidId) setAdminMasjidId(json.masjidId);
+              persistMemory({
+                masjidRecords: json.records,
+                adminMasjidId: json.masjidId || assignedId,
+              });
+              return json.records;
+            }
+          } catch (_) {}
+        }
+
+        if (!assignedId) {
+          setMasjidRecords([]);
+          return [];
+        }
+
+        // 2. Direct Supabase query by masjid_id
         const { data, error } = await supabase
           .from('rukuniyat_applications')
           .select('*')
@@ -410,7 +437,7 @@ export default function RukuniyatScreen() {
           return data;
         }
 
-        // Fallback before v5 SQL: look up IDs belonging to this masjid from rukuniyat_meta_map
+        // 3. Fallback before SQL migration columns: lookup via rukuniyat_meta_map
         if (error && isMissingColumnError(error)) {
           const mapToUse = freshMeta || metaMap;
           const matchingIds = Object.keys(mapToUse).filter(
@@ -430,6 +457,15 @@ export default function RukuniyatScreen() {
           persistMemory({ masjidRecords: list, adminMasjidId: assignedId });
           return list;
         }
+
+        if (error) {
+          console.warn('Masjid Musallis fetch error:', error.message);
+          Toast.show({
+            type: 'error',
+            text1: 'Could Not Load Musallis',
+            text2: error.message || 'Pull down to retry.',
+          });
+        }
       } catch (err) {
         console.warn('Fetch masjid musallis warning:', err?.message);
       }
@@ -439,10 +475,15 @@ export default function RukuniyatScreen() {
   );
 
   const loadAll = useCallback(
-    async ({ force = false } = {}) => {
+    async ({ force = false, silent = false } = {}) => {
       if (!force && memoryCache.byRoleKey[cacheKey]?.loadedOnce) {
         syncDraftFromConfig(memoryCache.byRoleKey[cacheKey].config);
         setLoading(false);
+        if (!silent) {
+          // Instant cached render with zero spinner, plus silent background refresh so
+          // new Musalli registrations & PAID status updates ALWAYS show up live!
+          loadAll({ force: true, silent: true });
+        }
         return;
       }
       try {
@@ -602,8 +643,31 @@ export default function RukuniyatScreen() {
     ]
   );
 
+  // Initial load + focus refresh + LIVE Supabase Realtime sync!
+  // Musalli submit -> Masjid Admin sees it instantly.
+  // Masjid Admin clicks PAID -> User's Download PDF & WhatsApp unlock instantly.
   useEffect(() => {
     loadAll({ force: false });
+
+    const focusUnsub = navigation?.addListener?.('focus', () => {
+      loadAll({ force: true, silent: true });
+    });
+
+    const rtChannel = supabase
+      .channel(`rukuniyat_live_${cacheKey}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'rukuniyat_applications' },
+        () => {
+          loadAll({ force: true, silent: true });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (typeof focusUnsub === 'function') focusUnsub();
+      supabase.removeChannel(rtChannel);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1009,7 +1073,7 @@ export default function RukuniyatScreen() {
 
               const nowIso = new Date().toISOString();
               if (!doneViaApi) {
-                let { error } = await supabase
+                let { data: updatedRow, error } = await supabase
                   .from('rukuniyat_applications')
                   .update({
                     payment_status: 'paid',
@@ -1020,15 +1084,22 @@ export default function RukuniyatScreen() {
                     paid_at: nowIso,
                     updated_at: nowIso,
                   })
-                  .eq('id', rec.id);
+                  .eq('id', rec.id)
+                  .select('id, payment_status, status')
+                  .single();
                 if (error && isMissingColumnError(error)) {
                   const retry = await supabase
                     .from('rukuniyat_applications')
                     .update({ status: 'approved', updated_at: nowIso })
-                    .eq('id', rec.id);
+                    .eq('id', rec.id)
+                    .select('id, status')
+                    .single();
+                  updatedRow = retry.data;
                   error = retry.error;
                 }
-                if (error) throw error;
+                if (error || !updatedRow) {
+                  throw error || new Error('Permission denied — could not update record in database.');
+                }
               }
 
               const nextMeta = {
@@ -1849,6 +1920,106 @@ export default function RukuniyatScreen() {
         </View>
       ) : null}
 
+      {/* Masjid Admin ONLY: Offline Cash Fee Collection for THEIR assigned Masjid (shown right at TOP!) */}
+      {isMasjidAdmin ? (() => {
+        const pendingMasjidCount = masjidRecords.filter((r) => {
+          const ps = String(enrichRecord(r)?.payment_status || '').toLowerCase();
+          return ps !== 'paid' && ps !== 'completed';
+        }).length;
+        return (
+          <View style={styles.card}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionTitle, { flex: 1 }]}>
+                My Masjid Musallis (Offline Collection)
+              </Text>
+              {pendingMasjidCount > 0 ? (
+                <View style={{ backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#f59e0b', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400e' }}>
+                    {pendingMasjidCount} Pending
+                  </Text>
+                </View>
+              ) : (
+                <Ionicons name="cash-outline" size={20} color="#0c4324" />
+              )}
+            </View>
+            {!adminMasjidId ? (
+              <View style={styles.setupNotice}>
+                <Ionicons name="alert-circle" size={18} color="#1d4ed8" />
+                <Text style={styles.setupNoticeText}>
+                  No Masjid is assigned to your admin account yet. Ask Master Admin to assign your Masjid.
+                </Text>
+              </View>
+            ) : loading ? (
+              <ActivityIndicator size="small" color="#0c4324" style={{ marginVertical: 16 }} />
+            ) : masjidRecords.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Ionicons name="people-outline" size={28} color="#a4b8ac" />
+                <Text style={styles.emptyText}>No Musallis registered under your Masjid yet.</Text>
+              </View>
+            ) : (
+              masjidRecords.map((rawRec, idx) => {
+                const rec = enrichRecord(rawRec);
+                const isRowPaid = String(rec.payment_status).toLowerCase() === 'paid';
+                const badge = statusColors(isRowPaid, rec.status);
+                const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || ''].filter(Boolean).join(', ');
+                return (
+                  <TouchableOpacity key={rec.id || `m-${idx}`} style={styles.recordCard} onPress={() => setSelectedCardRecord(rec)}>
+                    <View style={styles.recordTopRow}>
+                      <View style={styles.recordThumb}>
+                        {rec.photo_url ? (
+                          <Image source={{ uri: rec.photo_url }} style={styles.recordThumbImg} resizeMode="cover" />
+                        ) : (
+                          <Ionicons name="person" size={22} color="#7c9686" />
+                        )}
+                      </View>
+                      <View style={styles.recordInfoCol}>
+                        <View style={styles.recordNameRow}>
+                          <Text style={styles.recordName} numberOfLines={1}>{rec.name}</Text>
+                          <View style={[styles.recordStatusPill, { backgroundColor: badge.bg }]}>
+                            <Text style={[styles.recordStatusText, { color: badge.text }]}>{badge.label}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.recordLineText} numberOfLines={1}>{rec.phone || '-'} • {maskAadhaar(rec.aadhaar)}</Text>
+                        <Text style={styles.recordLineText} numberOfLines={1}>{combinedAddr || '-'}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.recordActionsRow}>
+                      <Text style={{ fontSize: 11, color: '#5c7265', fontWeight: '600' }}>
+                        Fee: ₹{Number(rec.payment_amount) || activeFee} (Offline)
+                      </Text>
+                      <View style={styles.recordActionsWrap}>
+                        {!isRowPaid ? (
+                          <TouchableOpacity
+                            style={styles.markPaidBtn}
+                            onPress={() => handleMarkPaid(rec)}
+                            disabled={busyRecordId === rec.id}
+                          >
+                            <Ionicons name="checkmark-circle" size={14} color="#ffffff" />
+                            <Text style={styles.miniActionText}>Mark PAID & Approve</Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803d' }}>PAID • Verified</Text>
+                            <TouchableOpacity
+                              style={styles.miniBtnWhatsapp}
+                              onPress={() => handleSendCardWhatsApp(rec)}
+                              disabled={sendingWaId === rec.id}
+                            >
+                              <Ionicons name="logo-whatsapp" size={12} color="#ffffff" />
+                              <Text style={styles.miniActionText}>WhatsApp</Text>
+                            </TouchableOpacity>
+                          </>
+                        )}
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </View>
+        );
+      })() : null}
+
       {/* Registration Completed Banner OR Form (Users & Admins — 1 per account!) */}
       {!isMasterAdmin && alreadyRegistered ? (
         <View style={styles.completedBanner}>
@@ -2154,90 +2325,6 @@ export default function RukuniyatScreen() {
               Details are locked. Ask Master Admin to enable editing if corrections are needed.
             </Text>
           ) : null}
-        </View>
-      ) : null}
-
-      {/* Masjid Admin ONLY: Offline Cash Fee Collection for THEIR assigned Masjid */}
-      {isMasjidAdmin ? (
-        <View style={styles.card}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>My Masjid Musallis (Offline Collection)</Text>
-            <Ionicons name="cash-outline" size={20} color="#0c4324" />
-          </View>
-          {!adminMasjidId ? (
-            <View style={styles.setupNotice}>
-              <Ionicons name="alert-circle" size={18} color="#1d4ed8" />
-              <Text style={styles.setupNoticeText}>
-                No Masjid is assigned to your admin account yet. Ask Master Admin to assign your Masjid.
-              </Text>
-            </View>
-          ) : loading ? (
-            <ActivityIndicator size="small" color="#0c4324" style={{ marginVertical: 16 }} />
-          ) : masjidRecords.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Ionicons name="people-outline" size={28} color="#a4b8ac" />
-              <Text style={styles.emptyText}>No Musallis registered under your Masjid yet.</Text>
-            </View>
-          ) : (
-            masjidRecords.map((rawRec, idx) => {
-              const rec = enrichRecord(rawRec);
-              const isRowPaid = String(rec.payment_status).toLowerCase() === 'paid';
-              const badge = statusColors(isRowPaid, rec.status);
-              const combinedAddr = [rec.door_no ? `D.No ${rec.door_no}` : '', rec.area || ''].filter(Boolean).join(', ');
-              return (
-                <TouchableOpacity key={rec.id || `m-${idx}`} style={styles.recordCard} onPress={() => setSelectedCardRecord(rec)}>
-                  <View style={styles.recordTopRow}>
-                    <View style={styles.recordThumb}>
-                      {rec.photo_url ? (
-                        <Image source={{ uri: rec.photo_url }} style={styles.recordThumbImg} resizeMode="cover" />
-                      ) : (
-                        <Ionicons name="person" size={22} color="#7c9686" />
-                      )}
-                    </View>
-                    <View style={styles.recordInfoCol}>
-                      <View style={styles.recordNameRow}>
-                        <Text style={styles.recordName} numberOfLines={1}>{rec.name}</Text>
-                        <View style={[styles.recordStatusPill, { backgroundColor: badge.bg }]}>
-                          <Text style={[styles.recordStatusText, { color: badge.text }]}>{badge.label}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.recordLineText} numberOfLines={1}>{rec.phone || '-'} • {maskAadhaar(rec.aadhaar)}</Text>
-                      <Text style={styles.recordLineText} numberOfLines={1}>{combinedAddr || '-'}</Text>
-                    </View>
-                  </View>
-                  <View style={styles.recordActionsRow}>
-                    <Text style={{ fontSize: 11, color: '#5c7265', fontWeight: '600' }}>
-                      Fee: ₹{Number(rec.payment_amount) || activeFee} (Offline)
-                    </Text>
-                    <View style={styles.recordActionsWrap}>
-                      {!isRowPaid ? (
-                        <TouchableOpacity
-                          style={styles.markPaidBtn}
-                          onPress={() => handleMarkPaid(rec)}
-                          disabled={busyRecordId === rec.id}
-                        >
-                          <Ionicons name="checkmark-circle" size={14} color="#ffffff" />
-                          <Text style={styles.miniActionText}>Mark PAID & Approve</Text>
-                        </TouchableOpacity>
-                      ) : (
-                        <>
-                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803d' }}>PAID • Verified</Text>
-                          <TouchableOpacity
-                            style={styles.miniBtnWhatsapp}
-                            onPress={() => handleSendCardWhatsApp(rec)}
-                            disabled={sendingWaId === rec.id}
-                          >
-                            <Ionicons name="logo-whatsapp" size={12} color="#ffffff" />
-                            <Text style={styles.miniActionText}>WhatsApp</Text>
-                          </TouchableOpacity>
-                        </>
-                      )}
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              );
-            })
-          )}
         </View>
       ) : null}
 

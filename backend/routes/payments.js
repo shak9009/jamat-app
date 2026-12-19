@@ -27,6 +27,51 @@ module.exports = function () {
     });
   });
 
+  // Masjid Admin: reliably fetch ALL Rukuniyat Musallis for their own assigned Masjid
+  // (Uses service-role after strictly checking public.users.assigned_masjid_id so RLS never hides rows!)
+  router.get('/rukuniyat/my-masjid', verifyToken, requireAuth, async (req, res) => {
+    try {
+      const { data: actor, error: actorErr } = await supabase
+        .from('users')
+        .select('id, role, assigned_masjid_id')
+        .eq('id', req.user.id)
+        .maybeSingle();
+      if (actorErr || !actor) {
+        return res.status(403).json({ success: false, error: 'User profile not found.' });
+      }
+      if (String(actor.role || '').toLowerCase() !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Masjid Admin access required.' });
+      }
+      if (!actor.assigned_masjid_id) {
+        return res.json({ success: true, masjidId: null, records: [], pendingCount: 0 });
+      }
+
+      const { data, error } = await supabase
+        .from('rukuniyat_applications')
+        .select('*')
+        .eq('masjid_id', actor.assigned_masjid_id)
+        .order('created_at', { ascending: false })
+        .limit(250);
+      if (error) throw error;
+
+      const list = Array.isArray(data) ? data : [];
+      const pendingCount = list.filter((r) => {
+        const ps = String(r?.payment_status || '').toLowerCase();
+        return ps !== 'paid' && ps !== 'completed';
+      }).length;
+
+      return res.json({
+        success: true,
+        masjidId: actor.assigned_masjid_id,
+        records: list,
+        pendingCount,
+      });
+    } catch (err) {
+      console.error('Fetch my-masjid Rukuniyat error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // Masjid Admin (own assigned masjid only) or Master Admin marks offline cash payment PAID
   router.post('/rukuniyat/mark-paid', verifyToken, requireAuth, async (req, res) => {
     try {

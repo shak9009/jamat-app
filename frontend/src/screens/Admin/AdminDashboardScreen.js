@@ -12,6 +12,7 @@ import { openMasjidLocation } from '../../utils/mapLinking';
 import { AzanSettingsModal } from '../../components/AzanAlertModal';
 import RamadanTimingsBanner from '../../components/RamadanTimingsBanner';
 import { pickAndUpdateProfileAvatar } from '../../utils/profileImageHelper';
+import { API_URL } from '../../config/apiConfig';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -26,6 +27,7 @@ export default function AdminDashboardScreen({ navigation }) {
   const [showAzanSettings, setShowAzanSettings] = useState(false);
   const [updatingAvatar, setUpdatingAvatar] = useState(false);
   const [unreadReplies, setUnreadReplies] = useState(0);
+  const [pendingRukuniyatCount, setPendingRukuniyatCount] = useState(0);
 
   const scrollViewRef = React.useRef(null);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -37,7 +39,7 @@ export default function AdminDashboardScreen({ navigation }) {
     { label: 'Holy Quran', screen: 'Quran', icon: 'book', color: '#0a3d1f', description: 'Read & Listen Surahs with Voice' },
     { label: 'Qibla Direction', screen: 'Qibla', icon: 'compass', color: '#0e4d29', description: 'Compass, Bearing & Distance to Kaaba' },
     { label: 'Islamic Calendar', screen: 'IslamicCalendar', icon: 'calendar', color: '#145c33', description: 'Ahle Hadees Hijri, Ramadan & Eid' },
-    { label: 'Buy Rukuniyat (Soon)', screen: 'Rukuniyat', icon: 'card', color: '#b45309', description: 'Coming Soon • Membership Form' },
+    { label: 'Rukuniyat & Collection', screen: 'Rukuniyat', icon: 'card', color: '#0c4324', description: 'Offline Fee • Mark PAID' },
     { label: 'Hadees Books', screen: 'HadithBooks', icon: 'library', color: '#1b6b3c', description: 'Sahih & Zaeef Separated • Offline' },
     { label: 'Daily Duas', screen: 'Dua', icon: 'heart', color: '#d97706', description: 'Authentic Duas with Audio & Counter' },
     { label: 'Azaan Alert', screen: 'AZAN_SETTINGS', icon: 'volume-medium', color: '#16a34a', description: 'Configure Azan voice & timing' },
@@ -167,8 +169,52 @@ export default function AdminDashboardScreen({ navigation }) {
       } catch (_) {}
     };
 
-    fetchUnreadReplies();
-    const focusUnsub = navigation?.addListener?.('focus', fetchUnreadReplies);
+    const fetchPendingRukuniyat = async () => {
+      if (!user?.id) return;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token || null;
+        if (token) {
+          try {
+            const res = await fetch(`${API_URL}/api/payments/rukuniyat/my-masjid`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const json = await res.json().catch(() => ({}));
+            if (res.ok && json?.success) {
+              setPendingRukuniyatCount(Number(json.pendingCount) || 0);
+              return;
+            }
+          } catch (_) {}
+        }
+        let myMasjidId = user?.assigned_masjid_id || null;
+        if (!myMasjidId) {
+          const { data: uRow } = await supabase
+            .from('users')
+            .select('assigned_masjid_id')
+            .eq('id', user.id)
+            .maybeSingle();
+          myMasjidId = uRow?.assigned_masjid_id || null;
+        }
+        if (!myMasjidId) {
+          setPendingRukuniyatCount(0);
+          return;
+        }
+        const { count } = await supabase
+          .from('rukuniyat_applications')
+          .select('id', { count: 'exact', head: true })
+          .eq('masjid_id', myMasjidId)
+          .neq('payment_status', 'paid');
+        setPendingRukuniyatCount(count || 0);
+      } catch (_) {}
+    };
+
+    const refreshBadges = () => {
+      fetchUnreadReplies();
+      fetchPendingRukuniyat();
+    };
+
+    refreshBadges();
+    const focusUnsub = navigation?.addListener?.('focus', refreshBadges);
     const chatChannel = user?.id
       ? supabase
           .channel(`admin_unread_${user.id}`)
@@ -176,6 +222,11 @@ export default function AdminDashboardScreen({ navigation }) {
             'postgres_changes',
             { event: '*', schema: 'public', table: 'support_messages' },
             () => fetchUnreadReplies()
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'rukuniyat_applications' },
+            () => fetchPendingRukuniyat()
           )
           .subscribe()
       : null;
@@ -509,6 +560,26 @@ export default function AdminDashboardScreen({ navigation }) {
                 >
                   <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
                     {unreadReplies > 9 ? '9+' : unreadReplies}
+                  </Text>
+                </View>
+              ) : null}
+              {item.screen === 'Rukuniyat' && pendingRukuniyatCount > 0 ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 10,
+                    right: 10,
+                    backgroundColor: '#d97706',
+                    minWidth: 22,
+                    height: 22,
+                    borderRadius: 11,
+                    paddingHorizontal: 6,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
+                    {pendingRukuniyatCount > 99 ? '99+' : pendingRukuniyatCount}
                   </Text>
                 </View>
               ) : null}
