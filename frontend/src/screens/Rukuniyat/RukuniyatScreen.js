@@ -205,8 +205,25 @@ export default function RukuniyatScreen() {
 
   // Payment Gateway Modal State
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [paymentModalMode, setPaymentModalMode] = useState('new'); // 'new' | 'complete_pending'
+  const [pendingPayRecord, setPendingPayRecord] = useState(null);
   const [paymentRef, setPaymentRef] = useState('');
   const [gatewayInfo, setGatewayInfo] = useState({ configured: false, gateway: 'upi_manual' });
+
+  // Master Admin Edit Grants (cross-device via app_settings + DB edit_enabled column)
+  const [editGrantsMap, setEditGrantsMap] = useState(() => cached?.editGrantsMap || {});
+  const [busyRecordId, setBusyRecordId] = useState(null);
+
+  // Normal User Edit Modal (enabled ONLY when Master Admin grants edit permission)
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editTargetRecord, setEditTargetRecord] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editAadhaar, setEditAadhaar] = useState('');
+  const [editDoorNo, setEditDoorNo] = useState('');
+  const [editArea, setEditArea] = useState('');
+  const [editPhoto, setEditPhoto] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Master Admin Config Draft State
   const [draftEnabled, setDraftEnabled] = useState(false);
@@ -386,7 +403,7 @@ export default function RukuniyatScreen() {
           }
         }
 
-        const [settingsRes, donationRes] = await Promise.all([
+        const [settingsRes, donationRes, grantsRes] = await Promise.all([
           supabase
             .from('app_settings')
             .select('value')
@@ -397,7 +414,18 @@ export default function RukuniyatScreen() {
             .select('value')
             .eq('id', 'donation_details')
             .maybeSingle(),
+          supabase
+            .from('app_settings')
+            .select('value')
+            .eq('id', 'rukuniyat_edit_grants')
+            .maybeSingle(),
         ]);
+
+        const nextGrants =
+          grantsRes?.data?.value && typeof grantsRes.data.value === 'object'
+            ? grantsRes.data.value
+            : {};
+        setEditGrantsMap(nextGrants);
 
         const nextConfig =
           settingsRes?.data?.value && typeof settingsRes.data.value === 'object'
@@ -443,6 +471,7 @@ export default function RukuniyatScreen() {
           loadedOnce: true,
           config: nextConfig,
           donationDetails: nextDonation,
+          editGrantsMap: nextGrants,
           stats: finalStats,
           records: pageRes?.list || [],
           page: 1,
@@ -693,6 +722,16 @@ export default function RukuniyatScreen() {
       return;
     }
 
+    setPaymentModalMode('new');
+    setPendingPayRecord(null);
+    setPaymentRef('');
+    setShowPaymentModal(true);
+  };
+
+  const handleOpenCompletePendingPayment = (rec) => {
+    if (!rec) return;
+    setPaymentModalMode('complete_pending');
+    setPendingPayRecord(rec);
     setPaymentRef('');
     setShowPaymentModal(true);
   };
@@ -871,8 +910,140 @@ export default function RukuniyatScreen() {
     }
   };
 
-  const handleUpdateStatus = async (recordId, nextStatus) => {
+  const handleCompletePendingPayment = async () => {
+    const target = pendingPayRecord;
+    if (!target?.id) return;
+    const cleanRef = paymentRef.trim();
+    if (cleanRef.length < 6) {
+      Toast.show({
+        type: 'error',
+        text1: 'Payment Required Before Approval',
+        text2: `Enter your UPI / UTR Transaction ID (min 6 chars) after paying ₹${activeFee}.`,
+      });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || null;
+      let updatedRow = null;
+
+      // 1. Try backend service-role endpoint first (works even before v4 RLS SQL)
+      if (token) {
+        try {
+          const res = await fetch(`${API_URL}/api/payments/rukuniyat/complete-pending`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              application_id: target.id,
+              payment_ref: cleanRef,
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.success && json?.record) {
+            updatedRow = json.record;
+          }
+        } catch (_) {}
+      }
+
+      // 2. Fallback direct Supabase update if backend unavailable
+      if (!updatedRow) {
+        let { data, error } = await supabase
+          .from('rukuniyat_applications')
+          .update({
+            payment_status: 'paid',
+            payment_amount: activeFee,
+            payment_ref: cleanRef,
+            status: 'approved',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', target.id)
+          .select()
+          .single();
+
+        if (error && isMissingColumnError(error)) {
+          const retry = await supabase
+            .from('rukuniyat_applications')
+            .update({ status: 'approved', updated_at: new Date().toISOString() })
+            .eq('id', target.id)
+            .select()
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
+        if (error) throw error;
+        updatedRow = data;
+      }
+
+      const finalRow = {
+        ...target,
+        ...(updatedRow || {}),
+        payment_status: 'paid',
+        payment_amount: activeFee,
+        payment_ref: cleanRef,
+        status: 'approved',
+      };
+
+      const nextExtras = {
+        ...localExtrasMap,
+        [target.id]: {
+          ...(localExtrasMap[target.id] || {}),
+          photo_url: finalRow.photo_url || localExtrasMap[target.id]?.photo_url || null,
+          payment_status: 'paid',
+          payment_amount: activeFee,
+          payment_ref: cleanRef,
+        },
+      };
+      setLocalExtrasMap(nextExtras);
+      AsyncStorage.setItem(LOCAL_EXTRAS_KEY, JSON.stringify(nextExtras)).catch(() => {});
+
+      const nextList = records.map((r) => (r.id === target.id ? finalRow : r));
+      setRecords(nextList);
+      persistMemory({ records: nextList });
+      setShowPaymentModal(false);
+      setPendingPayRecord(null);
+      setPaymentRef('');
+      setSelectedCardRecord(finalRow);
+
+      Toast.show({
+        type: 'success',
+        text1: 'Payment Complete • Approved!',
+        text2: 'Your Rukuniyat Identity Card is now APPROVED.',
+      });
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Payment Update Failed',
+        text2: err?.message || 'Could not verify payment. Please try again.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateStatus = async (rawRec, nextStatus) => {
     if (!isMasterAdmin) return;
+    const rec = typeof rawRec === 'object' ? enrichRecord(rawRec) : enrichRecord(records.find((r) => r.id === rawRec));
+    const recordId = rec?.id || rawRec;
+    if (!recordId) return;
+
+    // STRICT PAYMENT-GATED APPROVAL: Never allow approving an unpaid application!
+    if (nextStatus === 'approved') {
+      const payRaw = String(rec?.payment_status || '').toLowerCase();
+      if (payRaw !== 'paid' && payRaw !== 'completed') {
+        Alert.alert(
+          'Payment Pending',
+          'Approval is allowed ONLY after the user completes payment.'
+        );
+        return;
+      }
+    }
+
+    setBusyRecordId(recordId);
     try {
       const { error } = await supabase
         .from('rukuniyat_applications')
@@ -894,6 +1065,383 @@ export default function RukuniyatScreen() {
       });
     } catch (err) {
       Toast.show({ type: 'error', text1: 'Update Failed', text2: err?.message });
+    } finally {
+      setBusyRecordId(null);
+    }
+  };
+
+  const handleToggleEditGrant = async (rawRec) => {
+    if (!isMasterAdmin || !rawRec?.id) return;
+    const appId = rawRec.id;
+    const currentAllowed = Boolean(rawRec.edit_enabled) || Boolean(editGrantsMap[appId]);
+    const nextAllowed = !currentAllowed;
+    setBusyRecordId(appId);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || null;
+      let doneViaApi = false;
+
+      if (token) {
+        try {
+          const res = await fetch(`${API_URL}/api/admin/rukuniyat/${appId}/edit-grant`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ enabled: nextAllowed }),
+          });
+          if (res.ok) doneViaApi = true;
+        } catch (_) {}
+      }
+
+      if (!doneViaApi) {
+        const { error: colErr } = await supabase
+          .from('rukuniyat_applications')
+          .update({ edit_enabled: nextAllowed, updated_at: new Date().toISOString() })
+          .eq('id', appId);
+        if (colErr && !isMissingColumnError(colErr)) throw colErr;
+
+        const nextMap = { ...editGrantsMap };
+        if (nextAllowed) nextMap[appId] = true;
+        else delete nextMap[appId];
+
+        const { error: setErr } = await supabase.from('app_settings').upsert(
+          { id: 'rukuniyat_edit_grants', value: nextMap, updated_at: new Date().toISOString() },
+          { onConflict: 'id' }
+        );
+        if (setErr) throw setErr;
+      }
+
+      const nextMap = { ...editGrantsMap };
+      if (nextAllowed) nextMap[appId] = true;
+      else delete nextMap[appId];
+      setEditGrantsMap(nextMap);
+
+      const nextList = records.map((r) =>
+        r.id === appId ? { ...r, edit_enabled: nextAllowed } : r
+      );
+      setRecords(nextList);
+      persistMemory({ records: nextList });
+
+      Toast.show({
+        type: 'success',
+        text1: nextAllowed ? 'Edit Enabled for User' : 'Edit Locked',
+        text2: nextAllowed
+          ? 'User can now edit Name, Phone, Aadhaar, Address & Photo (payment locked).'
+          : 'User can no longer edit this application.',
+      });
+    } catch (err) {
+      Toast.show({
+        type: 'error',
+        text1: 'Action Failed',
+        text2: err?.message || 'Could not update edit permission.',
+      });
+    } finally {
+      setBusyRecordId(null);
+    }
+  };
+
+  const handleDeleteRecord = (rawRec) => {
+    if (!isMasterAdmin || !rawRec?.id) return;
+    Alert.alert(
+      'Delete Application',
+      `Are you sure you want to permanently delete "${rawRec.name || 'this member'}"'s Rukuniyat application?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const appId = rawRec.id;
+            setBusyRecordId(appId);
+            try {
+              const { data: { session } } = await supabase.auth.getSession();
+              const token = session?.access_token || null;
+              let deleted = false;
+
+              if (token) {
+                try {
+                  const res = await fetch(`${API_URL}/api/admin/rukuniyat/${appId}`, {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  if (res.ok) deleted = true;
+                } catch (_) {}
+              }
+
+              if (!deleted) {
+                const { error } = await supabase
+                  .from('rukuniyat_applications')
+                  .delete()
+                  .eq('id', appId);
+                if (error) throw error;
+              }
+
+              const nextMap = { ...editGrantsMap };
+              if (nextMap[appId]) {
+                delete nextMap[appId];
+                setEditGrantsMap(nextMap);
+              }
+
+              const nextExtras = { ...localExtrasMap };
+              if (nextExtras[appId]) {
+                delete nextExtras[appId];
+                setLocalExtrasMap(nextExtras);
+                AsyncStorage.setItem(LOCAL_EXTRAS_KEY, JSON.stringify(nextExtras)).catch(() => {});
+              }
+
+              const remaining = records.filter((r) => r.id !== appId);
+              setRecords(remaining);
+              persistMemory({ records: remaining });
+
+              const freshStats = await fetchStats();
+              if (freshStats) {
+                const nextStats = {
+                  ...freshStats,
+                  matching: Math.max(0, (stats.matching || freshStats.total) - 1),
+                };
+                setStats(nextStats);
+                persistMemory({ stats: nextStats });
+              }
+
+              if (remaining.length === 0 && page > 1) {
+                await fetchPage({ targetPage: page - 1, queryText: debouncedQuery });
+              }
+
+              Toast.show({
+                type: 'success',
+                text1: 'Application Deleted',
+                text2: `${rawRec.name || 'Member'} removed.`,
+              });
+            } catch (err) {
+              Toast.show({
+                type: 'error',
+                text1: 'Delete Failed',
+                text2: err?.message || 'Could not delete record.',
+              });
+            } finally {
+              setBusyRecordId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleOpenUserEdit = (rec) => {
+    if (!rec?.edit_enabled) {
+      Alert.alert(
+        'Editing Locked',
+        'Ask Master Admin to enable the Edit option for your application first.'
+      );
+      return;
+    }
+    setEditTargetRecord(rec);
+    setEditName(String(rec.name || ''));
+    setEditPhone(String(rec.phone || '').replace(/\D/g, '').slice(0, 10));
+    setEditAadhaar(String(rec.aadhaar || '').replace(/\D/g, '').slice(0, 12));
+    setEditDoorNo(String(rec.door_no || ''));
+    setEditArea(String(rec.area || ''));
+    setEditPhoto(rec.photo_url ? { uri: rec.photo_url, existing: true } : null);
+    setShowEditModal(true);
+  };
+
+  const pickEditPhoto = async (useCamera = false) => {
+    try {
+      const perm = useCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Needed', 'Allow camera/gallery access to update your photo.');
+        return;
+      }
+      const result = useCamera
+        ? await ImagePicker.launchCameraAsync({
+            allowsEditing: true,
+            aspect: [3, 4],
+            quality: 0.65,
+            base64: true,
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            allowsEditing: true,
+            aspect: [3, 4],
+            quality: 0.65,
+            base64: true,
+          });
+      if (!result.canceled && result.assets?.[0]) {
+        const asset = result.assets[0];
+        setEditPhoto({
+          uri: asset.uri,
+          base64: asset.base64,
+          mimeType: asset.mimeType || 'image/jpeg',
+          fileName: asset.fileName || `rukuniyat-edit-${Date.now()}.jpg`,
+        });
+      }
+    } catch (err) {
+      Toast.show({ type: 'error', text1: 'Photo Error', text2: err?.message });
+    }
+  };
+
+  const handleSaveUserEdit = async () => {
+    if (!editTargetRecord?.id) return;
+    const cleanName = editName.trim();
+    const cleanPhone = editPhone.replace(/\D/g, '');
+    const cleanAadhaar = editAadhaar.replace(/\D/g, '');
+    const cleanDoor = editDoorNo.trim();
+    const cleanArea = editArea.trim();
+
+    if (cleanName.length < 2) {
+      Toast.show({ type: 'error', text1: 'Invalid Name', text2: 'Enter full name.' });
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      Toast.show({ type: 'error', text1: 'Invalid Phone', text2: 'Enter 10-digit mobile number.' });
+      return;
+    }
+    if (cleanAadhaar.length !== 12) {
+      Toast.show({ type: 'error', text1: 'Invalid Aadhaar', text2: 'Enter 12-digit Aadhaar number.' });
+      return;
+    }
+    if (!cleanDoor || !cleanArea) {
+      Toast.show({ type: 'error', text1: 'Address Required', text2: 'Enter both Door No. and Area.' });
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      let nextPhotoUrl = editTargetRecord.photo_url || null;
+      if (editPhoto && !editPhoto.existing && (editPhoto.base64 || editPhoto.uri)) {
+        try {
+          const uploaded = await uploadImageToSupabase({
+            uri: editPhoto.uri,
+            base64Image: editPhoto.base64,
+            fileName: editPhoto.fileName,
+            mimeType: editPhoto.mimeType,
+            folder: 'rukuniyat',
+            bucket: 'images',
+          });
+          if (uploaded?.url) nextPhotoUrl = uploaded.url;
+        } catch (upErr) {
+          console.warn('Edit photo upload warning:', upErr?.message);
+        }
+      }
+
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || null;
+      let updatedRow = null;
+
+      // 1. Secure server-side edit (verifies edit_enabled & strictly forbids touching payment fields)
+      if (token) {
+        try {
+          const res = await fetch(`${API_URL}/api/payments/rukuniyat/edit-own`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              application_id: editTargetRecord.id,
+              name: cleanName,
+              phone: cleanPhone,
+              aadhaar: cleanAadhaar,
+              door_no: cleanDoor,
+              area: cleanArea,
+              photo_url: nextPhotoUrl,
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.success && json?.record) {
+            updatedRow = json.record;
+          } else if (res.status === 403) {
+            throw new Error(json?.error || 'Editing is locked by Master Admin.');
+          }
+        } catch (apiErr) {
+          if (String(apiErr?.message || '').toLowerCase().includes('locked')) throw apiErr;
+        }
+      }
+
+      // 2. Direct Supabase fallback (requires v4 RLS policy; NEVER touches payment fields!)
+      if (!updatedRow) {
+        const safePayload = {
+          name: cleanName,
+          phone: cleanPhone,
+          aadhaar: cleanAadhaar,
+          door_no: cleanDoor,
+          area: cleanArea,
+          photo_url: nextPhotoUrl,
+          edit_enabled: false,
+          updated_at: new Date().toISOString(),
+        };
+        let { data, error } = await supabase
+          .from('rukuniyat_applications')
+          .update(safePayload)
+          .eq('id', editTargetRecord.id)
+          .select()
+          .single();
+        if (error && isMissingColumnError(error)) {
+          const retry = await supabase
+            .from('rukuniyat_applications')
+            .update({
+              name: cleanName,
+              phone: cleanPhone,
+              aadhaar: cleanAadhaar,
+              door_no: cleanDoor,
+              area: cleanArea,
+              updated_at: safePayload.updated_at,
+            })
+            .eq('id', editTargetRecord.id)
+            .select()
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
+        if (error) throw error;
+        updatedRow = data;
+      }
+
+      const finalRow = {
+        ...editTargetRecord,
+        ...(updatedRow || {}),
+        name: cleanName,
+        phone: cleanPhone,
+        aadhaar: cleanAadhaar,
+        door_no: cleanDoor,
+        area: cleanArea,
+        photo_url: nextPhotoUrl,
+        edit_enabled: false,
+      };
+
+      const nextExtras = {
+        ...localExtrasMap,
+        [editTargetRecord.id]: {
+          ...(localExtrasMap[editTargetRecord.id] || {}),
+          photo_url: nextPhotoUrl,
+        },
+      };
+      setLocalExtrasMap(nextExtras);
+      AsyncStorage.setItem(LOCAL_EXTRAS_KEY, JSON.stringify(nextExtras)).catch(() => {});
+
+      const nextMap = { ...editGrantsMap };
+      delete nextMap[editTargetRecord.id];
+      setEditGrantsMap(nextMap);
+
+      const nextList = records.map((r) => (r.id === editTargetRecord.id ? finalRow : r));
+      setRecords(nextList);
+      persistMemory({ records: nextList });
+      setShowEditModal(false);
+      setEditTargetRecord(null);
+
+      Toast.show({
+        type: 'success',
+        text1: 'Details Updated!',
+        text2: 'Your details are saved and locked again.',
+      });
+    } catch (err) {
+      Alert.alert('Edit Failed', err?.message || 'Could not save changes.');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -980,37 +1528,45 @@ export default function RukuniyatScreen() {
     (rec) => {
       if (!rec) return rec;
       const extra = rec?.id ? localExtrasMap[rec.id] : null;
+      const explicitPayStatus = rec.payment_status ?? extra?.payment_status ?? null;
       const mergedPayStatusRaw =
-        rec.payment_status ||
-        extra?.payment_status ||
-        (String(rec.status || '').toLowerCase() === 'approved' ||
-        String(rec.status || '').toLowerCase() === 'verified'
-          ? 'paid'
-          : 'pending');
+        explicitPayStatus !== null
+          ? explicitPayStatus
+          : String(rec.status || '').toLowerCase() === 'approved' ||
+              String(rec.status || '').toLowerCase() === 'verified'
+            ? 'paid'
+            : 'pending';
       const isRowPaid =
         String(mergedPayStatusRaw).toLowerCase() === 'paid' ||
         String(mergedPayStatusRaw).toLowerCase() === 'completed';
+      const isEditAllowed =
+        Boolean(rec.edit_enabled) || Boolean(rec?.id && editGrantsMap[rec.id]);
       return {
         ...rec,
         photo_url: rec.photo_url || extra?.photo_url || null,
         payment_status: isRowPaid ? 'paid' : 'pending',
         payment_amount: rec.payment_amount ?? extra?.payment_amount ?? activeFee,
         payment_ref: rec.payment_ref || extra?.payment_ref || null,
-        status: isRowPaid ? 'approved' : rec.status || 'pending',
+        // STRICT payment-gated approval: unpaid record NEVER shows as approved!
+        status: isRowPaid ? 'approved' : String(rec.status || '').toLowerCase() === 'rejected' ? 'rejected' : 'pending',
+        edit_enabled: isEditAllowed,
       };
     },
-    [localExtrasMap, activeFee]
+    [localExtrasMap, activeFee, editGrantsMap]
   );
 
   const handleDownloadOwnCard = async () => {
     if (!records.length || downloadingCard) return;
     setDownloadingCard(true);
     try {
-      const res = await exportRukuniyatIdCardPdf(enrichRecord(records[0]));
+      const ownRec = enrichRecord(records[0]);
+      const res = await exportRukuniyatIdCardPdf(ownRec, ownRec.photo_url);
       Toast.show({
         type: 'success',
         text1: 'ID Card Downloaded!',
-        text2: `${res.fileName} ready to save/print.`,
+        text2: res.hasPhoto
+          ? `${res.fileName} (with Photo & QR Code).`
+          : `${res.fileName} (with QR Code).`,
       });
     } catch (err) {
       Toast.show({
@@ -1547,9 +2103,41 @@ export default function RukuniyatScreen() {
                   >
                     {ownIsPaid
                       ? `PAYMENT COMPLETE (₹${Number(ownRec.payment_amount) || activeFee}) • APPROVED`
-                      : `PAYMENT PENDING (₹${Number(ownRec.payment_amount) || activeFee})`}
+                      : `PAYMENT PENDING (₹${Number(ownRec.payment_amount) || activeFee}) • Pay to Approve`}
                   </Text>
                 </View>
+
+                {!ownIsPaid ? (
+                  <TouchableOpacity
+                    style={styles.payNowPendingBtn}
+                    onPress={() => handleOpenCompletePendingPayment(ownRec)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="card" size={17} color="#ffffff" />
+                    <Text style={styles.payNowPendingBtnText}>
+                      Pay ₹{activeFee} Now to Approve
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {ownRec.edit_enabled ? (
+                  <View style={styles.editGrantBanner}>
+                    <Ionicons name="create-outline" size={20} color="#1d4ed8" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.editGrantTitle}>Edit Enabled by Master Admin</Text>
+                      <Text style={styles.editGrantSub}>
+                        You can update Name, Address, Phone, Aadhaar & Photo (payment locked).
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.editGrantBtn}
+                      onPress={() => handleOpenUserEdit(ownRec)}
+                    >
+                      <Ionicons name="pencil" size={13} color="#fff" />
+                      <Text style={styles.editGrantBtnText}>Edit</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
 
                 <ScrollView
                   horizontal
@@ -1591,6 +2179,11 @@ export default function RukuniyatScreen() {
                 >
                   Tap card for fullscreen view • Swipe left/right if needed
                 </Text>
+                {!ownRec.edit_enabled ? (
+                  <Text style={styles.lockedNoteText}>
+                    Details are locked. Ask Master Admin to enable editing if corrections are needed.
+                  </Text>
+                ) : null}
               </View>
             );
           })()
@@ -1697,25 +2290,47 @@ export default function RukuniyatScreen() {
                   <View style={styles.recordActionsRow}>
                     <View style={styles.tapCardHint}>
                       <Ionicons name="id-card" size={14} color="#0c4324" />
-                      <Text style={styles.tapCardHintText}>Tap to open ID Card</Text>
+                      <Text style={styles.tapCardHintText}>ID Card</Text>
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      {String(effectiveStatus).toLowerCase() !== 'approved' ? (
+                    <View style={styles.recordActionsWrap}>
+                      {!isRowPaid ? (
                         <TouchableOpacity
-                          style={[styles.miniActionBtn, { backgroundColor: '#16a34a' }]}
-                          onPress={() => handleUpdateStatus(rec.id, 'approved')}
+                          style={styles.miniBtnLocked}
+                          onPress={() =>
+                            Alert.alert(
+                              'Payment Required',
+                              'Approval unlocks only after payment is completed.'
+                            )
+                          }
                         >
-                          <Text style={styles.miniActionText}>Approve</Text>
+                          <Ionicons name="lock-closed" size={11} color="#92400e" />
+                          <Text style={styles.miniBtnLockedText}>Unpaid</Text>
                         </TouchableOpacity>
                       ) : null}
-                      {!isRowPaid && String(effectiveStatus).toLowerCase() !== 'pending' ? (
-                        <TouchableOpacity
-                          style={[styles.miniActionBtn, { backgroundColor: '#d97706' }]}
-                          onPress={() => handleUpdateStatus(rec.id, 'pending')}
-                        >
-                          <Text style={styles.miniActionText}>Pending</Text>
-                        </TouchableOpacity>
-                      ) : null}
+
+                      <TouchableOpacity
+                        style={rec.edit_enabled ? styles.miniBtnSlate : styles.miniBtnBlue}
+                        onPress={() => handleToggleEditGrant(rec)}
+                        disabled={busyRecordId === rec.id}
+                      >
+                        <Ionicons
+                          name={rec.edit_enabled ? 'lock-closed' : 'create-outline'}
+                          size={12}
+                          color="#ffffff"
+                        />
+                        <Text style={styles.miniActionText}>
+                          {rec.edit_enabled ? 'Lock Edit' : 'Allow Edit'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={styles.miniBtnRed}
+                        onPress={() => handleDeleteRecord(rec)}
+                        disabled={busyRecordId === rec.id}
+                      >
+                        <Ionicons name="trash-outline" size={12} color="#ffffff" />
+                        <Text style={styles.miniActionText}>Delete</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -1797,16 +2412,26 @@ export default function RukuniyatScreen() {
               </View>
 
               <View style={styles.paySummaryBox}>
-                <Text style={styles.paySummaryText}>Name: {name}</Text>
-                <Text style={styles.paySummaryText}>Phone: {phone}</Text>
                 <Text style={styles.paySummaryText}>
-                  Address: D.No {doorNo}, {area}
+                  Name: {paymentModalMode === 'complete_pending' ? pendingPayRecord?.name : name}
+                </Text>
+                <Text style={styles.paySummaryText}>
+                  Phone: {paymentModalMode === 'complete_pending' ? pendingPayRecord?.phone : phone}
+                </Text>
+                <Text style={styles.paySummaryText}>
+                  Address: D.No{' '}
+                  {paymentModalMode === 'complete_pending' ? pendingPayRecord?.door_no : doorNo},{' '}
+                  {paymentModalMode === 'complete_pending' ? pendingPayRecord?.area : area}
                 </Text>
                 <View style={styles.payFeeRow}>
                   <Text style={styles.payFeeLabel}>Rukuniyat Fee</Text>
                   <Text style={styles.payFeeValue}>₹{activeFee}</Text>
                 </View>
               </View>
+
+              <Text style={{ fontSize: 11, color: '#475569', marginBottom: 8, fontWeight: '600' }}>
+                Approval is granted ONLY after payment is completed.
+              </Text>
 
               {activeUpiId ||
               donationDetails?.bank_name ||
@@ -1851,7 +2476,11 @@ export default function RukuniyatScreen() {
 
               <TouchableOpacity
                 style={styles.payPrimaryFullBtn}
-                onPress={() => handleConfirmPaymentAndSubmit({ payLater: false })}
+                onPress={() =>
+                  paymentModalMode === 'complete_pending'
+                    ? handleCompletePendingPayment()
+                    : handleConfirmPaymentAndSubmit({ payLater: false })
+                }
                 disabled={submitting}
               >
                 {submitting ? (
@@ -1860,25 +2489,186 @@ export default function RukuniyatScreen() {
                   <Ionicons name="checkmark-circle" size={17} color="#fff" />
                 )}
                 <Text style={styles.payConfirmText}>
-                  {submitting ? 'Verifying & Approving...' : 'Payment Done • Approve Now'}
+                  {submitting
+                    ? 'Verifying & Approving...'
+                    : paymentModalMode === 'complete_pending'
+                      ? 'Complete Payment & Approve'
+                      : 'Payment Done • Approve Now'}
                 </Text>
               </TouchableOpacity>
 
               <View style={styles.payBtnsRow}>
                 <TouchableOpacity
-                  style={styles.payBackBtn}
-                  onPress={() => setShowPaymentModal(false)}
+                  style={
+                    paymentModalMode === 'complete_pending'
+                      ? [styles.payBackBtn, { flex: 1 }]
+                      : styles.payBackBtn
+                  }
+                  onPress={() => {
+                    setShowPaymentModal(false);
+                    setPendingPayRecord(null);
+                  }}
                   disabled={submitting}
                 >
                   <Text style={styles.payCancelText}>Back</Text>
                 </TouchableOpacity>
+                {paymentModalMode !== 'complete_pending' ? (
+                  <TouchableOpacity
+                    style={styles.payLaterBtn}
+                    onPress={() => handleConfirmPaymentAndSubmit({ payLater: true })}
+                    disabled={submitting}
+                  >
+                    <Ionicons name="time-outline" size={15} color="#92400e" />
+                    <Text style={styles.payLaterText}>Pay Later (Keep Pending)</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
+
+      {/* Normal User Edit Details Modal (ONLY when Master Admin granted edit_enabled!) */}
+      <Modal
+        visible={showEditModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEditModal(false)}
+      >
+        <View style={styles.payBackdrop}>
+          <ScrollView
+            style={{ width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.payCard}>
+              <Text style={styles.payTitle}>Edit Rukuniyat Details</Text>
+              <View style={[styles.editLockedPaymentNote, { marginTop: 8 }]}>
+                <Ionicons name="lock-closed" size={14} color="#334155" />
+                <Text style={styles.editLockedPaymentText}>
+                  Payment details are locked and cannot be edited.
+                </Text>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Photo</Text>
+                <View style={[styles.photoPickerRow, { marginTop: 4 }]}>
+                  <View style={styles.photoPreviewBox}>
+                    {editPhoto?.uri ? (
+                      <Image
+                        source={{ uri: editPhoto.uri }}
+                        style={styles.photoPreviewImg}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <Ionicons name="person" size={30} color="#7c9686" />
+                    )}
+                  </View>
+                  <View style={styles.photoBtnsCol}>
+                    <TouchableOpacity
+                      style={styles.photoActionBtn}
+                      onPress={() => pickEditPhoto(false)}
+                    >
+                      <Ionicons name="image-outline" size={15} color="#0c4324" />
+                      <Text style={styles.photoActionText}>Gallery</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.photoActionBtn}
+                      onPress={() => pickEditPhoto(true)}
+                    >
+                      <Ionicons name="camera-outline" size={15} color="#0c4324" />
+                      <Text style={styles.photoActionText}>Camera</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Full Name *</Text>
+                <View style={[styles.inputWrap, { marginTop: 4 }]}>
+                  <TextInput
+                    style={styles.input}
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Full Name"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Phone Number *</Text>
+                <View style={[styles.inputWrap, { marginTop: 4 }]}>
+                  <TextInput
+                    style={styles.input}
+                    value={editPhone}
+                    onChangeText={(v) => setEditPhone(v.replace(/\D/g, '').slice(0, 10))}
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                    placeholder="10-digit mobile"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Aadhaar Number *</Text>
+                <View style={[styles.inputWrap, { marginTop: 4 }]}>
+                  <TextInput
+                    style={styles.input}
+                    value={editAadhaar}
+                    onChangeText={(v) => setEditAadhaar(v.replace(/\D/g, '').slice(0, 12))}
+                    keyboardType="number-pad"
+                    maxLength={12}
+                    placeholder="12-digit Aadhaar"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.doorAreaRow}>
+                <View style={[styles.fieldGroup, { flex: 0.38 }]}>
+                  <Text style={styles.label}>Door No. *</Text>
+                  <View style={[styles.inputWrap, { marginTop: 4 }]}>
+                    <TextInput
+                      style={styles.input}
+                      value={editDoorNo}
+                      onChangeText={setEditDoorNo}
+                      placeholder="D.No"
+                    />
+                  </View>
+                </View>
+                <View style={[styles.fieldGroup, { flex: 0.62 }]}>
+                  <Text style={styles.label}>Area *</Text>
+                  <View style={[styles.inputWrap, { marginTop: 4 }]}>
+                    <TextInput
+                      style={styles.input}
+                      value={editArea}
+                      onChangeText={setEditArea}
+                      placeholder="Area / Street"
+                    />
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.payBtnsRow}>
                 <TouchableOpacity
-                  style={styles.payLaterBtn}
-                  onPress={() => handleConfirmPaymentAndSubmit({ payLater: true })}
-                  disabled={submitting}
+                  style={styles.payBackBtn}
+                  onPress={() => setShowEditModal(false)}
+                  disabled={savingEdit}
                 >
-                  <Ionicons name="time-outline" size={15} color="#92400e" />
-                  <Text style={styles.payLaterText}>Pay Later (Keep Pending)</Text>
+                  <Text style={styles.payCancelText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.payConfirmBtn, { flex: 0.65 }]}
+                  onPress={handleSaveUserEdit}
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Ionicons name="checkmark-circle" size={16} color="#fff" />
+                  )}
+                  <Text style={styles.payConfirmText}>
+                    {savingEdit ? 'Saving...' : 'Save Changes'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>

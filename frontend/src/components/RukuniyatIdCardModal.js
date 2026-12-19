@@ -219,11 +219,13 @@ export default function RukuniyatIdCardModal({
     if (!record || downloading) return;
     setDownloading(true);
     try {
-      const res = await exportRukuniyatIdCardPdf(record);
+      const res = await exportRukuniyatIdCardPdf(record, localPhotoUri);
       Toast.show({
         type: 'success',
         text1: 'ID Card Downloaded!',
-        text2: `${res.fileName} ready to save/print.`,
+        text2: res.hasPhoto
+          ? `${res.fileName} (with Photo & QR Code).`
+          : `${res.fileName} (with QR Code).`,
       });
     } catch (err) {
       Toast.show({

@@ -162,5 +162,209 @@ module.exports = function () {
     }
   });
 
+  // Complete payment on an existing PENDING Rukuniyat application -> unlocks APPROVED
+  router.post('/rukuniyat/complete-pending', verifyToken, requireAuth, async (req, res) => {
+    try {
+      const { application_id, payment_ref } = req.body || {};
+      const cleanRef = String(payment_ref || '').trim();
+      if (!application_id) {
+        return res.status(400).json({ success: false, error: 'application_id is required.' });
+      }
+      if (cleanRef.length < 6) {
+        return res.status(400).json({
+          success: false,
+          error: 'Valid Transaction / UTR Reference ID (min 6 chars) is required before approval.',
+        });
+      }
+
+      // Verify ownership
+      const { data: existing, error: fetchErr } = await supabase
+        .from('rukuniyat_applications')
+        .select('*')
+        .eq('id', application_id)
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+
+      if (fetchErr || !existing) {
+        return res.status(404).json({ success: false, error: 'Application not found.' });
+      }
+
+      // Read authoritative fee set by Master Admin
+      const { data: cfgRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_config')
+        .maybeSingle();
+      const feeInr = Math.max(1, Number(cfgRow?.value?.fee) || 100);
+
+      const { data: updated, error: updErr } = await supabase
+        .from('rukuniyat_applications')
+        .update({
+          payment_status: 'paid',
+          payment_amount: feeInr,
+          payment_ref: cleanRef,
+          status: 'approved',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', application_id)
+        .eq('user_id', req.user.id)
+        .select()
+        .single();
+
+      if (updErr) {
+        const msg = String(updErr.message || '').toLowerCase();
+        if (updErr.code === 'PGRST204' || updErr.code === '42703' || msg.includes('column')) {
+          const { data: fallbackUpdated, error: fbErr } = await supabase
+            .from('rukuniyat_applications')
+            .update({ status: 'approved', updated_at: new Date().toISOString() })
+            .eq('id', application_id)
+            .eq('user_id', req.user.id)
+            .select()
+            .single();
+          if (fbErr) throw fbErr;
+          return res.json({
+            success: true,
+            record: {
+              ...fallbackUpdated,
+              payment_status: 'paid',
+              payment_amount: feeInr,
+              payment_ref: cleanRef,
+            },
+          });
+        }
+        throw updErr;
+      }
+
+      return res.json({ success: true, record: updated });
+    } catch (err) {
+      console.error('Complete pending payment error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Allow user to edit ONLY Name, Phone, Aadhaar, Door No., Area, Photo when Master Admin enabled edit
+  router.put('/rukuniyat/edit-own', verifyToken, requireAuth, async (req, res) => {
+    try {
+      const { application_id, name, phone, aadhaar, door_no, area, photo_url } = req.body || {};
+      if (!application_id) {
+        return res.status(400).json({ success: false, error: 'application_id is required.' });
+      }
+
+      const { data: existing, error: fetchErr } = await supabase
+        .from('rukuniyat_applications')
+        .select('*')
+        .eq('id', application_id)
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+
+      if (fetchErr || !existing) {
+        return res.status(404).json({ success: false, error: 'Application not found.' });
+      }
+
+      // Check edit permission from DB column OR cross-device app_settings map
+      const { data: grantRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_edit_grants')
+        .maybeSingle();
+      const grantsMap =
+        grantRow?.value && typeof grantRow.value === 'object' ? { ...grantRow.value } : {};
+      const allowed = Boolean(existing.edit_enabled) || Boolean(grantsMap[application_id]);
+
+      if (!allowed) {
+        return res.status(403).json({
+          success: false,
+          error: 'Editing is locked. Please ask Master Admin to enable editing for your application.',
+        });
+      }
+
+      const cleanName = String(name || '').trim();
+      const cleanPhone = String(phone || '').replace(/\D/g, '');
+      const cleanAadhaar = String(aadhaar || '').replace(/\D/g, '');
+      const cleanDoor = String(door_no || '').trim();
+      const cleanArea = String(area || '').trim();
+
+      if (cleanName.length < 2) {
+        return res.status(400).json({ success: false, error: 'Valid full name is required.' });
+      }
+      if (cleanPhone.length !== 10) {
+        return res.status(400).json({ success: false, error: 'Enter a 10-digit mobile number.' });
+      }
+      if (cleanAadhaar.length !== 12) {
+        return res.status(400).json({ success: false, error: 'Enter a 12-digit Aadhaar number.' });
+      }
+      if (!cleanDoor || !cleanArea) {
+        return res.status(400).json({ success: false, error: 'Door No. and Area are required.' });
+      }
+
+      // STRICTLY do NOT modify payment_status, payment_amount, payment_ref, status, or user_id!
+      const updatePayload = {
+        name: cleanName,
+        phone: cleanPhone,
+        aadhaar: cleanAadhaar,
+        door_no: cleanDoor,
+        area: cleanArea,
+        edit_enabled: false,
+        updated_at: new Date().toISOString(),
+      };
+      if (photo_url !== undefined && photo_url !== null) {
+        updatePayload.photo_url = photo_url;
+      }
+
+      let { data: updated, error: updErr } = await supabase
+        .from('rukuniyat_applications')
+        .update(updatePayload)
+        .eq('id', application_id)
+        .eq('user_id', req.user.id)
+        .select()
+        .single();
+
+      if (updErr) {
+        const msg = String(updErr.message || '').toLowerCase();
+        if (updErr.code === 'PGRST204' || updErr.code === '42703' || msg.includes('column')) {
+          const safeBase = {
+            name: cleanName,
+            phone: cleanPhone,
+            aadhaar: cleanAadhaar,
+            door_no: cleanDoor,
+            area: cleanArea,
+            updated_at: updatePayload.updated_at,
+          };
+          const retry = await supabase
+            .from('rukuniyat_applications')
+            .update(safeBase)
+            .eq('id', application_id)
+            .eq('user_id', req.user.id)
+            .select()
+            .single();
+          updated = retry.data;
+          updErr = retry.error;
+        }
+      }
+      if (updErr) throw updErr;
+
+      // Consume the one-time edit grant in app_settings too
+      if (grantsMap[application_id]) {
+        delete grantsMap[application_id];
+        await supabase.from('app_settings').upsert(
+          {
+            id: 'rukuniyat_edit_grants',
+            value: grantsMap,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'id' }
+        );
+      }
+
+      return res.json({
+        success: true,
+        record: { ...updated, edit_enabled: false },
+      });
+    } catch (err) {
+      console.error('Edit own Rukuniyat error:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   return router;
 };

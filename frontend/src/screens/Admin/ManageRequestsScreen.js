@@ -9,7 +9,7 @@ import { parseRequestDetails } from '../../utils/requestFormatters';
 export default function ManageRequestsScreen() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('pending'); // 'pending' or 'resolved'
+  const [tab, setTab] = useState('pending'); // 'pending', 'resolved', or 'rejected'
   const [selectedImage, setSelectedImage] = useState(null);
 
   useEffect(() => {
@@ -86,8 +86,22 @@ export default function ManageRequestsScreen() {
     }
   };
 
+  const confirmAndReject = (item) => {
+    Alert.alert(
+      'Reject Request',
+      'Are you sure you want to reject this request? The user will see Status: REJECTED.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Reject', style: 'destructive', onPress: () => handleUpdateStatus(item, 'rejected') },
+      ]
+    );
+  };
+
   const renderItem = ({ item }) => {
     const details = parseRequestDetails(item.message);
+    const statusLower = String(item.status || 'pending').toLowerCase();
+    const isRejected = statusLower === 'rejected';
+    const isResolved = statusLower === 'resolved';
     return (
       <View style={styles.card}>
         <Text style={styles.dateText}>{item.created_at || item.createdAt ? new Date(item.created_at || item.createdAt).toLocaleString() : 'Unknown Date'}</Text>
@@ -120,13 +134,31 @@ export default function ManageRequestsScreen() {
             <TouchableOpacity style={styles.resolveBtn} onPress={() => handleUpdateStatus(item, 'resolved')}>
               <Text style={styles.btnText}>Mark as Resolved</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.rejectBtn} onPress={() => handleUpdateStatus(item, 'rejected')}>
+            <TouchableOpacity style={styles.rejectBtn} onPress={() => confirmAndReject(item)}>
               <Text style={styles.btnText}>Reject</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.statusBadge}>
-            <Text style={styles.statusText}>Status: {item.status.toUpperCase()}</Text>
+          <View
+            style={
+              isRejected
+                ? styles.statusBadgeRejected
+                : isResolved
+                  ? styles.statusBadge
+                  : styles.statusBadgePending
+            }
+          >
+            <Text
+              style={
+                isRejected
+                  ? styles.statusTextRejected
+                  : isResolved
+                    ? styles.statusText
+                    : styles.statusTextPending
+              }
+            >
+              Status: {statusLower.toUpperCase()}
+            </Text>
           </View>
         )}
       </View>
@@ -141,6 +173,9 @@ export default function ManageRequestsScreen() {
         </TouchableOpacity>
         <TouchableOpacity style={[styles.tab, tab === 'resolved' && styles.tabActive]} onPress={() => setTab('resolved')}>
           <Text style={[styles.tabText, tab === 'resolved' && styles.tabTextActive]}>Resolved</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[styles.tab, tab === 'rejected' && styles.tabActive]} onPress={() => setTab('rejected')}>
+          <Text style={[styles.tabText, tab === 'rejected' && { color: '#b91c1c', fontWeight: 'bold' }]}>Rejected</Text>
         </TouchableOpacity>
       </View>
 

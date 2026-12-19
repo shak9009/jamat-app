@@ -445,6 +445,108 @@ module.exports = function () {
   router.post('/rukuniyat/export-excel', requireMasterAdmin, handleExportRukuniyatExcel);
   router.get('/rukuniyat/export-excel', requireMasterAdmin, handleExportRukuniyatExcel);
 
+  // Master Admin: Grant or revoke edit permission for a Rukuniyat application
+  router.post('/rukuniyat/:id/edit-grant', requireMasterAdmin, async (req, res) => {
+    const appId = req.params.id;
+    const enabled = Boolean(req.body?.enabled);
+    try {
+      // Update DB column if present (ignore if v4 SQL migration not yet run)
+      const { error: colErr } = await supabase
+        .from('rukuniyat_applications')
+        .update({ edit_enabled: enabled, updated_at: new Date().toISOString() })
+        .eq('id', appId);
+      if (colErr) {
+        const msg = String(colErr.message || '').toLowerCase();
+        if (!(colErr.code === 'PGRST204' || colErr.code === '42703' || msg.includes('column'))) {
+          throw colErr;
+        }
+      }
+
+      // Mirror in app_settings so edit grant works cross-device immediately
+      const { data: grantRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_edit_grants')
+        .maybeSingle();
+      const map = grantRow?.value && typeof grantRow.value === 'object' ? { ...grantRow.value } : {};
+      if (enabled) map[appId] = true;
+      else delete map[appId];
+
+      const { error: setErr } = await supabase.from('app_settings').upsert(
+        { id: 'rukuniyat_edit_grants', value: map, updated_at: new Date().toISOString() },
+        { onConflict: 'id' }
+      );
+      if (setErr) throw setErr;
+
+      return res.json({ success: true, id: appId, edit_enabled: enabled });
+    } catch (err) {
+      console.error('Toggle edit grant error:', err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Master Admin: Payment-gated approval endpoint
+  router.post('/rukuniyat/:id/approve', requireMasterAdmin, async (req, res) => {
+    const appId = req.params.id;
+    try {
+      const { data: row, error: fetchErr } = await supabase
+        .from('rukuniyat_applications')
+        .select('id, status, payment_status')
+        .eq('id', appId)
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+      if (!row) return res.status(404).json({ error: 'Application not found.' });
+
+      const payRaw = String(row.payment_status || '').toLowerCase();
+      if (payRaw !== 'paid' && payRaw !== 'completed') {
+        return res.status(400).json({
+          error: 'Cannot approve before payment is completed.',
+        });
+      }
+
+      const { error: updErr } = await supabase
+        .from('rukuniyat_applications')
+        .update({ status: 'approved', updated_at: new Date().toISOString() })
+        .eq('id', appId);
+      if (updErr) throw updErr;
+
+      return res.json({ success: true, id: appId, status: 'approved' });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Master Admin: Delete a Rukuniyat application
+  router.delete('/rukuniyat/:id', requireMasterAdmin, async (req, res) => {
+    const appId = req.params.id;
+    try {
+      const { error } = await supabase
+        .from('rukuniyat_applications')
+        .delete()
+        .eq('id', appId);
+      if (error) throw error;
+
+      const { data: grantRow } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('id', 'rukuniyat_edit_grants')
+        .maybeSingle();
+      if (grantRow?.value && typeof grantRow.value === 'object' && grantRow.value[appId]) {
+        const map = { ...grantRow.value };
+        delete map[appId];
+        await supabase.from('app_settings').upsert(
+          { id: 'rukuniyat_edit_grants', value: map, updated_at: new Date().toISOString() },
+          { onConflict: 'id' }
+        );
+      }
+
+      return res.json({ success: true, id: appId });
+    } catch (err) {
+      console.error('Delete Rukuniyat error:', err);
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
   router.delete('/users/bulk', requireMasterAdmin, async (req, res) => {
     const { userIds } = req.body;
     if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
